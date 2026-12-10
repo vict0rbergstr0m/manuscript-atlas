@@ -58,8 +58,6 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
         <p className="lede">{chapter.summary}</p>
       </header>
       <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
-      <ChapterAppearancesPanel chapterId={id} appearances={chapterAppearances(data, chapter, catalog)}
-        glossary={chapterGlossary(data, id, sources)} />
       {sources.some(({ markdown }) => markdown !== undefined) ? (
         <>
           {filename === bundledDemo.value && <p className="muted">Demo chapter excerpt</p>}
@@ -79,6 +77,8 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
       ) : <div className="panel chapter-source-status muted">
         {sources.map(({ label, message }, index) => <p key={index}>{label && `${label} · `}{message}</p>)}
       </div>}
+      <ChapterAppearancesPanel chapterId={id} appearances={chapterAppearances(data, chapter, catalog)}
+        glossary={chapterGlossary(data, id, sources)} />
       <div className="columns chapter-details">
         <section className="panel" aria-labelledby="scenes-heading">
           <h2 id="scenes-heading">Scenes</h2>
