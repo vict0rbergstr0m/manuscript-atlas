@@ -21,7 +21,8 @@ Open [the notebook](http://127.0.0.1:3000). For a production build, run `npm run
 
 ## Open and update a manuscript
 
-- Put master JSON files in the vault data folder. The app opens `manuscript.json` on first use when available. Choose **Open manuscript** to switch files. The browser remembers the selection.
+- Choose **Open manuscript → Browse for JSON** to open the desktop file explorer and select a master anywhere on this computer. The app remembers the selected path and reads the original file on refresh. The explorer uses Zenity in the Linux desktop session that runs the app.
+- Use the **Vault files** list as a shortcut to files in the configured data folder. The app opens `manuscript.json` from that folder on first use when available.
 - Edit the master in the vault and refresh the browser. The master has a title and chapter, scene, and character arrays. Array order sets chapter and scene order. Keep record IDs stable when renaming or moving records. Scene POVs and cast members reference character IDs, and turning points reference scene IDs. Set the optional chapter `wordCount` when you have a count for the timeline.
 - Add or edit revision notes on chapter, scene, and character pages. A master named `book-two.json` has its own `book-two.notes.json` file in the same folder. It is created on the first save. Notes can be open, in progress, or resolved.
 - If you use Obsidian Sync, enable **Sync all other types** for JSON. Edit notes on one device at a time because Obsidian Sync resolves conflicting JSON updates by keeping the last modified file. [Obsidian Sync settings](https://obsidian.md/help/sync/settings) · [Conflict behavior](https://obsidian.md/help/sync/troubleshoot)
@@ -30,7 +31,7 @@ Run `npm run check` to check types.
 
 ## Try the bundled demo
 
-Choose **Open manuscript → Bundled demo** to explore *The Lantern Archive*. Its six chapters show three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
+Choose **Open manuscript → Show demo** to explore *The Lantern Archive*. Its six chapters show three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
 
 The first note save creates `.local/lantern-archive.notes.json`. Further demo edits stay in that ignored file. To reset the demo notes, remove the local copy. Vault manuscripts use their own companion note files.
 

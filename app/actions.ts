@@ -1,10 +1,13 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
-import { activeManuscript, loadManuscript, manuscriptCookie } from "../lib/manuscript";
+import { chooseManuscriptFile } from "../lib/local-manuscripts";
+import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
+import { vaultDataDirectory } from "../lib/vault";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
 
@@ -15,7 +18,25 @@ export async function openManuscript(_previous: string, form: FormData): Promise
   const manuscript = await loadManuscript(filename);
   if ("error" in manuscript) return manuscript.error;
 
-  (await cookies()).set(manuscriptCookie, manuscript.filename, {
+  return selectManuscript(manuscript.filename);
+}
+
+export async function browseManuscript(): Promise<string> {
+  let selectedPath;
+  try {
+    selectedPath = await chooseManuscriptFile(vaultDataDirectory() ?? homedir());
+  } catch {
+    return "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed.";
+  }
+  if (!selectedPath) return "";
+
+  const manuscript = await openSelectedManuscript(selectedPath);
+  if ("error" in manuscript) return manuscript.error;
+  return selectManuscript(manuscript.filename);
+}
+
+async function selectManuscript(filename: string): Promise<never> {
+  (await cookies()).set(manuscriptCookie, filename, {
     httpOnly: true,
     sameSite: "strict",
     path: "/",

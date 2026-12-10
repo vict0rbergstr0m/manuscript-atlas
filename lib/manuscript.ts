@@ -1,5 +1,5 @@
 import "server-only";
-import { readdir } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,6 +7,7 @@ import { cache } from "react";
 import { z } from "zod";
 import demoManuscript from "../examples/lantern-archive.json";
 import demoNotes from "../examples/lantern-archive.notes.json";
+import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, rememberManuscript } from "./local-manuscripts";
 import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
@@ -57,7 +58,7 @@ type ManuscriptResult = { data: Manuscript; filename: string; label: string; not
 
 function isMasterFilename(filename: string) {
   return !filename.startsWith(".") && !/[\\/]/.test(filename) &&
-    filename.endsWith(".json") && !filename.endsWith(".notes.json");
+    /\.json$/i.test(filename) && !/\.notes\.json$/i.test(filename);
 }
 
 function checkLinks({ chapters, scenes, characters, plotlines, plotConnections }: Manuscript) {
@@ -106,25 +107,63 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
     });
   }
 
+  if (filename.startsWith(localManuscriptPrefix)) {
+    const filePath = await rememberedManuscript(filename);
+    return filePath ? readManuscriptFile(filePath, filename) : { error: "Browse for the manuscript again to reopen it." };
+  }
+
   const directory = vaultDataDirectory();
   if (!directory) return { error: missingDirectory };
-  if (!isMasterFilename(filename)) return { error: "Choose a manuscript JSON file from the list." };
+  if (!isMasterFilename(filename)) return { error: "Choose a manuscript JSON file." };
+  return readManuscriptFile(path.join(directory, filename), filename);
+}
 
+export async function openSelectedManuscript(selectedPath: string): Promise<ManuscriptResult> {
+  if (!path.isAbsolute(selectedPath) || !isMasterFilename(path.basename(selectedPath))) {
+    return { error: "Choose a master JSON file. Revision notes are opened with the master." };
+  }
+
+  let filePath: string;
+  try {
+    filePath = await realpath(selectedPath);
+  } catch {
+    return { error: "The selected file could not be found or opened." };
+  }
+
+  const directory = vaultDataDirectory();
+  const vaultPath = directory && await realpath(directory).catch(() => null);
+  const filename = path.basename(filePath);
+  const identifier = path.dirname(filePath) === vaultPath && isMasterFilename(filename)
+    ? filename : localManuscriptId(filePath);
+  const manuscript = await readManuscriptFile(filePath, identifier);
+  if ("data" in manuscript && identifier.startsWith(localManuscriptPrefix)) {
+    try {
+      await rememberManuscript(filePath);
+    } catch {
+      return { error: "The app could not remember this selection. Check that the app directory is writable." };
+    }
+  }
+  return manuscript;
+}
+
+async function readManuscriptFile(filePath: string, identifier: string): Promise<ManuscriptResult> {
+  const label = path.basename(filePath);
+  if (!isMasterFilename(label)) return { error: "Choose a master JSON file." };
   let source: string;
   try {
-    source = await readRegularFile(path.join(directory, filename));
+    source = await readRegularFile(filePath);
   } catch (error) {
-    return { error: isMissingFile(error) ? `"${filename}" was not found in the vault data folder.`
-      : `"${filename}" could not be read from the vault data folder.` };
+    return { error: isMissingFile(error) ? `"${label}" was not found. Browse to reopen it if it moved.`
+      : `"${label}" could not be read.` };
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
   } catch {
-    return { error: `"${filename}" contains invalid JSON.` };
+    return { error: `"${label}" contains invalid JSON.` };
   }
-  return parseManuscript(parsed, filename, filename, { path: path.join(directory, `${filename.slice(0, -5)}.notes.json`) });
+  return parseManuscript(parsed, identifier, label, { path: filePath.slice(0, -5) + ".notes.json" });
 }
 
 function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore): ManuscriptResult {
