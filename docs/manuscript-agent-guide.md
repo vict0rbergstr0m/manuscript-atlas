@@ -10,7 +10,7 @@ Use **Open manuscript → Initialize manuscript** to create a project with an em
 
 **Update**
 
-> Read the agent guide and run the **Update** workflow. Reconcile the supplied master JSON with the current manuscript. Preserve stable IDs, authored glossary and map data, and existing revision notes. Verify the affected chapter sources and appearances, and summarize the changes and validation results.
+> Read the agent guide and run the **Update** workflow. Use the master's last update metadata and manuscript Git history, when available, to identify changes. Reconcile the master with the current reader-facing files. Preserve stable IDs, authored glossary and map data, and existing revision notes. Verify the affected chapter sources and appearances, record the completed update, and summarize what changed.
 
 If you use these prompts directly, include the absolute paths to the manuscript, master JSON, and this guide. Include the chapter files folder if known. To limit an update, name the revised acts, chapters, or scenes in the prompt.
 
@@ -33,14 +33,43 @@ If you use these prompts directly, include the absolute paths to the manuscript,
 1. Read the opening through the first substantial turning point. Use it to calibrate scene boundaries, excerpt length, and the level of plot detail. Continue through the requested scope unless the user requested a pilot checkpoint.
 2. Read in manuscript order. Use marked scene breaks when present and flag consequential inferred boundaries. Record what the reader can see or reasonably infer at the end of each scene. Skip comments, annotations, editorial markup, and material outside the reader-facing draft. Flag ambiguous boundaries that affect a finding.
 3. Create the chapter, scene, and character records first. Record verified Markdown files using `sourcePath` or ordered `sourcePaths`, relative to the master JSON. Attach a separate prelude to its chapter in reading order when the manuscript establishes that relationship. Then trace major decisions, consequences, changes in stakes, setups, payoffs, and open threads back to scene IDs. Add titled acts, plot connections, glossary entries, and map references where supported.
-4. Calibrate tension and pace on the opening, then score each chapter in reading order using the rubric below. Save the validated master to the supplied path. Report the scope you read, record counts, ambiguities, and the highest-impact revision findings supported by chapter or scene evidence.
+4. Calibrate tension and pace on the opening, then score each chapter in reading order using the rubric below. Record the update metadata described below and save the validated master to the supplied path. Report the scope you read, record counts, ambiguities, and the highest-impact revision findings supported by chapter or scene evidence.
 
 ## Update workflow
 
-1. Read the existing master and the current manuscript for the requested scope. If the user gave no scope, compare the whole current manuscript against the master. Preserve earlier first-read observations where the text still supports them. Record later explanations at the scenes where they become available.
+1. Read the existing master and check **Use Git to find changes** below. Use the requested scope when the user gives one. Otherwise, follow a usable Git comparison into the changed manuscript passages and their consequences, or compare the whole current manuscript against the master when a reliable comparison is unavailable. Preserve earlier first-read observations where the text still supports them. Record later explanations at the scenes where they become available.
 2. Match records before changing them. Keep a chapter, scene, or character ID through a rename or move. Preserve `sourcePath` or the order of `sourcePaths` and correct paths when files move. Give genuine additions new IDs. Reconcile confirmed removals and update affected references, including glossary reveal chapters. If a split, merge, or rewrite makes a match ambiguous, report the IDs and ask before reassigning them.
 3. Update the changed records and follow their consequences into affected plot beats, connections, act ranges, character turning points, map overrides, and chapter counts. Reassess tension and pace in edited chapters and any later chapters where the edits change how a setup or payoff reads. Preserve supported estimates elsewhere. Preserve hand-maintained settings such as map artwork, coordinates, and location overrides unless the user asks to change them or new evidence makes them inconsistent. Flag inconsistent hand-maintained data for review.
-4. Keep companion revision notes read-only. If a removed record leaves a note without a valid target, identify the note and its old target in the summary so it can be reassigned deliberately. Report the additions, edits, and removals, any unresolved conflicts, and validation results.
+4. Keep companion revision notes read-only. If a removed record leaves a note without a valid target, identify the note and its old target in the summary so it can be reassigned deliberately. Record the update metadata in the validated master. Report the scope checked, any Git baseline and current commit you used, additions and removals, unresolved conflicts, and validation results.
+
+## Use Git to find changes
+
+1. Discover the Git repository from the manuscript source's directory. Run Git read-only in that repository. Use the actual manuscript and chapter files, including all parts of a multi-file chapter. Check which of those files Git tracks. Files outside that repository or outside Git's tracking need a direct comparison. Commit messages can help orient the review. Use the reader-facing text as evidence.
+2. Read `lastUpdate.git` from the existing master. Use its hash as a baseline only when `fullCoverage` is true, `workingTreeDirty` is false, and `git merge-base --is-ancestor BASELINE HEAD` succeeds in the manuscript repository. Otherwise, use a direct comparison for the requested scope and note why. This includes first updates, rewritten history, and prior scoped or dirty snapshots.
+3. Check both the commits and the current working tree. For example, use `git diff --name-status -M BASELINE HEAD` for committed changes, `git diff --name-status -M HEAD` for staged and unstaged changes together, and `git status --short --untracked-files=all` for additions or removals. Replace `BASELINE` with the verified hash. Match rename paths and changed manuscript files to stable chapter IDs. Read the changed passages and enough surrounding text to check their consequences. Inspect the working-tree text even when `HEAD` is the same as the previous hash. Missing or uncertain file coverage calls for a direct comparison.
+4. Capture the source `HEAD` and relevant working-tree status before reviewing. Before saving, recheck the commit and the source files used if they may have changed during the review. Reconcile fresh changes before marking the review complete. Keep Git history and the working tree read-only.
+
+## Record the update
+
+After a successful Initial or Update pass, save an optional top-level `lastUpdate` object with the ISO 8601 date and time in `at` (prefer UTC). If the manuscript has a usable Git `HEAD`, add `git` with the full commit hash and message as read from that repository.
+
+```json
+{
+  "lastUpdate": {
+    "at": "2026-01-15T14:30:00Z",
+    "git": {
+      "hash": "0123456789abcdef0123456789abcdef01234567",
+      "message": "Revise the harbor chapters",
+      "workingTreeDirty": false,
+      "fullCoverage": true
+    }
+  }
+}
+```
+
+- Set `workingTreeDirty` to true if relevant source files had staged, unstaged, or untracked changes in the version reviewed.
+- Set `fullCoverage` to true after reviewing the full manuscript or reconciling all relevant changes against a usable baseline. Set it to false after a scoped or incomplete pass, or if Git coverage of the source files is uncertain.
+- Use `git log -1 --format=%H` and `git log -1 --format=%B` for the commit hash and full message. Omit `git` if no manuscript commit is available. If validation or saving fails, keep the previous update record.
 
 ## Fill the existing JSON shape
 

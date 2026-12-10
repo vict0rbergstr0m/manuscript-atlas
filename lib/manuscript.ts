@@ -26,6 +26,15 @@ const readingScore = z.object({
 
 const manuscriptSchema = z.object({
   title: z.string().trim().min(1),
+  lastUpdate: z.object({
+    at: z.iso.datetime({ offset: true }),
+    git: z.object({
+      hash: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/),
+      message: z.string(),
+      workingTreeDirty: z.boolean(),
+      fullCoverage: z.boolean(),
+    }).optional(),
+  }).optional(),
   sample: z.boolean().optional(),
   map: mapSchema.optional(),
   placeAliases: z.record(z.string().trim().min(1), z.array(z.string().trim().min(1))).optional(),
