@@ -5,16 +5,18 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { z } from "zod";
+import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
 const defaultFilename = "manuscript.json";
 const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data folder.";
 
-const recordId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
 const manuscriptSchema = z.object({
   title: z.string().trim().min(1),
   sample: z.boolean().optional(),
+  plotlines: z.array(plotlineSchema).default([]),
+  plotConnections: z.array(plotConnectionSchema).default([]),
   chapters: z.array(z.object({
     id: recordId,
     title: z.string().trim().min(1),
@@ -46,7 +48,7 @@ const manuscriptSchema = z.object({
   })),
 });
 
-type Manuscript = z.infer<typeof manuscriptSchema>;
+export type Manuscript = z.infer<typeof manuscriptSchema>;
 type ManuscriptResult = { data: Manuscript; filename: string; notesPath: string } | { error: string };
 
 function isMasterFilename(filename: string) {
@@ -54,7 +56,7 @@ function isMasterFilename(filename: string) {
     filename.endsWith(".json") && !filename.endsWith(".notes.json");
 }
 
-function checkLinks({ chapters, scenes, characters }: Manuscript) {
+function checkLinks({ chapters, scenes, characters, plotlines, plotConnections }: Manuscript) {
   const chapterIds = new Set(chapters.map(({ id }) => id));
   const sceneIds = new Set(scenes.map(({ id }) => id));
   const characterIds = new Set(characters.map(({ id }) => id));
@@ -73,6 +75,9 @@ function checkLinks({ chapters, scenes, characters }: Manuscript) {
       return `A turning point for "${character.name}" references an unknown scene.`;
     }
   }
+  const sceneOrder = new Map(chapters.flatMap(({ id }) => scenesInChapter(scenes, id))
+    .map((scene, index) => [scene.id, index]));
+  return checkPlotlines(plotlines, plotConnections, sceneOrder);
 }
 
 export async function listManuscripts(): Promise<{ files: string[]; error?: string }> {
