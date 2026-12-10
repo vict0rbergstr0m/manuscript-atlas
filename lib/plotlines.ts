@@ -7,6 +7,8 @@ const description = z.string().trim().min(1);
 export const plotlineSchema = z.object({
   id: recordId,
   title: description,
+  category: description.max(80).optional(),
+  characterIds: z.array(recordId).optional(),
   beats: z.array(z.object({
     sceneId: recordId,
     kind: z.enum(["start", "development", "turn", "resolution"]),

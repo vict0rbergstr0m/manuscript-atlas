@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import type { CharacterPosition, MapEditor, MapModel, Place } from "./map-data";
-import { draftPoint, MapEditControls, type LocationDraft } from "./map-editor";
+import type { CatalogPlace, CharacterPosition, MapEditor, MapModel, Place } from "./map-data";
+import { draftPoint, MapEditControls, PlaceCatalog, placeDragType, startPlaceDrag, type LocationDraft, type Point } from "./map-editor";
+import { useManuscriptEdit } from "./use-manuscript-edit";
 
 const homeCamera = { zoom: 1, x: 0, y: 0 };
 
@@ -38,7 +39,8 @@ function placeMarkers(characters: CharacterPosition[]) {
   }));
 }
 
-function MapCanvas({ model, places, settings, characters, selected, onSelect, pin, onPlace, highlightedPlace }: {
+function MapCanvas({ model, places, settings, characters, selected, onSelect, pin, onPlace, highlightedPlace,
+  authorPlaces, onSelectPlace, onDropPlace, focusPoint }: {
   model: MapModel;
   places: Place[];
   settings: string[];
@@ -47,7 +49,11 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
   onSelect: (id: string) => void;
   pin?: Place;
   highlightedPlace?: string;
-  onPlace?: (point: { x: number; y: number }) => void;
+  onPlace?: (point: Point) => void;
+  authorPlaces?: Map<string, CatalogPlace>;
+  onSelectPlace?: (place: CatalogPlace) => void;
+  onDropPlace?: (id: string, point: Point) => void;
+  focusPoint?: Point;
 }) {
   const [camera, setCamera] = useState(homeCamera);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -71,11 +77,20 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
   const width = baseWidth * camera.zoom;
   const height = width / ratio;
 
+  useEffect(() => {
+    if (!focusPoint) return;
+    setCamera((previous) => ({
+      ...previous,
+      x: (0.5 - focusPoint.x / 100) * baseWidth * previous.zoom,
+      y: (0.5 - focusPoint.y / 100) * baseWidth * previous.zoom / ratio,
+    }));
+  }, [baseWidth, focusPoint, ratio]);
+
   function move(dx: number, dy: number, zoomDelta = 0) {
     setCamera((previous) => {
       const zoom = Math.max(1, Math.min(3, previous.zoom + zoomDelta));
-      const limitX = Math.max(0, (baseWidth * zoom - size.width) / 2) + 32;
-      const limitY = Math.max(0, (baseWidth * zoom / ratio - size.height) / 2) + 32;
+      const limitX = Math.max(32, baseWidth * zoom / 2);
+      const limitY = Math.max(32, baseWidth * zoom / ratio / 2);
       return {
         zoom,
         x: Math.max(-limitX, Math.min(limitX, previous.x + dx)),
@@ -108,12 +123,17 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
     drag.current = null;
     if (!onPlace || !gesture || gesture.id !== event.pointerId || gesture.moved ||
         Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= 5) return;
+    const point = pointAt(event.clientX, event.clientY);
+    if (point) onPlace(point);
+  }
+
+  function pointAt(clientX: number, clientY: number) {
     const box = terrain.current?.getBoundingClientRect();
     if (!box || !box.width || !box.height) return;
-    const x = (event.clientX - box.left) / box.width;
-    const y = (event.clientY - box.top) / box.height;
+    const x = (clientX - box.left) / box.width;
+    const y = (clientY - box.top) / box.height;
     if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
-      onPlace({ x: Math.round(x * 10000) / 100, y: Math.round(y * 10000) / 100 });
+      return { x: Math.round(x * 10000) / 100, y: Math.round(y * 10000) / 100 };
     }
   }
 
@@ -125,7 +145,19 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
       </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Character map. Use the arrow keys to pan." tabIndex={0}
-        data-editing={Boolean(onPlace)}
+        data-editing={Boolean(authorPlaces)}
+        onDragOver={(event) => {
+          if (!onDropPlace || !event.dataTransfer.types.includes(placeDragType)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(event) => {
+          const id = event.dataTransfer.getData(placeDragType);
+          if (!onDropPlace || !id) return;
+          event.preventDefault();
+          const point = pointAt(event.clientX, event.clientY);
+          if (point) onDropPlace(id, point);
+        }}
         onPointerDown={startDrag} onPointerMove={dragMap} onPointerUp={finishDrag} onLostPointerCapture={() => { drag.current = null; }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -147,13 +179,24 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
               }}
               onError={() => setImageFailed(true)} />
           )}
-          {width > 0 && places.map((place) => (
-            <span className="map-place" key={place.id} data-current={place.id === highlightedPlace || activePlaces.has(place.id) || settings.includes(place.name)}
-              data-highlighted={place.id === highlightedPlace}
-              style={{ left: `${place.x}%`, top: `${place.y}%` }}>
-              <span>{place.name}</span>
-            </span>
-          ))}
+          {width > 0 && places.map((place) => {
+            const authorPlace = authorPlaces?.get(place.id);
+            const highlighted = place.id === highlightedPlace;
+            const style = { left: `${place.x}%`, top: `${place.y}%` };
+            if (authorPlace) {
+              return (
+                <button type="button" className="map-place map-place-button" key={place.id} style={style}
+                  data-current="true" data-highlighted={highlighted} aria-pressed={highlighted}
+                  draggable={Boolean(onDropPlace)} onDragStart={(event) => startPlaceDrag(event, authorPlace.id)}
+                  onClick={() => onSelectPlace?.(authorPlace)}>{place.name}</button>
+              );
+            }
+            return (
+              <span className="map-place" key={place.id} style={style}
+                data-current={highlighted || activePlaces.has(place.id) || settings.includes(place.name)}
+                data-highlighted={highlighted}><span>{place.name}</span></span>
+            );
+          })}
           {width > 0 && pin && (
             <span className="map-edit-pin" aria-label={`New position for ${pin.name}`}
               style={{ left: `${pin.x}%`, top: `${pin.y}%` }} />
@@ -197,7 +240,7 @@ function CharacterDetail({ character }: { character: CharacterPosition }) {
 }
 
 export function CharacterMap({ model, editor, chapterId, onChapterChange, highlightedPlace }: {
-  model: MapModel | null;
+  model: MapModel;
   editor?: MapEditor;
   chapterId?: string;
   highlightedPlace?: string;
@@ -206,34 +249,76 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
   const [filtered, setFiltered] = useState<string[]>([]);
   const [selectedId, select] = useState<string>();
   const [draft, setDraft] = useState<LocationDraft | null>(null);
-  const index = Math.max(0, model?.frames.findIndex(({ id }) => id === chapterId) ?? 0);
-  const frame = model?.frames[index];
+  const [editing, setEditing] = useState(false);
+  const [focusPoint, setFocusPoint] = useState<Point>();
+  const edit = useManuscriptEdit();
+  const index = Math.max(0, model.frames.findIndex(({ id }) => id === chapterId));
+  const frame = model.frames[index];
   const editingPlace = editor?.locations.find(({ id }) => id === draft?.id);
   const point = draft && draftPoint(draft);
+
+  function choosePlace(place: CatalogPlace) {
+    const { pin } = place;
+    setDraft({ id: place.id, x: pin ? String(pin.x) : "", y: pin ? String(pin.y) : "" });
+    if (pin) setFocusPoint({ x: pin.x, y: pin.y });
+    edit.setNotice(undefined);
+  }
+
+  async function savePlace(id: string, point: Point) {
+    if (!editor || edit.busy || !editor.locations.some((place) => place.id === id)) return;
+    const saved = await edit.save("/map-image", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ manuscript: editor.manuscript, revision: editor.revision, placeId: id, ...point }),
+    }, "Location saved.");
+    if (saved) setDraft({ id, x: String(point.x), y: String(point.y) });
+  }
+
+  function upload(file: File) {
+    if (!editor) return;
+    const form = new FormData();
+    form.set("image", file);
+    form.set("manuscript", editor.manuscript);
+    form.set("revision", editor.revision);
+    void edit.save("/map-image", { method: "POST", body: form }, "Map background saved.");
+  }
+
   const controls = editor
-    ? <MapEditControls editor={editor} draft={draft} setDraft={setDraft} />
+    ? <MapEditControls editor={editor} editing={editing} busy={edit.busy} notice={edit.notice} upload={upload} toggle={() => {
+        setEditing(!editing);
+        setDraft(null);
+        edit.setNotice(undefined);
+      }} />
     : <p className="muted">Open a master JSON to upload a map or edit locations.</p>;
-  const pin = editingPlace && point ? { ...editingPlace, ...point } : undefined;
-  const placeAt = editingPlace
-    ? ({ x, y }: { x: number; y: number }) => setDraft({ id: editingPlace.id, x: String(x), y: String(y) })
+  const pin = editing && editingPlace && point &&
+    (editingPlace.pin?.x !== point.x || editingPlace.pin?.y !== point.y)
+    ? { id: editingPlace.id, name: editingPlace.name, ...point }
+    : undefined;
+  const placeAt = editing && editingPlace && !edit.busy
+    ? ({ x, y }: Point) => setDraft({ id: editingPlace.id, x: String(x), y: String(y) })
+    : undefined;
+  const authorPlaces = editing && editor
+    ? new Map(editor.locations.flatMap((place) => place.pin ? [[place.pin.id, place] as const] : []))
     : undefined;
 
-  if (!model) {
+  if (!model.configured && !editing) {
     return <section className="map-view">{controls}<p className="panel muted">Upload a map image to get started.</p></section>;
   }
-  if (!frame) {
-    return (
-      <section className="map-view">
-        {controls}
-        <MapCanvas key={model.image} model={model} places={editor?.locations ?? []} settings={[]} characters={[]} onSelect={select} pin={pin} onPlace={placeAt} highlightedPlace={highlightedPlace} />
-      </section>
-    );
-  }
 
-  const visible = frame.characters.filter(({ id }) => !filtered.includes(id));
+  const visible = (frame?.characters ?? []).filter(({ id }) => !filtered.includes(id));
   const selected = visible.find(({ id }) => id === selectedId);
   const placed = visible.filter(({ place }) => place);
   const unplaced = visible.filter(({ place }) => !place);
+  const canvas = <MapCanvas key={model.image} model={model}
+    places={authorPlaces ? [...authorPlaces.values()].flatMap((place) => place.pin ?? []) : frame?.places ?? []}
+    settings={frame?.settings ?? []} characters={editing ? [] : visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt}
+    highlightedPlace={editing ? editingPlace?.pin?.id : highlightedPlace} authorPlaces={authorPlaces}
+    onSelectPlace={choosePlace} onDropPlace={editing && !edit.busy ? savePlace : undefined} focusPoint={focusPoint} />;
+  const catalog = editing && editor && <PlaceCatalog places={editor.locations} draft={draft} busy={edit.busy}
+    select={choosePlace} update={setDraft} save={savePlace} />;
+  if (!frame) {
+    return <section className="map-view">{controls}<div className="map-layout">{canvas}{catalog}</div></section>;
+  }
 
   return (
     <section className="map-view" aria-labelledby="map-heading">
@@ -259,9 +344,9 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
         ))}
       </nav>
       <div className="map-layout">
-        <MapCanvas key={model.image} model={model} places={draft ? editor?.locations ?? frame.places : frame.places}
-          settings={frame.settings} characters={visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt} highlightedPlace={highlightedPlace} />
+        {canvas}
         <aside className="map-sidebar">
+          {catalog}
           <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
             {selected ? <CharacterDetail character={selected} /> : <p className="muted">Select a character to see their location and supporting scene.</p>}
           </section>

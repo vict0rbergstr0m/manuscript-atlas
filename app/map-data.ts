@@ -1,7 +1,25 @@
+import { buildPlaces, placeHref } from "../lib/places";
 import { bundledDemo, scenesInChapter, type Manuscript } from "../lib/manuscript";
 
 export type Place = NonNullable<Manuscript["map"]>["locations"][number];
-export type MapEditor = { manuscript: string; revision: string; locations: Place[] };
+export type FileEditor = { manuscript: string; revision: string };
+export type CatalogPlace = {
+  id: string;
+  name: string;
+  href: string;
+  pin?: Place;
+  scenes: { id: string; title: string }[];
+};
+export type MapEditor = FileEditor & { locations: CatalogPlace[] };
+
+export function buildMapEditor(data: Manuscript, catalog: ReturnType<typeof buildPlaces>, file: FileEditor): MapEditor {
+  const pins = new Map(data.map?.locations.map((pin) => [pin.id, pin]));
+  const locations = [...catalog.places.values()].map(({ id, name, mapLocationId, scenes }) => ({
+    id, name, href: placeHref(id), pin: mapLocationId ? pins.get(mapLocationId) : undefined,
+    scenes: scenes.map(({ id, title }) => ({ id, title })),
+  })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { ...file, locations };
+}
 type Source = { chapterId: string; chapterNumber: number; sceneId?: string; sceneTitle?: string };
 type KnownPlace = { locationId: string; source: Source };
 export type CharacterPosition = {
@@ -12,9 +30,8 @@ export type CharacterPosition = {
   source: Source;
 };
 
-export function buildMap(data: Manuscript, filename: string) {
-  const { map } = data;
-  if (!map) return null;
+export function buildMap(data: Manuscript, filename: string, catalog: ReturnType<typeof buildPlaces>) {
+  const map = data.map ?? { locations: [] };
   const places = new Map(map.locations.map((place) => [place.id, place]));
   const appearances = new Map<string, Source>();
   const lastKnown = new Map<string, KnownPlace>();
@@ -29,14 +46,15 @@ export function buildMap(data: Manuscript, filename: string) {
 
     for (const scene of chapterScenes) {
       const sceneSource = { ...source, sceneId: scene.id, sceneTitle: scene.title };
-      if (scene.locationId) {
-        revealedPlaces.add(scene.locationId);
-        chapterPlaces.add(scene.locationId);
+      const locationId = scene.locationId ?? catalog.scenes.get(scene.id)?.mapLocationId;
+      if (locationId) {
+        revealedPlaces.add(locationId);
+        chapterPlaces.add(locationId);
       }
       for (const id of scene.characterIds) {
         appearances.set(id, sceneSource);
-        latest.set(id, scene.locationId);
-        if (scene.locationId) lastKnown.set(id, { locationId: scene.locationId, source: sceneSource });
+        latest.set(id, locationId);
+        if (locationId) lastKnown.set(id, { locationId, source: sceneSource });
       }
     }
 
@@ -81,7 +99,7 @@ export function buildMap(data: Manuscript, filename: string) {
   });
 
   const demo = filename === bundledDemo.value;
-  return { frames, demo, image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
+  return { frames, demo, configured: Boolean(data.map), image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
 }
 
-export type MapModel = NonNullable<ReturnType<typeof buildMap>>;
+export type MapModel = ReturnType<typeof buildMap>;

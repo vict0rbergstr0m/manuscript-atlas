@@ -115,6 +115,11 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, 
   }
   const sceneOrder = new Map(chapters.flatMap(({ id }) => scenesInChapter(scenes, id))
     .map((scene, index) => [scene.id, index]));
+  for (const plot of plotlines) {
+    if (plot.characterIds?.some((id) => !characterIds.has(id))) {
+      return `"${plot.title}" tags an unknown character.`;
+    }
+  }
   return checkPlotlines(plotlines, plotConnections, sceneOrder);
 }
 

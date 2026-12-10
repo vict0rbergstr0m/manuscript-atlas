@@ -61,18 +61,18 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
   const lanes = plotlines.map((plot, index) => {
     const beats = plot.beats.map((beat) => ({ ...beat, scene: scenePositions.get(beat.sceneId)! }))
       .sort((a, b) => a.scene.x - b.scene.x);
-    return { id: plot.id, title: plot.title, index, y: (index + 0.5) * laneHeight, beats };
+    return {
+      id: plot.id, title: plot.title, index, beats,
+      category: plot.category, characterIds: plot.characterIds ?? [],
+    };
   });
   const lanesById = new Map(lanes.map((lane) => [lane.id, lane]));
   const connections = plotConnections.map((connection, index) => {
     const participants = connectionPlots(connection).map((id) => lanesById.get(id)!);
-    const top = Math.min(...participants.map((lane) => lane.y));
-    const bottom = Math.max(...participants.map((lane) => lane.y));
     return {
-      ...connection, index, top, bottom, x: junctionPositions.get(index)!,
+      ...connection, index, x: junctionPositions.get(index)!,
       scene: scenePositions.get(connection.sceneId)!,
-      participants: participants.map(({ id, title, index, y }) => ({ id, title, index, y })),
-      targetY: connection.kind === "merge" ? lanesById.get(connection.targetPlotId)!.y : undefined,
+      participants: participants.map(({ id, title, index }) => ({ id, title, index })),
     };
   });
 
@@ -87,7 +87,10 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     return { ...lane, openEnd };
   });
 
-  return { chapters: chapterNodes, acts, lanes: trackLanes, connections, width, laneHeight };
+  return {
+    chapters: chapterNodes, acts, lanes: trackLanes, connections, width, laneHeight,
+    characters: characters.map(({ id, name }) => ({ id, name })),
+  };
 }
 
 export type TimelineModel = ReturnType<typeof buildTimeline>;

@@ -1,12 +1,17 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireManuscript } from "../../../lib/manuscript";
 import { buildPlaces } from "../../../lib/places";
 
 export default async function PlacePage({ params, searchParams }: PageProps<"/places/[id]">) {
   const [manuscript, { id }, query] = await Promise.all([requireManuscript(), params, searchParams]);
   const { data } = manuscript;
-  const place = buildPlaces(data).places.get(id);
+  const { places } = buildPlaces(data);
+  const oldId = id.startsWith("map-name-") ? id.slice(4) : undefined;
+  if (oldId && places.get(oldId)?.mapLocationId === oldId) {
+    redirect(`/places/${oldId}${typeof query.chapter === "string" ? `?chapter=${encodeURIComponent(query.chapter)}` : ""}`);
+  }
+  const place = places.get(id);
   if (!place) notFound();
 
   const origin = data.chapters.find(({ id }) => id === query.chapter);

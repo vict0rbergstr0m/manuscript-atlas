@@ -2,14 +2,15 @@
 
 import { useState, type ReactNode } from "react";
 import { CharacterMap } from "./character-map";
-import type { MapEditor, MapModel } from "./map-data";
+import type { FileEditor, MapEditor, MapModel } from "./map-data";
 import { PlotTimeline } from "./plot-timeline";
 import type { TimelineModel } from "./timeline-data";
 
-export function OverviewViews({ timeline, map, mapEditor, noteError, initialView, initialChapter, highlightedPlace, children }: {
+export function OverviewViews({ timeline, map, mapEditor, plotEditor, noteError, initialView, initialChapter, highlightedPlace, children }: {
   timeline: TimelineModel;
-  map: MapModel | null;
+  map: MapModel;
   mapEditor?: MapEditor;
+  plotEditor?: FileEditor;
   noteError?: string;
   initialView: "timeline" | "map";
   initialChapter?: string;
@@ -30,7 +31,7 @@ export function OverviewViews({ timeline, map, mapEditor, noteError, initialView
           <section className="timeline-section" aria-labelledby="chapters-heading">
             <h2 className="timeline-heading" id="chapters-heading">{timeline.lanes.length ? "Plotline timeline" : "Chapter timeline"}</h2>
             {noteError && <p className="error">{noteError}</p>}
-            <PlotTimeline model={timeline} showNotes={!noteError} chapterId={chapterId} onChapterChange={setChapter} />
+            <PlotTimeline model={timeline} editor={plotEditor} showNotes={!noteError} chapterId={chapterId} onChapterChange={setChapter} />
           </section>
           {children}
         </>

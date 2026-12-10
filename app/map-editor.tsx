@@ -1,10 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
-import type { MapEditor, Place } from "./map-data";
+import Link from "next/link";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import type { CatalogPlace, MapEditor } from "./map-data";
 
 export type LocationDraft = { id: string; x: string; y: string };
+export type Point = { x: number; y: number };
+export const placeDragType = "application/x-atlas-place";
+
+export function startPlaceDrag(event: DragEvent, id: string) {
+  event.dataTransfer.setData(placeDragType, id);
+  event.dataTransfer.effectAllowed = "move";
+}
 
 export function draftPoint(draft: LocationDraft) {
   const x = Number(draft.x);
@@ -14,41 +21,15 @@ export function draftPoint(draft: LocationDraft) {
   return { x, y };
 }
 
-function locationDraft({ id, x, y }: Place): LocationDraft {
-  return { id, x: String(x), y: String(y) };
-}
-
-export function MapEditControls({ editor, draft, setDraft }: {
+export function MapEditControls({ editor, editing, toggle, busy, notice, upload }: {
   editor: MapEditor;
-  draft: LocationDraft | null;
-  setDraft: (draft: LocationDraft | null) => void;
+  editing: boolean;
+  toggle: () => void;
+  busy: boolean;
+  notice?: { text: string; error?: boolean };
+  upload: (file: File) => void;
 }) {
-  const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [saving, setSaving] = useState(false);
-  const [refreshing, refresh] = useTransition();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
-  const busy = saving || refreshing;
-
-  async function save(request: RequestInit, message: string) {
-    setSaving(true);
-    setNotice(undefined);
-    try {
-      const response = await fetch("/map-image", request);
-      const result = await response.json();
-      if (!response.ok) {
-        setNotice({ text: result.error ?? "The map edit could not be saved.", error: true });
-        return;
-      }
-
-      setNotice({ text: message });
-      refresh(() => router.refresh());
-    } catch {
-      setNotice({ text: "The map edit could not be saved. Try again.", error: true });
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <section className="panel map-edit-panel" aria-label="Map editing">
@@ -58,51 +39,85 @@ export function MapEditControls({ editor, draft, setDraft }: {
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
-            if (!file) return;
-            const form = new FormData();
-            form.set("image", file);
-            form.set("manuscript", editor.manuscript);
-            form.set("revision", editor.revision);
-            void save({ method: "POST", body: form }, "Map background saved.");
+            if (file) upload(file);
           }} />
-        <button type="button" className="map-control" disabled={busy || editor.locations.length === 0} aria-pressed={Boolean(draft)}
-          onClick={() => {
-            setNotice(undefined);
-            setDraft(draft ? null : locationDraft(editor.locations[0]));
-          }}>{draft ? "Close location editor" : "Edit locations"}</button>
+        <button type="button" className="map-control" disabled={busy || editor.locations.length === 0} aria-pressed={editing}
+          onClick={toggle}>{editing ? "Close location editor" : "Edit locations"}</button>
       </div>
-      {draft && (
+      {busy && <p className="muted" role="status">Saving map changes…</p>}
+      {notice && !busy && <p className={notice.error ? "error" : "muted"} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    </section>
+  );
+}
+
+export function PlaceCatalog({ places, draft, busy, select, update, save }: {
+  places: CatalogPlace[];
+  draft: LocationDraft | null;
+  busy: boolean;
+  select: (place: CatalogPlace) => void;
+  update: (draft: LocationDraft) => void;
+  save: (id: string, point: Point) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const list = useRef<HTMLUListElement>(null);
+  const selected = useRef<HTMLButtonElement>(null);
+  const active = places.find(({ id }) => id === draft?.id);
+  const visible = places.filter(({ name, pin }) =>
+    name.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (filter === "all" || Boolean(pin) === (filter === "placed")));
+
+  useEffect(() => {
+    const row = selected.current;
+    const container = list.current;
+    if (!row || !container) return;
+    const bounds = container.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) container.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) container.scrollTop += item.bottom - bounds.bottom;
+  }, [draft?.id]);
+
+  return (
+    <section className="panel place-catalog" aria-labelledby="place-catalog-heading">
+      <h3 id="place-catalog-heading">Locations</h3>
+      <p className="muted">Drag a place onto the map, or select it and click its position.</p>
+      <label>Find a location<input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
+      <label>Placement
+        <select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+          <option value="all">All locations ({places.length})</option>
+          <option value="placed">Placed</option>
+          <option value="unplaced">Unplaced</option>
+        </select>
+      </label>
+      <ul ref={list} className="place-catalog-list" role="list">
+        {visible.map((place) => (
+          <li key={place.id}>
+            <button type="button" className="map-list-button" aria-pressed={draft?.id === place.id}
+              ref={draft?.id === place.id ? selected : undefined} disabled={busy}
+              draggable={!busy} onDragStart={(event) => startPlaceDrag(event, place.id)} onClick={() => select(place)}>
+              <span>{place.name}</span><small>{place.pin ? "Placed" : "Unplaced"}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {visible.length === 0 && <p className="muted">No matching locations.</p>}
+      {active && draft && (
         <form className="map-edit-form" onSubmit={(event) => {
           event.preventDefault();
           const point = draftPoint(draft);
-          if (!point) return;
-          void save({
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ manuscript: editor.manuscript, revision: editor.revision, locationId: draft.id, ...point }),
-          }, "Location saved.");
+          if (point) save(draft.id, point);
         }}>
-          <p>Click the map to position the selected place, or enter percentages from the top left.</p>
+          <h4>{active.name}</h4>
+          <p><Link href={active.href}>Place page</Link> · {active.scenes.length} {active.scenes.length === 1 ? "scene" : "scenes"}</p>
           <div className="map-edit-fields">
-            <label>
-              Location
-              <select value={draft.id} disabled={busy} onChange={(event) => {
-                const place = editor.locations.find(({ id }) => id === event.currentTarget.value);
-                if (place) setDraft(locationDraft(place));
-              }}>
-                {editor.locations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </label>
             <label>X (%) <input type="number" step="any" min={0} max={100} required value={draft.x} disabled={busy}
-              onChange={(event) => setDraft({ ...draft, x: event.currentTarget.value })} /></label>
+              onChange={(event) => update({ ...draft, x: event.currentTarget.value })} /></label>
             <label>Y (%) <input type="number" step="any" min={0} max={100} required value={draft.y} disabled={busy}
-              onChange={(event) => setDraft({ ...draft, y: event.currentTarget.value })} /></label>
+              onChange={(event) => update({ ...draft, y: event.currentTarget.value })} /></label>
             <button type="submit" disabled={busy || !draftPoint(draft)}>Save location</button>
           </div>
         </form>
       )}
-      {busy && <p className="muted" role="status">Saving map changes…</p>}
-      {notice && !busy && <p className={notice.error ? "error" : "muted"} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </section>
   );
 }

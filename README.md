@@ -66,6 +66,8 @@ Add an optional `acts` array to the master JSON. Each act spans its first and la
 
 Master JSON files also work with chapters alone. To add tracks, keep the main plot first in `plotlines` and give each plot one beat per scene it advances. Beat kinds are `start`, `development`, `turn`, and `resolution`. The app uses chapter and scene order to place beats.
 
+Use **Organize plots** on the timeline to assign a plotline a category and tag its characters. Categories collapse independently. Filtering by multiple characters shows tracks tagged with every selected character. These settings are stored as optional `category` and `characterIds` fields on each plotline.
+
 Add a `crossover` to connect plots at a shared scene, or a `merge` when one plot becomes part of another. Give each participating plot a beat at that scene. Keep merged plots and resolved plots in the data so the full timeline remains visible.
 
 ```json
@@ -116,7 +118,9 @@ Switch between **Timeline** and **Map** to follow the same chapter in both views
 
 Open your master JSON, switch to **Map**, and use **Upload map** to pick a PNG, JPEG, or WebP. The atlas copies the image beside that master and updates its `map.image` reference. Image replacement keeps the previous file available. You can also set `map.image` directly to a filename beside the master. Labels drawn into a background image are visible at every chapter cutoff.
 
-Define places once under `map.locations`. Each place has an `id`, `name`, and `x` and `y` percentages measured from the top left. Use **Edit locations** to select an existing place, click its new position on the map or adjust the percentages, and select **Save location**. The map editor is available for writable master JSON files.
+Use **Edit locations** to see a single list of placed and unplaced locations. Drag a location onto the map to place or move its pin. You can also select a place, click its position or enter coordinates, and choose **Save location**. Clicking a placed location centers it on the map. This list includes places from existing scene labels, even when no pins have been added.
+
+Saved pins live in `map.locations` with an `id`, `name`, and `x` and `y` percentages measured from the top left. Placing a known location also links matching scenes that have no pin assigned. The reading map still shows only places established through the selected chapter.
 
 Set a scene’s `locationId` to place its cast. A chapter’s optional `primaryLocationId` labels its main setting. Use the chapter’s `characterLocations` sparingly to override its scene evidence, keyed by character ID.
 

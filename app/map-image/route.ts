@@ -3,7 +3,8 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { activeManuscript } from "../../lib/manuscript";
-import { imageExtension, MapEditError, saveMapEdit, type MapChange } from "../../lib/map-edits";
+import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
+import { imageExtension } from "../../lib/manuscript-edits";
 import { mapImageContentType } from "../../lib/map-schema";
 
 export async function GET(request: Request) {
@@ -42,45 +43,14 @@ export async function GET(request: Request) {
 
 
 const maxImageSize = 20 * 1024 * 1024;
-const selectionSchema = z.object({
-  manuscript: z.string().min(1),
-  revision: z.string().regex(/^[a-f0-9]{64}$/),
-});
-const locationSchema = selectionSchema.extend({
-  locationId: z.string().min(1),
+const pointSchema = selectionSchema.extend({
   x: z.number().min(0).max(100),
   y: z.number().min(0).max(100),
 });
-
-function editError(error: string, status = 400) {
-  return Response.json({ error }, { status });
-}
-
-function isSameOrigin(request: Request) {
-  const host = request.headers.get("host");
-  const origin = request.headers.get("origin");
-  return Boolean(host && origin === `${new URL(request.url).protocol}//${host}`);
-}
-
-async function applyMapEdit(selection: z.infer<typeof selectionSchema>, change: MapChange) {
-  const active = await activeManuscript();
-  if ("error" in active || active.filename !== selection.manuscript) {
-    return editError("The active manuscript changed. Reopen the map and try again.", 409);
-  }
-  if (!active.sourcePath) return editError("Open a master JSON to edit its map.", 403);
-  if (active.revision !== selection.revision) {
-    return editError("The master JSON changed. Refresh the atlas and try again.", 409);
-  }
-
-  try {
-    await saveMapEdit(active.sourcePath, selection.revision, change);
-    return Response.json({ saved: true });
-  } catch (error) {
-    if (error instanceof MapEditError) return editError(error.message, 409);
-    console.error("Could not save map edit", error);
-    return editError("The map edit could not be saved. Check that the master JSON and its folder are writable.", 500);
-  }
-}
+const locationSchema = z.union([
+  pointSchema.extend({ placeId: z.string().min(1) }),
+  pointSchema.extend({ locationId: z.string().min(1) }),
+]);
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
@@ -99,13 +69,16 @@ export async function POST(request: Request) {
   const bytes = Buffer.from(await image.arrayBuffer());
   const extension = imageExtension(bytes);
   if (!extension) return editError("Choose a PNG, JPEG, or WebP map image.");
-  return applyMapEdit(selection.data, { kind: "image", bytes, extension });
+  return applyEdit(selection.data, { kind: "image", bytes, extension });
 }
 
 export async function PATCH(request: Request) {
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
   const edit = locationSchema.safeParse(await request.json().catch(() => null));
   if (!edit.success) return editError("Select a location and enter X and Y coordinates from 0 to 100.");
-  const { locationId, x, y } = edit.data;
-  return applyMapEdit(edit.data, { kind: "location", id: locationId, x, y });
+  const { x, y } = edit.data;
+  const change = "placeId" in edit.data
+    ? { kind: "place" as const, id: edit.data.placeId, x, y }
+    : { kind: "location" as const, id: edit.data.locationId, x, y };
+  return applyEdit(edit.data, change);
 }

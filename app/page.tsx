@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { bundledDemo, requireManuscript } from "../lib/manuscript";
 import { manuscriptNotes, unresolvedNoteCounts } from "../lib/notes";
-import { buildMap } from "./map-data";
+import { buildPlaces } from "../lib/places";
+import { buildMap, buildMapEditor } from "./map-data";
 import { OverviewViews } from "./overview-views";
 import { buildTimeline } from "./timeline-data";
 
@@ -12,11 +13,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const { title, sample, characters } = data;
   const snapshot = await manuscriptNotes(notes);
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes));
-  const map = buildMap(data, filename);
+  const catalog = buildPlaces(data);
+  const map = buildMap(data, filename, catalog);
   const initialView = query.view === "map" ? "map" : "timeline";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
   const highlightedPlace = typeof query.place === "string" ? query.place : undefined;
-  const mapEditor = revision ? { manuscript: filename, revision, locations: data.map?.locations ?? [] } : undefined;
+  const file = revision ? { manuscript: filename, revision } : undefined;
+  const mapEditor = file ? buildMapEditor(data, catalog, file) : undefined;
 
   return (
     <>
@@ -25,7 +28,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <h1>{title}</h1>
       </header>
       <OverviewViews key={JSON.stringify([filename, initialView, initialChapter, highlightedPlace])}
-        timeline={model} map={map} mapEditor={mapEditor} noteError={snapshot.error}
+        timeline={model} map={map} mapEditor={mapEditor} plotEditor={file} noteError={snapshot.error}
         initialView={initialView} initialChapter={initialChapter} highlightedPlace={highlightedPlace}>
         {characters.length > 0 && (
           <section className="panel timeline-cast" aria-labelledby="characters-heading">

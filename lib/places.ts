@@ -16,6 +16,10 @@ function placeKey(name: string) {
   return name.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
+function mappedPlaceId(id: string) {
+  return /^name-[a-f0-9]{20}$/.test(id) ? id : `map-${id}`;
+}
+
 export function placeHref(placeId: string, chapterId?: string) {
   return `/places/${placeId}${chapterId ? `?chapter=${encodeURIComponent(chapterId)}` : ""}`;
 }
@@ -27,7 +31,7 @@ export function buildPlaces(data: Manuscript) {
   const aliases = new Map(Object.entries(data.placeAliases ?? {}).map(([name, list]) => [placeKey(name), list]));
   for (const { id, name } of data.map?.locations ?? []) {
     const key = placeKey(name);
-    const place: Place = { id: `map-${id}`, name, mapLocationId: id, aliases: aliases.get(key) ?? [],
+    const place: Place = { id: mappedPlaceId(id), name, mapLocationId: id, aliases: aliases.get(key) ?? [],
       chapterIds: new Set(), scenes: [] };
     places.set(place.id, place);
     mappedByName.set(key, [...(mappedByName.get(key) ?? []), place]);
@@ -35,7 +39,7 @@ export function buildPlaces(data: Manuscript) {
 
   for (const chapter of data.chapters) {
     const registerMappedChapter = (locationId: string) => {
-      const place = places.get(`map-${locationId}`);
+      const place = places.get(mappedPlaceId(locationId));
       if (place) {
         place.chapterIds.add(chapter.id);
         place.mapChapterId ??= chapter.id;
@@ -50,7 +54,7 @@ export function buildPlaces(data: Manuscript) {
       let place: Place | undefined;
       if (scene.locationId) {
         registerMappedChapter(scene.locationId);
-        place = places.get(`map-${scene.locationId}`);
+        place = places.get(mappedPlaceId(scene.locationId));
       } else if (scene.place?.trim()) {
         const name = scene.place.trim();
         const key = placeKey(name);
@@ -58,6 +62,7 @@ export function buildPlaces(data: Manuscript) {
         const matching = mappedByName.get(key);
         if (matching?.length === 1) {
           place = matching[0];
+          registerMappedChapter(place.mapLocationId!);
         } else {
           const id = `name-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
           place = places.get(id) ?? { id, name, aliases: aliases.get(key) ?? [], chapterIds: new Set(), scenes: [] };
