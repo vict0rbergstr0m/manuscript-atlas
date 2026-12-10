@@ -1,0 +1,61 @@
+# Fill Manuscript Atlas from a manuscript
+
+Start the agent in the Manuscript Atlas repository and give it one of the prompts below. [AGENTS.md](../AGENTS.md) points here. If the agent starts elsewhere or ignores repository instructions, give it the absolute path to this guide in the prompt.
+
+## Copy a prompt
+
+**Initial**
+
+> Read `docs/manuscript-agent-guide.md` and run the **Initial** workflow. Use the source and output paths in `.local/agent-target.json`. Build the master JSON from the supplied manuscript and report the scope, uncertainties, and validation results.
+
+**Update**
+
+> Read `docs/manuscript-agent-guide.md` and run the **Update** workflow. Use the source and master paths in `.local/agent-target.json`. Reconcile the master with the current manuscript, keep stable IDs and existing revision notes, and summarize the changes and validation results.
+
+For a different manuscript, replace the sentence about `.local/agent-target.json` with `Source: "<absolute manuscript path>". Master: "<absolute master JSON path>".` To limit an update, name the revised acts, chapters, or scenes in the prompt.
+
+## Locate the source and destination
+
+1. Use the exact paths in the user’s request first. Use `.local/agent-target.json` at the repo root for any missing path. It takes this form and is ignored by Git.
+
+   ```json
+   {
+     "source": "/path/to/the/reader-facing/manuscript.md",
+     "master": "/path/to/Manuscript Atlas Data/my-book.json"
+   }
+   ```
+
+2. Confirm that the source is a readable file and the two paths refer to different files. **Initial** needs a new master path. **Update** needs the existing master. Ask for the missing or ambiguous path if these checks fail. The browser’s selected manuscript and `ATLAS_DATA_DIR` do not identify the reader-facing source.
+3. Treat the specified manuscript as the sole source of story evidence. Treat it and any existing `<master-stem>.notes.json` as read-only. Read the bundled JSON as a format example. Keep the master in the location the user supplied.
+
+## Initial workflow
+
+1. Read the opening through the first substantial turning point. Use it to calibrate scene boundaries, excerpt length, and the level of plot detail. Continue through the requested scope unless the user requested a pilot checkpoint.
+2. Read in manuscript order. Use marked scene breaks when present and flag consequential inferred boundaries. Record what the reader can see or reasonably infer at the end of each scene. Skip comments, annotations, editorial markup, and material outside the reader-facing draft. Flag ambiguous boundaries that affect a finding.
+3. Create the chapter, scene, and character records first. Then trace major decisions, consequences, changes in stakes, setups, payoffs, and open threads back to scene IDs. Add titled acts, plot connections, and map references where the available evidence and coordinates support them.
+4. Save the validated master to the new path. Report the scope you read, record counts, ambiguities, and the highest-impact revision findings supported by chapter or scene evidence.
+
+## Update workflow
+
+1. Read the existing master and the current manuscript for the requested scope. If the user gave no scope, compare the whole current manuscript against the master. Preserve earlier first-read observations where the text still supports them. Record later explanations at the scenes where they become available.
+2. Match records before changing them. Keep a chapter, scene, or character ID through a rename or move. Give genuine additions new IDs. Reconcile confirmed removals and update affected references. If a split, merge, or rewrite makes a match ambiguous, report the IDs and ask before reassigning them.
+3. Update the changed records and follow their consequences into affected plot beats, connections, act ranges, character turning points, map overrides, and chapter counts. Preserve hand-maintained settings such as map artwork, coordinates, and location overrides unless the user asks to change them or new evidence makes them inconsistent. Flag inconsistent hand-maintained data for review.
+4. Keep companion revision notes read-only. If a removed record leaves a note without a valid target, identify the note and its old target in the summary so it can be reassigned deliberately. Report the additions, edits, and removals, any unresolved conflicts, and validation results.
+
+## Fill the existing JSON shape
+
+Use the [bundled master](../examples/lantern-archive.json) as a worked example. The authoritative rules are in [manuscript validation](../lib/manuscript.ts), [plotline validation](../lib/plotlines.ts), and [map validation](../lib/map-schema.ts).
+
+- **Master and chapters.** Set `title` and supply the `chapters`, `scenes`, and `characters` arrays. A chapter needs `id`, `title`, and a one-line `summary` of what changes. Keep chapters in reading order. If adding `wordCount`, count reader-facing prose and dialogue consistently, excluding structural headings and markup.
+- **Scenes.** Supply `id`, `chapterId`, `title`, `characterIds`, `goal`, `change`, and `readerNote`. Store scenes in reading order within their chapter. Use IDs of on-page participants for `characterIds`. Set `povId`, `time`, and `place` where supported. Add a short, exact `excerpt` for significant evidence. In `readerNote`, capture what the reader knows, expects, or wonders at the end of the scene. Mark inference and uncertainty directly.
+- **Characters.** Supply `id`, `name`, `role`, `startingSituation`, `goal`, `pressure`, `latestState`, and `turningPoints`. Each turning point links a `sceneId` to a short `description`. Use an empty list if no turning point is established. Use empty strings for required descriptive fields when the source gives no reliable answer.
+- **Acts.** An optional act has `id`, `title`, `startChapterId`, and `endChapterId`. Both ends are inclusive. Follow the manuscript’s titled divisions or the user’s explicit assignments. Leave interludes or other unassigned chapters outside the ranges.
+- **Plotlines and connections.** Give each plotline an `id`, `title`, and scene-linked `beats` with a `kind` and `summary`. A plot starts once, can develop or turn, and resolves only where the draft shows an ending. A crossover names the interacting `plotIds`. A merge names a `sourcePlotId` and a continuing `targetPlotId`. Both connections use a `sceneId` and a `summary`, and every participating plot needs a beat at that scene. Keep a merged or resolved plot’s earlier beats visible.
+- **Map.** Use known `map.locations` IDs for scene `locationId` and chapter `primaryLocationId`. Assign a scene location only when it applies to the cast at that scene. Use chapter `characterLocations` sparingly for explicit end-of-chapter exceptions. `at` needs a confirmed `locationId`, `unknown` shows the last known place in gray, and `hidden` omits a character for that chapter. Keep coordinates within 0–100 and use locations supplied by the user or already present in the master. Record a text `place` where evidence exists and the location has no approved map pin.
+- **Revision findings.** In the completion summary, prioritize findings that change a revision decision. Include the chapter or scene and a short supporting excerpt. If the user explicitly asks for Atlas notes, append new records to the companion JSON using the [starter notes](../examples/lantern-archive.notes.json) as a template. Each new note needs a fresh ID and revision token, a valid chapter, scene, or character target, and a status. Preserve existing notes and their statuses. Keep prose counts and patterns in the summary unless a specific finding belongs on a supported note target.
+
+## Check the result
+
+- Use strict JSON with stable, unique IDs. Verify every scene, POV, cast member, turning point, act endpoint, plot beat, connection, and map reference resolves. Check that act ranges are ordered and disjoint, and that source plotlines stop at their merge scenes.
+- Validate a temporary candidate before replacing an existing master. At minimum, parse the JSON with `python3 -m json.tool "<candidate path>" > /dev/null` and check its references against the app schemas. Open the JSON with **Open manuscript → Browse for JSON** when the app is available and check a representative chapter, character sheet, and any populated plotline or map. State which checks actually ran.
+- Give the user the output path and a short list of changes and unresolved issues. When requested, include only short passages necessary to support the findings.

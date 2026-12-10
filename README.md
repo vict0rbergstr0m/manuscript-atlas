@@ -29,6 +29,10 @@ Open [the notebook](http://127.0.0.1:3000). For a production build, run `npm run
 
 Run `npm run check` to check types.
 
+## Ask an agent to fill the atlas
+
+Start the agent in this repo and use the copy-ready **Initial** or **Update** prompt in the [manuscript agent guide](docs/manuscript-agent-guide.md). The repo’s `AGENTS.md` points the agent to the guide. Give the agent the source manuscript and destination JSON paths in the prompt, or put them in the ignored `.local/agent-target.json` for repeat runs.
+
 ## Try the bundled demo
 
 Choose **Open manuscript → Show demo** to explore *The Lantern Archive*. Its six chapters show two titled acts, three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
