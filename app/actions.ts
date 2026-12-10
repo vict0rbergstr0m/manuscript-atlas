@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
@@ -45,15 +46,21 @@ export async function createManuscriptProject(_previous: ProjectSetup, form: For
 
   let source: string | null;
   let parent: string | null;
+  let chapters: string | undefined;
   try {
     source = await chooseLocalPath(homedir(), "source");
     if (!source) return {};
+    if (form.get("chooseChapters") === "on") {
+      const selected = await chooseLocalPath(path.dirname(source), "chapters");
+      if (!selected) return {};
+      chapters = selected;
+    }
     parent = await chooseLocalPath(vaultDataDirectory() ?? homedir(), "parent");
     if (!parent) return {};
   } catch {
     return { message: "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed." };
   }
-  return initializeProject(title, source, parent);
+  return initializeProject(title, source, parent, chapters);
 }
 
 async function selectManuscript(filename: string): Promise<never> {

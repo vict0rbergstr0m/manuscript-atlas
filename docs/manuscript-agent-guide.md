@@ -12,7 +12,7 @@ Use **Open manuscript → Initialize manuscript** to create a project with an em
 
 > Read the agent guide and run the **Update** workflow. Reconcile the supplied master JSON with the current manuscript. Preserve stable IDs, authored glossary and map data, and existing revision notes. Verify the affected chapter sources and appearances, and summarize the changes and validation results.
 
-If you use these prompts directly, include the absolute paths to the manuscript, master JSON, and this guide. To limit an update, name the revised acts, chapters, or scenes in the prompt.
+If you use these prompts directly, include the absolute paths to the manuscript, master JSON, and this guide. Include the chapter files folder if known. To limit an update, name the revised acts, chapters, or scenes in the prompt.
 
 ## Locate the source and destination
 
@@ -26,7 +26,7 @@ If you use these prompts directly, include the absolute paths to the manuscript,
    ```
 
 2. Confirm that the source is a readable file and the two paths refer to different files. **Initial** accepts a new master path or the empty template created by the Atlas. The template contains only a title and empty chapter, scene, and character arrays. Use **Update** for a populated master. Ask for any missing or ambiguous path.
-3. Treat the specified manuscript as the sole source of story evidence. Treat it and any existing `<master-stem>.notes.json` as read-only. Keep the master in the location the user supplied.
+3. Treat the specified manuscript as the sole source of story evidence. Use the supplied chapter files folder to locate and verify the corresponding Markdown, then store verified chapter paths relative to the master JSON. Treat the source files and any existing `<master-stem>.notes.json` as read-only. Keep the master in the location the user supplied.
 
 ## Initial workflow
 

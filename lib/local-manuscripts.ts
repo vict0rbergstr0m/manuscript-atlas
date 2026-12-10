@@ -14,12 +14,13 @@ export async function chooseManuscriptFile(initialDirectory: string): Promise<st
   return chooseLocalPath(initialDirectory, "json");
 }
 
-export async function chooseLocalPath(initialDirectory: string, kind: "json" | "source" | "parent"): Promise<string | null> {
+export async function chooseLocalPath(initialDirectory: string, kind: "json" | "source" | "parent" | "chapters"): Promise<string | null> {
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     throw new Error("The app has no desktop session for a file dialog.");
   }
   try {
-    const options = kind === "parent" ? ["--directory", "--title=Choose the parent folder for the Atlas project"]
+    const options = kind === "chapters" ? ["--directory", "--title=Choose the chapter files folder"]
+      : kind === "parent" ? ["--directory", "--title=Choose the parent folder for the Atlas project"]
       : kind === "source" ? ["--title=Choose the reader-facing manuscript", "--file-filter=Markdown files | *.md *.MD"]
         : ["--title=Open manuscript JSON", "--file-filter=JSON files | *.json *.JSON"];
     const { stdout } = await run("zenity", [
