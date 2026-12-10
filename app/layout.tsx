@@ -28,6 +28,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <nav aria-label="Main navigation">
               <Link href="/">Manuscript</Link>
               <Link href="/characters">Characters</Link>
+              <Link href="/places">Locations</Link>
               <Link href="/glossary">Glossary</Link>
               <Link href="/manuscripts">Open manuscript</Link>
             </nav>

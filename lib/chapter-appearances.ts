@@ -12,7 +12,8 @@ export function chapterAppearances(data: Manuscript, chapter: Manuscript["chapte
   const locations = new Map<string, { name: string; href: string }>();
   const primary = chapter.primaryLocationId &&
     [...catalog.places.values()].find(({ mapLocationId }) => mapLocationId === chapter.primaryLocationId);
-  for (const place of [primary, ...scenes.map(({ id }) => catalog.scenes.get(id))]) {
+  const mentions = catalog.mentions.get(chapter.id) ?? [];
+  for (const place of [primary, ...scenes.map(({ id }) => catalog.scenes.get(id)), ...mentions]) {
     if (place) locations.set(place.id, { name: place.name, href: placeHref(place.id, chapter.id) });
   }
   return {

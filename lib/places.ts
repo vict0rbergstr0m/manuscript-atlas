@@ -41,6 +41,7 @@ export function describePlace(data: Manuscript, place: Place) {
 export function buildPlaces(data: Manuscript) {
   const places = new Map<string, Place>();
   const scenes = new Map<string, Place>();
+  const mentions = new Map<string, Place[]>();
   const mappedByName = new Map<string, Place[]>();
   const aliases = new Map(Object.entries(data.placeAliases ?? {}).map(([name, list]) => [placeKey(name), list]));
   for (const { id, name } of data.map?.locations ?? []) {
@@ -49,6 +50,17 @@ export function buildPlaces(data: Manuscript) {
       chapterIds: new Set(), scenes: [] };
     places.set(place.id, place);
     mappedByName.set(key, [...(mappedByName.get(key) ?? []), place]);
+  }
+
+  function getPlace(name: string) {
+    const key = placeKey(name);
+    if (/^(unknown|unspecified|unclear|n\/a)[.!]?$/u.test(key)) return undefined;
+    const mapped = mappedByName.get(key);
+    if (mapped?.length === 1) return mapped[0];
+    const id = `name-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
+    const place = places.get(id) ?? { id, name, aliases: aliases.get(key) ?? [], chapterIds: new Set<string>(), scenes: [] };
+    places.set(id, place);
+    return place;
   }
 
   for (const chapter of data.chapters) {
@@ -70,25 +82,24 @@ export function buildPlaces(data: Manuscript) {
         registerMappedChapter(scene.locationId);
         place = places.get(mappedPlaceId(scene.locationId));
       } else if (scene.place?.trim()) {
-        const name = scene.place.trim();
-        const key = placeKey(name);
-        if (/^(unknown|unspecified|unclear|n\/a)[.!]?$/u.test(key)) continue;
-        const matching = mappedByName.get(key);
-        if (matching?.length === 1) {
-          place = matching[0];
-          registerMappedChapter(place.mapLocationId!);
-        } else {
-          const id = `name-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
-          place = places.get(id) ?? { id, name, aliases: aliases.get(key) ?? [], chapterIds: new Set(), scenes: [] };
-          places.set(id, place);
-        }
+        place = getPlace(scene.place.trim());
+        if (place?.mapLocationId) registerMappedChapter(place.mapLocationId);
       }
       if (!place) continue;
       place.chapterIds.add(chapter.id);
       place.scenes.push(scene);
       scenes.set(scene.id, place);
     }
+
+    const mentioned = new Set<Place>();
+    for (const name of chapter.mentionedPlaces ?? []) {
+      const place = getPlace(name.trim());
+      if (!place) continue;
+      place.chapterIds.add(chapter.id);
+      mentioned.add(place);
+    }
+    if (mentioned.size) mentions.set(chapter.id, [...mentioned]);
   }
 
-  return { places, scenes };
+  return { places, scenes, mentions };
 }

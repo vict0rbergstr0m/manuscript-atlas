@@ -61,6 +61,7 @@ const manuscriptSchema = z.object({
     sourcePath: z.string().min(1).optional(),
     sourcePaths: z.array(z.string().min(1)).min(1).optional(),
     primaryLocationId: recordId.optional(),
+    mentionedPlaces: z.array(z.string().trim().min(1)).optional(),
     characterLocations: characterLocationsSchema.optional(),
     readingExperience: z.object({ tension: readingScore.optional(), pace: readingScore.optional() }).optional(),
   })),

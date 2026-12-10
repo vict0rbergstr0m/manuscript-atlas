@@ -31,8 +31,8 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
 
   return (
     <>
-      <Link className="back" href={origin ? `/chapters/${origin.id}` : throughId && mapHref ? mapHref : "/"}>
-        ← {origin?.title ?? (throughId && mapHref ? "Map" : "Manuscript")}
+      <Link className="back" href={origin ? `/chapters/${origin.id}` : throughId && mapHref ? mapHref : "/places"}>
+        ← {origin?.title ?? (throughId && mapHref ? "Map" : "Locations")}
       </Link>
       <header className="page-heading">
         <p className="eyebrow">Place</p>
