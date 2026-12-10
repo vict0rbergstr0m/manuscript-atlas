@@ -16,6 +16,16 @@ export async function notesFor(targetType: NoteTarget, targetId: string) {
   return notes.filter((note) => note.targetType === targetType && note.targetId === targetId);
 }
 
+export async function unresolvedNoteCounts() {
+  const counts = { chapter: new Map<string, number>(), scene: new Map<string, number>() };
+  for (const note of await readNotes()) {
+    if (note.status === "resolved" || note.targetType === "character") continue;
+    const targets = counts[note.targetType];
+    targets.set(note.targetId, (targets.get(note.targetId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export class NoteConflict extends Error {}
 
 export function saveNote(

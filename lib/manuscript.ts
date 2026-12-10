@@ -1,6 +1,14 @@
 import manuscript from "../data/manuscript.json";
 
-export const { title, sample, chapters, scenes, characters } = manuscript;
+type Chapter = {
+  id: string;
+  title: string;
+  summary: string;
+  wordCount?: number;
+};
+
+export const { title, sample, scenes, characters } = manuscript;
+export const chapters: Chapter[] = manuscript.chapters;
 
 export function scenesInChapter(chapterId: string) {
   return scenes.filter((scene) => scene.chapterId === chapterId);

@@ -64,10 +64,76 @@ nav a:hover { text-decoration: underline; }
 .entry-list p { color: var(--muted); }
 .entry-list h3 + p { margin-top: .25rem; }
 .entry-list p + .small { margin-top: .3rem; }
-.chapter-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .8rem; align-items: start; }
-.chapter-number { display: inline-block; padding: .15rem .4rem; border-radius: .25rem; background: var(--accent-soft); color: var(--accent); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.overview-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.timeline-heading { margin-bottom: .95rem; }
+.chapter-timeline { margin: 0; padding: 0 0 0 3rem; list-style: none; }
+.timeline-entry { position: relative; }
+.timeline-entry:not(:last-child) { padding-bottom: .75rem; }
+.timeline-entry:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: 1.625rem auto -1.625rem -1.875rem;
+  width: 2px;
+  background: #a4b9ac;
+  pointer-events: none;
+}
+.timeline-chapter { background: var(--panel); border: 1px solid var(--line); border-radius: .65rem; }
+.timeline-chapter[open] { border-color: #9fb6a9; }
+.timeline-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .7rem;
+  min-height: 3.125rem;
+  width: auto;
+  padding: .6rem 1rem;
+  border-radius: .6rem;
+  list-style: none;
+}
+.timeline-toggle::-webkit-details-marker { display: none; }
+.timeline-toggle:hover, .timeline-chapter[open] .timeline-toggle { background: var(--accent-soft); }
+.timeline-chapter[open] .timeline-toggle { border-radius: .6rem .6rem 0 0; }
+.timeline-node {
+  position: absolute;
+  top: .55rem;
+  left: -2.9rem;
+  display: grid;
+  width: 2.175rem;
+  height: 2.175rem;
+  place-items: center;
+  border: 1px solid #9fb6a9;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: .77rem;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-node::after {
+  content: "";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: .75rem;
+  height: 1px;
+  background: #9fb6a9;
+}
+.timeline-chapter[open] .timeline-node { border-color: var(--accent); background: var(--accent); color: white; }
+.timeline-toggle:focus-visible .timeline-node { outline: 2px solid #337b65; outline-offset: 3px; }
+.timeline-title { color: var(--ink); font: 1.35rem/1.2 var(--serif); }
+.timeline-chevron { width: .55rem; height: .55rem; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; transform: translateY(-.1rem) rotate(45deg); }
+.timeline-chapter[open] .timeline-chevron { transform: translateY(.15rem) rotate(225deg); }
+.timeline-content { padding: .95rem 1rem 1rem; }
+.timeline-summary { color: var(--ink); }
+.timeline-meta { display: flex; flex-wrap: wrap; gap: .5rem 1.45rem; margin-block: .8rem; }
+.timeline-meta dd { margin-top: 0; font-size: .9rem; }
+.timeline-scenes { list-style: none; padding: 0; font-size: .9rem; }
+.timeline-scenes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: .55rem; padding-block: .4rem; border-top: 1px solid var(--line); }
+.timeline-scenes a { overflow-wrap: anywhere; }
+.timeline-scene-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.timeline-note-link { background: var(--accent-soft); border-radius: 1rem; padding-inline: .5rem; font-size: .75rem; white-space: nowrap; }
+.timeline-links { display: flex; flex-wrap: wrap; gap: .35rem 1.15rem; margin-top: .75rem; font-size: .85rem; }
+.timeline-chapter-link { font-weight: 650; }
 .scene-shortcuts { display: flex; flex-wrap: wrap; gap: .4rem .8rem; font-size: .88rem; }
-.chapter-entry .scene-shortcuts { margin-top: .65rem; }
 .character-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; }
 .character-grid .eyebrow { margin-bottom: .5rem; }
 .character-grid h2 { margin-bottom: .6rem; }
@@ -114,4 +180,5 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
   .header-inner { flex-wrap: wrap; padding-block: .7rem; gap: .5rem 1rem; }
   nav { gap: .9rem; }
   .main { padding-top: 1.6rem; }
+  .timeline-content, .timeline-toggle { padding-inline: .75rem; }
 }

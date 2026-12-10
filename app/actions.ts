@@ -43,6 +43,7 @@ export async function submitNote(
 
   const section = targetType === "character" ? "characters" : targetType === "chapter" ? "chapters" : "scenes";
   revalidatePath(`/${section}/${targetId}`);
+  if (targetType !== "character") revalidatePath("/");
   return {
     ...state,
     fields: noteId ? state.fields : { title: "", body: "", status: "open" },
