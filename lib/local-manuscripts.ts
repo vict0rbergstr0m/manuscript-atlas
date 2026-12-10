@@ -52,10 +52,22 @@ export async function rememberProjectSource(masterPath: string, directory: strin
   await writeRegistryFile(`${registryFile(masterPath)}.source`, directory);
 }
 
+export async function rememberPromptSource(masterPath: string, manuscriptPath: string) {
+  await writeRegistryFile(`${registryFile(masterPath)}.prompt-source`, manuscriptPath);
+}
+
+export async function rememberedPromptSource(masterPath: string) {
+  return readRegistryPath(`${registryFile(masterPath)}.prompt-source`);
+}
+
 export async function rememberedProjectSource(masterPath: string) {
+  return readRegistryPath(`${registryFile(masterPath)}.source`);
+}
+
+async function readRegistryPath(file: string) {
   try {
-    const directory = await readRegularFile(`${registryFile(masterPath)}.source`);
-    return path.isAbsolute(directory) ? directory : undefined;
+    const value = await readRegularFile(file);
+    return path.isAbsolute(value) ? value : undefined;
   } catch {
     return undefined;
   }

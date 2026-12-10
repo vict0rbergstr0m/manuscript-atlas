@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { activeManuscript } from "../lib/manuscript";
+import { refreshProjectPrompts } from "../lib/project-prompts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const manuscript = await activeManuscript();
+  if ("data" in manuscript && manuscript.sourcePath) await refreshProjectPrompts(manuscript.sourcePath);
 
   return (
     <html lang="en">

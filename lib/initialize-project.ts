@@ -1,23 +1,11 @@
 import "server-only";
 import { lstat, mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { localManuscriptId, rememberManuscript, rememberProjectSource } from "./local-manuscripts";
+import { localManuscriptId, rememberManuscript, rememberProjectSource, rememberPromptSource } from "./local-manuscripts";
+import { projectPromptFiles } from "./project-prompts";
 import { readRegularFile } from "./vault";
 
 export type ProjectSetup = { message?: string; project?: { folder: string; chapters: string; filename: string; prompt: string } };
-
-function handoff(guide: string, phase: "Initial" | "Update", paths: { source: string; chapters: string; master: string; guidePath: string }) {
-  const prompt = guide.match(new RegExp(`^\\*\\*${phase}\\*\\*\\s*\\n> (.+)$`, "m"))?.[1];
-  if (!prompt) throw new Error(`The agent guide is missing its ${phase} prompt.`);
-  return [
-    prompt,
-    "",
-    `Manuscript source: ${JSON.stringify(paths.source)}`,
-    `Chapter files folder: ${JSON.stringify(paths.chapters)}`,
-    `Master JSON: ${JSON.stringify(paths.master)}`,
-    `Agent guide: ${JSON.stringify(paths.guidePath)}`,
-  ].join("\n");
-}
 
 export async function initializeProject(title: string, selectedSource: string, selectedParent: string, selectedChapters?: string): Promise<ProjectSetup> {
   let source: string;
@@ -52,35 +40,29 @@ export async function initializeProject(title: string, selectedSource: string, s
 
   const folder = path.join(parent, "Manuscript Atlas");
   const master = path.join(folder, "manuscript.json");
-  const guidePath = path.join(folder, "Agent guide.md");
   const written: string[] = [];
   let created = false;
   try {
-    const guide = await readRegularFile(path.join(process.cwd(), "docs", "manuscript-agent-guide.md"));
-    const paths = { source, chapters, master, guidePath };
-    const prompt = handoff(guide, "Initial", paths);
-    const update = handoff(guide, "Update", paths);
-    const portableGuide = guide.replace(/\[([^\]]+)\]\(\.\.\/[^)]+\)/g, "$1");
+    const { initial, files: prompts } = await projectPromptFiles(source, chapters, master);
     const files = [
-      [master, JSON.stringify({ title, chapters: [], scenes: [], characters: [] }, null, 2)],
-      [path.join(folder, "Initial.md"), prompt],
-      [path.join(folder, "Update.md"), update],
-      [guidePath, portableGuide.trimEnd()],
+      { file: master, contents: `${JSON.stringify({ title, chapters: [], scenes: [], characters: [] }, null, 2)}\n` },
+      ...prompts,
     ];
     await mkdir(folder, { mode: 0o700 });
     created = true;
-    for (const [file, contents] of files) {
+    for (const { file, contents } of files) {
       const handle = await open(file, "wx", 0o600);
       written.push(file);
       try {
-        await handle.writeFile(`${contents}\n`, "utf8");
+        await handle.writeFile(contents, "utf8");
       } finally {
         await handle.close();
       }
     }
     await rememberManuscript(master);
     await rememberProjectSource(master, chapters);
-    return { project: { folder, chapters, filename: localManuscriptId(master), prompt: `${prompt}\n` } };
+    await rememberPromptSource(master, source);
+    return { project: { folder, chapters, filename: localManuscriptId(master), prompt: initial } };
   } catch (error) {
     if (!created && (error as NodeJS.ErrnoException).code === "EEXIST") {
       return { message: `A folder or file already exists at ${folder}. Choose another parent folder, or use Browse for JSON to open the existing project.` };
