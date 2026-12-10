@@ -24,6 +24,12 @@ const manuscriptSchema = z.object({
   map: mapSchema.optional(),
   plotlines: z.array(plotlineSchema).default([]),
   plotConnections: z.array(plotConnectionSchema).default([]),
+  acts: z.array(z.object({
+    id: recordId,
+    title: z.string().trim().min(1),
+    startChapterId: recordId,
+    endChapterId: recordId,
+  })).default([]),
   chapters: z.array(z.object({
     id: recordId,
     title: z.string().trim().min(1),
@@ -66,13 +72,16 @@ function isMasterFilename(filename: string) {
     /\.json$/i.test(filename) && !/\.notes\.json$/i.test(filename);
 }
 
-function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map }: Manuscript) {
-  const chapterIds = new Set(chapters.map(({ id }) => id));
+function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map, acts }: Manuscript) {
+  const chapterOrder = new Map(chapters.map(({ id }, index) => [id, index]));
   const sceneIds = new Set(scenes.map(({ id }) => id));
   const characterIds = new Set(characters.map(({ id }) => id));
 
-  if (chapterIds.size !== chapters.length || sceneIds.size !== scenes.length ||
+  if (chapterOrder.size !== chapters.length || sceneIds.size !== scenes.length ||
       characterIds.size !== characters.length) return "Chapter, scene, and character IDs must be unique within their lists.";
+
+  const actsError = checkActs(acts, chapterOrder);
+  if (actsError) return actsError;
 
   const locations = map?.locations ?? [];
   const locationIds = new Set(locations.map(({ id }) => id));
@@ -91,7 +100,7 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, 
 
   for (const scene of scenes) {
     if (scene.locationId && !locationIds.has(scene.locationId)) return `Scene "${scene.title}" references an unknown map location.`;
-    if (!chapterIds.has(scene.chapterId)) return `Scene "${scene.title}" references an unknown chapter.`;
+    if (!chapterOrder.has(scene.chapterId)) return `Scene "${scene.title}" references an unknown chapter.`;
     if ((scene.povId && !characterIds.has(scene.povId)) || scene.characterIds.some((id) => !characterIds.has(id))) {
       return `Scene "${scene.title}" references an unknown character.`;
     }
@@ -104,6 +113,24 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, 
   const sceneOrder = new Map(chapters.flatMap(({ id }) => scenesInChapter(scenes, id))
     .map((scene, index) => [scene.id, index]));
   return checkPlotlines(plotlines, plotConnections, sceneOrder);
+}
+
+function checkActs(acts: Manuscript["acts"], chapterOrder: Map<string, number>) {
+  if (new Set(acts.map(({ id }) => id)).size !== acts.length) return "Act IDs must be unique.";
+
+  const assignedChapters = new Map<number, string>();
+  for (const act of acts) {
+    const start = chapterOrder.get(act.startChapterId);
+    const end = chapterOrder.get(act.endChapterId);
+    if (start === undefined || end === undefined) return `Act "${act.title}" references an unknown chapter.`;
+    if (end < start) return `Act "${act.title}" ends before it starts.`;
+
+    for (let index = start; index <= end; index++) {
+      const other = assignedChapters.get(index);
+      if (other !== undefined) return `Acts "${other}" and "${act.title}" overlap.`;
+      assignedChapters.set(index, act.title);
+    }
+  }
 }
 
 export async function listManuscripts(): Promise<{ files: string[]; error?: string }> {

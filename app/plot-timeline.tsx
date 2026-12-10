@@ -44,6 +44,7 @@ function ChapterDetail({ chapter, showNotes }: { chapter: Chapter; showNotes: bo
       <h3>{chapter.title}</h3>
       <p className="timeline-summary">{chapter.summary}</p>
       <dl className="timeline-meta">
+        {chapter.actTitle && <div><dt>Act</dt><dd>{chapter.actTitle}</dd></div>}
         {chapter.pov.length > 0 && <div><dt>POV</dt><dd>{chapter.pov.join(", ")}</dd></div>}
         <div><dt>Scenes</dt><dd>{chapter.scenes.length}</dd></div>
         {chapter.wordCount != null && <div><dt>Words</dt><dd>{wordCountFormat.format(chapter.wordCount)}</dd></div>}
@@ -147,9 +148,10 @@ export function PlotTimeline({ model, showNotes, chapterId, onChapterChange }: {
 }) {
   const [selection, select] = useState<Selection | undefined>(chapterId ? { kind: "chapter", id: chapterId } : undefined);
   const [focusedPlot, focusPlot] = useState<string>();
-  const { chapters, lanes, connections, laneHeight, width } = model;
+  const { chapters, acts, lanes, connections, laneHeight, width } = model;
   if (chapters.length === 0) return <p className="muted">No chapters yet.</p>;
 
+  const actStarts = new Set(acts.map(({ firstChapter }) => firstChapter));
   const columns = chapters.map((chapter) => `${chapter.width}px`).join(" ");
   const boardStyle = { "--lane-height": `${laneHeight}px` } as CSSProperties;
 
@@ -158,6 +160,7 @@ export function PlotTimeline({ model, showNotes, chapterId, onChapterChange }: {
       <div className="plot-board" style={boardStyle}>
         <div className="plot-scroll" role="region" aria-label="Scrollable chapter and plotline timeline" tabIndex={0}>
           <div className="plot-labels">
+            {acts.length > 0 && <div className="plot-acts-label">Acts</div>}
             <div className="plot-order">Reading order <span aria-hidden="true">→</span></div>
             {lanes.map((lane) => (
               <div className="plot-label-row" key={lane.id}>
@@ -174,9 +177,19 @@ export function PlotTimeline({ model, showNotes, chapterId, onChapterChange }: {
             ))}
           </div>
           <div className="plot-canvas" style={{ width }}>
+            {acts.length > 0 && (
+              <div className="plot-acts" style={{ gridTemplateColumns: columns }} role="group" aria-label="Acts in reading order">
+                {acts.map((act) => (
+                  <div className="plot-act" key={act.id} style={{ gridColumn: `${act.firstChapter} / ${act.lastChapter + 1}` }}>
+                    <span className="plot-act-title" title={act.title}>{act.title}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="plot-chapters" style={{ gridTemplateColumns: columns }}>
               {chapters.map((chapter) => (
                 <button type="button" className="plot-chapter" key={chapter.id} aria-controls="timeline-selection"
+                  data-act-start={actStarts.has(chapter.number) || undefined}
                   aria-pressed={chapterId === chapter.id}
                   onClick={() => {
                     select({ kind: "chapter", id: chapter.id });
@@ -190,7 +203,7 @@ export function PlotTimeline({ model, showNotes, chapterId, onChapterChange }: {
             {lanes.length > 0 && (
               <div className="plot-tracks" style={{ height: lanes.length * laneHeight }}>
                 <div className="plot-guides" style={{ gridTemplateColumns: columns }} aria-hidden="true">
-                  {chapters.map((chapter) => <span key={chapter.id} />)}
+                  {chapters.map((chapter) => <span key={chapter.id} data-act-start={actStarts.has(chapter.number) || undefined} />)}
                 </div>
                 {lanes.map((lane) => (
                   <div key={lane.id} className="plot-track" style={laneColor(lane.index)} data-muted={Boolean(focusedPlot && focusedPlot !== lane.id)}>

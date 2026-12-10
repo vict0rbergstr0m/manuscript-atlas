@@ -1,6 +1,20 @@
 {
   "title": "The Lantern Archive",
   "sample": true,
+  "acts": [
+    {
+      "id": "missing-register",
+      "title": "The Missing Register",
+      "startChapterId": "low-water",
+      "endChapterId": "north-light"
+    },
+    {
+      "id": "case-before-dawn",
+      "title": "A Case Before Dawn",
+      "startChapterId": "floodmark",
+      "endChapterId": "inquiry"
+    }
+  ],
   "chapters": [
     {
       "id": "low-water",

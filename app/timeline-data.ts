@@ -8,6 +8,20 @@ const laneHeight = 64;
 
 export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresolvedNoteCounts>) {
   const { chapters, characters, scenes, plotlines, plotConnections } = data;
+  const chapterNumbers = new Map(chapters.map(({ id }, index) => [id, index + 1]));
+  const acts = data.acts.map((act) => ({
+    id: act.id,
+    title: act.title,
+    firstChapter: chapterNumbers.get(act.startChapterId)!,
+    lastChapter: chapterNumbers.get(act.endChapterId)!,
+  })).sort((a, b) => a.firstChapter - b.firstChapter);
+
+  const actTitles = new Map<number, string>();
+  for (const act of acts) {
+    for (let number = act.firstChapter; number <= act.lastChapter; number++) {
+      actTitles.set(number, act.title);
+    }
+  }
   const scenePositions = new Map<string, { id: string; title: string; chapter: number; number: number; x: number }>();
   const connectionsByScene = new Map<string, number[]>();
   const junctionPositions = new Map<number, number>();
@@ -39,7 +53,7 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     const chapterNotes = notes.chapter.get(chapter.id) ?? 0;
     return {
       id: chapter.id, title: chapter.title, summary: chapter.summary, wordCount: chapter.wordCount,
-      number: chapterIndex + 1, width: chapterWidth, scenes: sceneNodes, pov,
+      number: chapterIndex + 1, actTitle: actTitles.get(chapterIndex + 1), width: chapterWidth, scenes: sceneNodes, pov,
       chapterNotes, totalNotes: chapterNotes + sceneNodes.reduce((count, scene) => count + scene.notes, 0),
     };
   });
@@ -73,7 +87,7 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     return { ...lane, openEnd };
   });
 
-  return { chapters: chapterNodes, lanes: trackLanes, connections, width, laneHeight };
+  return { chapters: chapterNodes, acts, lanes: trackLanes, connections, width, laneHeight };
 }
 
 export type TimelineModel = ReturnType<typeof buildTimeline>;

@@ -31,9 +31,26 @@ Run `npm run check` to check types.
 
 ## Try the bundled demo
 
-Choose **Open manuscript → Show demo** to explore *The Lantern Archive*. Its six chapters show three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
+Choose **Open manuscript → Show demo** to explore *The Lantern Archive*. Its six chapters show two titled acts, three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
 
 The first note save creates `.local/lantern-archive.notes.json`. Further demo edits stay in that ignored file. To reset the demo notes, remove the local copy. Vault manuscripts use their own companion note files.
+
+## Divide the timeline into acts
+
+Add an optional `acts` array to the master JSON. Each act spans its first and last chapters in manuscript order, including both endpoints. Choose chapter IDs from `chapters`. Leave gaps for a prologue, interlude, or epilogue.
+
+```json
+{
+  "acts": [
+    {
+      "id": "missing-register",
+      "title": "The Missing Register",
+      "startChapterId": "low-water",
+      "endChapterId": "north-light"
+    }
+  ]
+}
+```
 
 ## Track plotlines
 
