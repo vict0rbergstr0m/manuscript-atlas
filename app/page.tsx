@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { bundledDemo, requireManuscript } from "../lib/manuscript";
 import { manuscriptNotes, unresolvedNoteCounts } from "../lib/notes";
 import { buildPlaces } from "../lib/places";
@@ -9,13 +10,19 @@ import { buildTimeline } from "./timeline-data";
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const [{ data, filename, notes, revision }, query] = await Promise.all([requireManuscript(), searchParams]);
+  const query = await searchParams;
+  if (query.view === "network") {
+    const chapter = typeof query.chapter === "string" ? `?chapter=${encodeURIComponent(query.chapter)}` : "";
+    redirect(`/${chapter}#character-network`);
+  }
+
+  const { data, filename, notes, revision } = await requireManuscript();
   const { title, sample, characters } = data;
   const snapshot = await manuscriptNotes(notes);
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes));
   const catalog = buildPlaces(data);
   const map = buildMap(data, filename, catalog);
-  const initialView = query.view === "map" || query.view === "network" ? query.view : "timeline";
+  const initialView = query.view === "map" ? "map" : "timeline";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
   const highlightedPlace = typeof query.place === "string" ? query.place : undefined;
   const file = revision ? { manuscript: filename, revision } : undefined;

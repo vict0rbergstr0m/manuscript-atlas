@@ -3,17 +3,24 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { CharacterNetworkData } from "../lib/character-network";
-import { chapterConnections, graphHeight, graphWidth, networkLayout, weight, type NetworkEdge, type Point } from "./character-network-layout";
+import { chapterConnections, graphHeight, graphWidth, networkLayout, type NetworkEdge, type Point } from "./character-network-layout";
 
 type Person = CharacterNetworkData["characters"][number];
 type Selection = { kind: "character" | "pair"; id: string };
 const home = { x: 0, y: 0, zoom: 1 };
+const nodeRadius = 15;
 
-function NetworkCanvas({ characters, edges, selection, select }: {
+function initials(name: string) {
+  const [first, second] = name.split(/\s+/);
+  return (second ? Array.from(first)[0] + Array.from(second)[0] : Array.from(first).slice(0, 2).join("")).toUpperCase();
+}
+
+function NetworkCanvas({ characters, edges, chapterCount, selection, select }: {
   characters: Person[];
   edges: NetworkEdge[];
+  chapterCount: number;
   selection?: Selection;
-  select: (selection: Selection) => void;
+  select: (selection?: Selection) => void;
 }) {
   const layout = useMemo(() => networkLayout(characters, edges), [characters, edges]);
   const [offsets, setOffsets] = useState<Record<string, Point>>({});
@@ -37,6 +44,23 @@ function NetworkCanvas({ characters, edges, selection, select }: {
     return { x: x + (offset?.x ?? 0), y: y + (offset?.y ?? 0) };
   }
 
+  function nameLabel(id: string) {
+    const point = position(id);
+    const x = (point.x - graphWidth / 2) * camera.zoom + graphWidth / 2 + camera.x;
+    const y = (point.y - graphHeight / 2) * camera.zoom + graphHeight / 2 + camera.y;
+    if (x < 0 || x > graphWidth || y < 0 || y > graphHeight) return null;
+    const width = 250;
+    const height = 68;
+    const gap = nodeRadius * camera.zoom + 8;
+    const onLeft = x + gap + width > graphWidth;
+    return (
+      <foreignObject className="network-name-label" aria-hidden="true" x={onLeft ? x - gap - width : x + gap}
+        y={Math.max(0, Math.min(graphHeight - height, y - height / 2))} width={width} height={height}>
+        <div data-side={onLeft ? "left" : "right"}><span>{names.get(id)}</span></div>
+      </foreignObject>
+    );
+  }
+
   function pointerPoint(event: PointerEvent<SVGSVGElement>) {
     const svg = event.currentTarget;
     const point = svg.createSVGPoint();
@@ -51,7 +75,8 @@ function NetworkCanvas({ characters, edges, selection, select }: {
     swallowClick.current = false;
     const target = event.target as SVGElement;
     if (target.closest("[data-network-edge]")) return;
-    const id = target.closest<SVGGElement>("[data-network-node]")?.dataset.networkNode;
+    const node = target.closest<SVGElement>("[data-network-node], [data-network-hit]");
+    const id = node?.dataset.networkNode ?? node?.dataset.networkHit;
     const initial = id ? (Object.hasOwn(offsets, id) ? offsets[id] : { x: 0, y: 0 }) : camera;
     drag.current = { pointer: event.pointerId, id, start: pointerPoint(event), initial, moved: false };
     target.setPointerCapture(event.pointerId);
@@ -82,6 +107,10 @@ function NetworkCanvas({ characters, edges, selection, select }: {
     setCamera((previous) => ({ ...previous, zoom: Math.min(3, Math.max(0.75, previous.zoom + amount)) }));
   }
 
+  function toggleCharacter(id: string) {
+    select(focused === id ? undefined : { kind: "character", id });
+  }
+
   return (
     <div className="network-canvas">
       <div className="map-board-tools" role="group" aria-label="Character graph controls">
@@ -104,45 +133,53 @@ function NetworkCanvas({ characters, edges, selection, select }: {
           setCamera(({ x, y, zoom }) => ({ x: x + direction[0], y: y + direction[1], zoom }));
         }}>
         <g transform={`translate(${graphWidth / 2 + camera.x} ${graphHeight / 2 + camera.y}) scale(${camera.zoom}) translate(${-graphWidth / 2} ${-graphHeight / 2})`}>
-          {edges.map((edge) => {
+          {[...edges].reverse().map((edge) => {
             const { a, b, id, chapters } = edge;
             const from = position(a);
             const to = position(b);
             const active = selectedPair?.id === id || focused === a || focused === b;
             const count = chapters.length;
+            const intensity = Math.log(count) / Math.log(Math.max(2, chapterCount));
+            const width = 0.85 + 3.8 * intensity;
             const points = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
             return (
               <g key={id} className="network-edge" data-network-edge="" data-muted={Boolean(selection && !active)}
-                data-active={active} onClick={() => select({ id, kind: "pair" })}>
+                onClick={() => select({ id, kind: "pair" })}>
                 <title>{names.get(a)} and {names.get(b)} · {count} shared {count === 1 ? "chapter" : "chapters"}</title>
-                <line {...points} strokeWidth={1.4 + 5.6 * weight(count)} />
+                {active && <line {...points} className="network-edge-highlight" strokeWidth={width + 3} />}
+                <line {...points} className="network-edge-line" strokeWidth={width} strokeOpacity={0.14 + 0.74 * intensity} />
                 <line {...points} className="network-edge-target" strokeWidth={18} />
-                {(active || (!selection && edges.length <= 9)) && (
+                {selectedPair?.id === id && (
                   <text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2} dy=".35em" textAnchor="middle">{count}</text>
                 )}
               </g>
             );
           })}
+          {characters.map(({ id }) => {
+            const { x, y } = position(id);
+            return <circle key={id} data-network-hit={id} className="network-node-target" aria-hidden="true"
+              cx={x} cy={y} r={32} onClick={() => toggleCharacter(id)} />;
+          })}
           {characters.map(({ id, name }) => {
             const { x, y } = position(id);
-            const active = focused === id || selectedPair?.a === id || selectedPair?.b === id;
+            const expanded = focused === id;
+            const active = expanded || selectedPair?.a === id || selectedPair?.b === id;
             return <g key={id} className="network-node" data-network-node={id} transform={`translate(${x} ${y})`}
-              role="button" aria-label={name} aria-pressed={active} tabIndex={0}
-              data-muted={Boolean(selection && !neighbors.has(id))}
-              onClick={() => select({ kind: "character", id })}
+              role="button" aria-label={name} aria-pressed={expanded} tabIndex={0}
+              data-active={active} data-muted={Boolean(selection && !neighbors.has(id))}
+              onClick={() => toggleCharacter(id)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
                 event.preventDefault();
-                select({ kind: "character", id });
+                toggleCharacter(id);
               }}>
               <title>{name}</title>
-              <circle r={32} className="network-node-target" />
-              <circle r={22} className="network-node-dot" />
-              <text className="network-initials" textAnchor="middle" dy=".35em">{name.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("")}</text>
-              <text className="network-node-name" y={41} textAnchor="middle">{name.length > 26 ? `${name.slice(0, 24)}…` : name}</text>
+              <circle r={nodeRadius} className="network-node-dot" />
+              <text className="network-initials" aria-hidden="true" textAnchor="middle" dy=".35em">{initials(name)}</text>
             </g>;
           })}
         </g>
+        {focused && nameLabel(focused)}
       </svg>
     </div>
   );
@@ -190,10 +227,10 @@ export function CharacterNetwork({ chapterId, onChapterChange }: {
   const nearby = person ? edges.filter(({ a, b }) => a === person.id || b === person.id) : edges;
 
   return (
-    <section className="character-network" aria-labelledby="character-network-heading">
+    <section className="character-network" id="character-network" aria-labelledby="character-network-heading">
       <div>
         <h2 id="character-network-heading">Character network</h2>
-        <p className="muted">Thicker lines mean more chapters where both characters are named, including off-page mentions.</p>
+        <p className="muted">Thicker, darker lines mean more chapters where both characters are named.</p>
       </div>
       {!data && (error ? <p role="alert">Couldn’t load the character network.{" "}
         <button type="button" className="map-control" onClick={() => { setError(false); setRetry(retry + 1); }}>Retry</button>
@@ -203,7 +240,7 @@ export function CharacterNetwork({ chapterId, onChapterChange }: {
           <label>Scope<select value={wholeBook ? "book" : "chapter"} onChange={(event) => { setWholeBook(event.target.value === "book"); select(undefined); }}>
             <option value="chapter">Through selected chapter</option><option value="book">Whole book</option>
           </select></label>
-          {current && <label>Chapter<select value={current.id} disabled={wholeBook}
+          {current && <label>Chapter<select value={current.id}
             onChange={(event) => { select(undefined); onChapterChange(event.target.value); }}>
             {data.chapters.map(({ id, number, title }) => <option key={id} value={id}>{number} · {title}</option>)}
           </select></label>}
@@ -226,7 +263,7 @@ export function CharacterNetwork({ chapterId, onChapterChange }: {
           ? "No connections meet this threshold. Try a lower minimum."
           : "No character names matched within this chapter range."}</p> : (
           <div className="network-layout">
-            <NetworkCanvas characters={characters} edges={edges} selection={active} select={select} />
+            <NetworkCanvas characters={characters} edges={edges} chapterCount={data.chapters.length} selection={active} select={select} />
             <aside className="panel network-detail">
               <label>Find a character<select value={person?.id ?? ""} onChange={(event) => select(event.target.value
                 ? { kind: "character", id: event.target.value } : undefined)}>

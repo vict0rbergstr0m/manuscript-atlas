@@ -197,11 +197,14 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
   chapterId?: string;
   onChapterChange: (id: string) => void;
 }) {
-  const [selection, select] = useState<Selection | undefined>(chapterId ? { kind: "chapter", id: chapterId } : undefined);
+  const [detail, setDetail] = useState<{ chapterId?: string; selection: Exclude<Selection, { kind: "chapter" }> }>();
   const [focusedPlot, focusPlot] = useState<string>();
   const [characterIds, setCharacterIds] = useState<string[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [hiddenMetrics, setHiddenMetrics] = useState<ReadingMetric[]>([]);
+  if (detail && detail.chapterId !== chapterId) setDetail(undefined);
+  const selection = detail?.chapterId === chapterId && detail ? detail.selection
+    : chapterId ? { kind: "chapter" as const, id: chapterId } : undefined;
   const { chapters, acts, lanes, connections, laneHeight, width } = model;
   if (chapters.length === 0) return <p className="muted">No chapters yet.</p>;
 
@@ -219,7 +222,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
   const showingScores = hasScores && hiddenMetrics.length < readingMetrics.length;
 
   function chooseChapter(id: string) {
-    select({ kind: "chapter", id });
+    setDetail(undefined);
     onChapterChange(id);
   }
 
@@ -278,7 +281,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
                   aria-pressed={focus === row.lane.id} aria-controls="timeline-selection"
                   onClick={() => {
                     focusPlot(focus === row.lane.id ? undefined : row.lane.id);
-                    select({ kind: "plot", id: row.lane.id });
+                    setDetail({ chapterId, selection: { kind: "plot", id: row.lane.id } });
                   }}>
                   <span className="plot-swatch" aria-hidden="true" />
                   <span>{row.lane.title}</span>
@@ -332,8 +335,9 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
                         title={`${beatLabels[beat.kind]} · ${beat.scene.title}`}
                         aria-pressed={selection?.kind === "beat" && selection.plotId === lane.id && selection.sceneId === beat.sceneId}
                         onClick={() => {
-                          select({ kind: "beat", plotId: lane.id, sceneId: beat.sceneId });
-                          onChapterChange(chapters[beat.scene.chapter - 1].id);
+                          const id = chapters[beat.scene.chapter - 1].id;
+                          setDetail({ chapterId: id, selection: { kind: "beat", plotId: lane.id, sceneId: beat.sceneId } });
+                          onChapterChange(id);
                         }}>
                         <span aria-hidden="true" />
                       </button>
@@ -360,8 +364,9 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
                         aria-label={`${connectionTitle(connection)} · ${readLocation(connection.scene)}`}
                         title={connectionTitle(connection)}
                         onClick={() => {
-                          select({ kind: "connection", index: connection.index });
-                          onChapterChange(chapters[connection.scene.chapter - 1].id);
+                          const id = chapters[connection.scene.chapter - 1].id;
+                          setDetail({ chapterId: id, selection: { kind: "connection", index: connection.index } });
+                          onChapterChange(id);
                         }}>
                         <span aria-hidden="true">{connection.kind === "merge" ? "↳" : "+"}</span>
                       </button>

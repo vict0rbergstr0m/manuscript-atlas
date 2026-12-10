@@ -13,7 +13,7 @@ export function OverviewViews({ timeline, map, mapEditor, plotEditor, noteError,
   mapEditor?: MapEditor;
   plotEditor?: FileEditor;
   noteError?: string;
-  initialView: "timeline" | "map" | "network";
+  initialView: "timeline" | "map";
   initialChapter?: string;
   highlightedPlace?: string;
   children: ReactNode;
@@ -26,7 +26,6 @@ export function OverviewViews({ timeline, map, mapEditor, plotEditor, noteError,
       <div className="overview-view-controls" role="group" aria-label="Manuscript overview">
         <button type="button" className="map-control" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}>Timeline</button>
         <button type="button" className="map-control" aria-pressed={view === "map"} onClick={() => setView("map")}>Map</button>
-        <button type="button" className="map-control" aria-pressed={view === "network"} onClick={() => setView("network")}>Character Network</button>
       </div>
       {view === "timeline" && (
         <>
@@ -35,10 +34,10 @@ export function OverviewViews({ timeline, map, mapEditor, plotEditor, noteError,
             {noteError && <p className="error">{noteError}</p>}
             <PlotTimeline model={timeline} editor={plotEditor} showNotes={!noteError} chapterId={chapterId} onChapterChange={setChapter} />
           </section>
+          <CharacterNetwork chapterId={chapterId} onChapterChange={setChapter} />
           {children}
         </>
       )}
-      {view === "network" && <CharacterNetwork chapterId={chapterId} onChapterChange={setChapter} />}
       <div hidden={view !== "map"}>
         <CharacterMap model={map} editor={mapEditor} chapterId={chapterId} highlightedPlace={highlightedPlace} onChapterChange={setChapter} />
       </div>
