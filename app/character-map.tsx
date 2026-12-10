@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import type { CharacterPosition, MapModel } from "./map-data";
+import type { CharacterPosition, MapEditor, MapModel, Place } from "./map-data";
+import { draftPoint, MapEditControls, type LocationDraft } from "./map-editor";
 
 const homeCamera = { zoom: 1, x: 0, y: 0 };
 
@@ -37,19 +38,23 @@ function placeMarkers(characters: CharacterPosition[]) {
   }));
 }
 
-function MapCanvas({ model, frame, characters, selected, onSelect }: {
+function MapCanvas({ model, places, settings, characters, selected, onSelect, pin, onPlace }: {
   model: MapModel;
-  frame: MapModel["frames"][number];
+  places: Place[];
+  settings: string[];
   characters: CharacterPosition[];
   selected?: string;
   onSelect: (id: string) => void;
+  pin?: Place;
+  onPlace?: (point: { x: number; y: number }) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [ratio, setRatio] = useState(4 / 3);
   const [imageFailed, setImageFailed] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const terrain = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -82,15 +87,33 @@ function MapCanvas({ model, frame, characters, selected, onSelect }: {
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function dragMap(event: PointerEvent<HTMLDivElement>) {
     const previous = drag.current;
     if (!previous || previous.id !== event.pointerId) return;
-    move(event.clientX - previous.x, event.clientY - previous.y);
-    drag.current = { id: previous.id, x: event.clientX, y: event.clientY };
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    if (onPlace && !previous.moved && Math.hypot(dx, dy) < 5) return;
+    if (!dx && !dy) return;
+    move(dx, dy);
+    drag.current = { id: previous.id, x: event.clientX, y: event.clientY, moved: true };
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    drag.current = null;
+    if (!onPlace || !gesture || gesture.id !== event.pointerId || gesture.moved ||
+        Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= 5) return;
+    const box = terrain.current?.getBoundingClientRect();
+    if (!box || !box.width || !box.height) return;
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+      onPlace({ x: Math.round(x * 10000) / 100, y: Math.round(y * 10000) / 100 });
+    }
   }
 
   return (
@@ -101,7 +124,8 @@ function MapCanvas({ model, frame, characters, selected, onSelect }: {
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
       </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Character map. Use the arrow keys to pan." tabIndex={0}
-        onPointerDown={startDrag} onPointerMove={dragMap} onLostPointerCapture={() => { drag.current = null; }}
+        data-editing={Boolean(onPlace)}
+        onPointerDown={startDrag} onPointerMove={dragMap} onPointerUp={finishDrag} onLostPointerCapture={() => { drag.current = null; }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           const movement = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[event.key];
@@ -110,7 +134,7 @@ function MapCanvas({ model, frame, characters, selected, onSelect }: {
             move(movement[0], movement[1]);
           }
         }}>
-        <div className="map-terrain" data-demo={model.demo} data-fit={camera.zoom === 1}
+        <div className="map-terrain" ref={terrain} data-demo={model.demo} data-fit={camera.zoom === 1}
           style={{ width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {model.image && !imageFailed && (
             // The local atlas serves the selected master's image using its original dimensions.
@@ -122,12 +146,16 @@ function MapCanvas({ model, frame, characters, selected, onSelect }: {
               }}
               onError={() => setImageFailed(true)} />
           )}
-          {width > 0 && frame.places.map((place) => (
-            <span className="map-place" key={place.id} data-current={activePlaces.has(place.id) || frame.settings.includes(place.name)}
+          {width > 0 && places.map((place) => (
+            <span className="map-place" key={place.id} data-current={activePlaces.has(place.id) || settings.includes(place.name)}
               style={{ left: `${place.x}%`, top: `${place.y}%` }}>
               <span>{place.name}</span>
             </span>
           ))}
+          {width > 0 && pin && (
+            <span className="map-edit-pin" aria-label={`New position for ${pin.name}`}
+              style={{ left: `${pin.x}%`, top: `${pin.y}%` }} />
+          )}
           {width > 0 && placeMarkers(characters).map(({ character, place, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
               data-status={character.status} style={{ left: `calc(${place.x}% + ${offsetX}px)`, top: `calc(${place.y}% + ${offsetY}px)` }}
@@ -166,19 +194,39 @@ function CharacterDetail({ character }: { character: CharacterPosition }) {
   );
 }
 
-export function CharacterMap({ model, chapterId, onChapterChange }: {
+export function CharacterMap({ model, editor, chapterId, onChapterChange }: {
   model: MapModel | null;
+  editor?: MapEditor;
   chapterId?: string;
   onChapterChange: (id: string) => void;
 }) {
   const [filtered, setFiltered] = useState<string[]>([]);
   const [selectedId, select] = useState<string>();
-  if (!model || model.frames.length === 0) {
-    return <p className="panel muted">Add map locations to the master JSON to see characters by chapter.</p>;
+  const [draft, setDraft] = useState<LocationDraft | null>(null);
+  const index = Math.max(0, model?.frames.findIndex(({ id }) => id === chapterId) ?? 0);
+  const frame = model?.frames[index];
+  const editingPlace = editor?.locations.find(({ id }) => id === draft?.id);
+  const point = draft && draftPoint(draft);
+  const controls = editor
+    ? <MapEditControls editor={editor} draft={draft} setDraft={setDraft} />
+    : <p className="muted">Open a master JSON to upload a map or edit locations.</p>;
+  const pin = editingPlace && point ? { ...editingPlace, ...point } : undefined;
+  const placeAt = editingPlace
+    ? ({ x, y }: { x: number; y: number }) => setDraft({ id: editingPlace.id, x: String(x), y: String(y) })
+    : undefined;
+
+  if (!model) {
+    return <section className="map-view">{controls}<p className="panel muted">Upload a map image to get started.</p></section>;
+  }
+  if (!frame) {
+    return (
+      <section className="map-view">
+        {controls}
+        <MapCanvas key={model.image} model={model} places={editor?.locations ?? []} settings={[]} characters={[]} onSelect={select} pin={pin} onPlace={placeAt} />
+      </section>
+    );
   }
 
-  const index = Math.max(0, model.frames.findIndex(({ id }) => id === chapterId));
-  const frame = model.frames[index];
   const visible = frame.characters.filter(({ id }) => !filtered.includes(id));
   const selected = visible.find(({ id }) => id === selectedId);
   const placed = visible.filter(({ place }) => place);
@@ -186,6 +234,7 @@ export function CharacterMap({ model, chapterId, onChapterChange }: {
 
   return (
     <section className="map-view" aria-labelledby="map-heading">
+      {controls}
       <div className="map-view-heading">
         <div>
           <p className="eyebrow">Chapter {frame.number} of {model.frames.length}</p>
@@ -207,7 +256,8 @@ export function CharacterMap({ model, chapterId, onChapterChange }: {
         ))}
       </nav>
       <div className="map-layout">
-        <MapCanvas model={model} frame={frame} characters={visible} selected={selected?.id} onSelect={select} />
+        <MapCanvas key={model.image} model={model} places={draft ? editor?.locations ?? frame.places : frame.places}
+          settings={frame.settings} characters={visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt} />
         <aside className="map-sidebar">
           <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
             {selected ? <CharacterDetail character={selected} /> : <p className="muted">Select a character to see their location and supporting scene.</p>}

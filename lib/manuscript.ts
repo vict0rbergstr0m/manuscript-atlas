@@ -11,7 +11,7 @@ import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, remembe
 import { characterLocationsSchema, mapSchema } from "./map-schema";
 import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
-import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
+import { fileRevision, isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
 export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
@@ -65,7 +65,7 @@ const manuscriptSchema = z.object({
 });
 
 export type Manuscript = z.infer<typeof manuscriptSchema>;
-type ManuscriptResult = { data: Manuscript; filename: string; label: string; notes: NoteStore; sourcePath?: string } | { error: string };
+type ManuscriptResult = { data: Manuscript; filename: string; label: string; notes: NoteStore; sourcePath?: string; revision?: string } | { error: string };
 
 function isMasterFilename(filename: string) {
   return !filename.startsWith(".") && !/[\\/]/.test(filename) &&
@@ -211,10 +211,10 @@ async function readManuscriptFile(filePath: string, identifier: string): Promise
   } catch {
     return { error: `"${label}" contains invalid JSON.` };
   }
-  return parseManuscript(parsed, identifier, label, { path: filePath.slice(0, -5) + ".notes.json" }, filePath);
+  return parseManuscript(parsed, identifier, label, { path: filePath.slice(0, -5) + ".notes.json" }, filePath, fileRevision(source));
 }
 
-function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore, sourcePath?: string): ManuscriptResult {
+function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore, sourcePath?: string, revision?: string): ManuscriptResult {
   const result = manuscriptSchema.safeParse(parsed);
   if (!result.success) {
     const location = result.error.issues[0]?.path.join(".");
@@ -231,6 +231,7 @@ function parseManuscript(parsed: unknown, filename: string, label: string, notes
     label,
     notes,
     sourcePath,
+    revision,
   };
 }
 

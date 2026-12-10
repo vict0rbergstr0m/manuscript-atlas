@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
@@ -20,4 +21,8 @@ export async function readRegularFile(filePath: string) {
   } finally {
     await file.close();
   }
+}
+
+export function fileRevision(contents: string) {
+  return createHash("sha256").update(contents).digest("hex");
 }

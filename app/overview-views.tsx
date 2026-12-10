@@ -2,13 +2,14 @@
 
 import { useState, type ReactNode } from "react";
 import { CharacterMap } from "./character-map";
-import type { MapModel } from "./map-data";
+import type { MapEditor, MapModel } from "./map-data";
 import { PlotTimeline } from "./plot-timeline";
 import type { TimelineModel } from "./timeline-data";
 
-export function OverviewViews({ timeline, map, noteError, children }: {
+export function OverviewViews({ timeline, map, mapEditor, noteError, children }: {
   timeline: TimelineModel;
   map: MapModel | null;
+  mapEditor?: MapEditor;
   noteError?: string;
   children: ReactNode;
 }) {
@@ -32,7 +33,7 @@ export function OverviewViews({ timeline, map, noteError, children }: {
         </>
       )}
       <div hidden={view !== "map"}>
-        <CharacterMap model={map} chapterId={chapterId} onChapterChange={setChapter} />
+        <CharacterMap model={map} editor={mapEditor} chapterId={chapterId} onChapterChange={setChapter} />
       </div>
     </>
   );

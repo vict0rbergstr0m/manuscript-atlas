@@ -108,7 +108,9 @@ Use scene IDs defined in the same manuscript.
 
 Switch between **Timeline** and **Map** to follow the same chapter in both views. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
 
-Define places once under `map.locations` in the master JSON. Each place has an `id`, `name`, and `x` and `y` percentages measured from the top left. Set `map.image` to the filename of a PNG, JPEG, or WebP beside the master if you have artwork. Labels already drawn into that image are visible at every chapter cutoff.
+Open your master JSON, switch to **Map**, and use **Upload map** to pick a PNG, JPEG, or WebP. The atlas copies the image beside that master and updates its `map.image` reference. Image replacement keeps the previous file available. You can also set `map.image` directly to a filename beside the master. Labels drawn into a background image are visible at every chapter cutoff.
+
+Define places once under `map.locations`. Each place has an `id`, `name`, and `x` and `y` percentages measured from the top left. Use **Edit locations** to select an existing place, click its new position on the map or adjust the percentages, and select **Save location**. The map editor is available for writable master JSON files.
 
 Set a scene’s `locationId` to place its cast. A chapter’s optional `primaryLocationId` labels its main setting. Use the chapter’s `characterLocations` sparingly to override its scene evidence, keyed by character ID.
 

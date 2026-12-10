@@ -1,6 +1,7 @@
 import { bundledDemo, scenesInChapter, type Manuscript } from "../lib/manuscript";
 
-type Place = NonNullable<Manuscript["map"]>["locations"][number];
+export type Place = NonNullable<Manuscript["map"]>["locations"][number];
+export type MapEditor = { manuscript: string; revision: string; locations: Place[] };
 type Source = { chapterId: string; chapterNumber: number; sceneId?: string; sceneTitle?: string };
 type KnownPlace = { locationId: string; source: Source };
 export type CharacterPosition = {
@@ -80,7 +81,7 @@ export function buildMap(data: Manuscript, filename: string) {
   });
 
   const demo = filename === bundledDemo.value;
-  return { frames, demo, image: map.image && !demo ? `/map-image?manuscript=${encodeURIComponent(filename)}` : null };
+  return { frames, demo, image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
 }
 
 export type MapModel = NonNullable<ReturnType<typeof buildMap>>;
