@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CharacterPage({ params }: PageProps<"/characters/[id]">) {
   const { id } = await params;
-  const { data, filename, notesPath } = await requireManuscript();
+  const { data, filename, notes } = await requireManuscript();
   const { characters, scenes } = data;
   const character = characters.find((entry) => entry.id === id);
   if (!character) notFound();
@@ -55,7 +55,7 @@ export default async function CharacterPage({ params }: PageProps<"/characters/[
             </ul>
           </section>
         </div>
-        <NotesPanel key={filename} filename={filename} notesPath={notesPath} targetType="character" targetId={id} />
+        <NotesPanel key={filename} filename={filename} store={notes} targetType="character" targetId={id} />
       </div>
     </>
   );

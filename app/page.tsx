@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireManuscript } from "../lib/manuscript";
+import { bundledDemo, requireManuscript } from "../lib/manuscript";
 import { manuscriptNotes, unresolvedNoteCounts } from "../lib/notes";
 import { PlotTimeline } from "./plot-timeline";
 import { buildTimeline } from "./timeline-data";
@@ -7,15 +7,15 @@ import { buildTimeline } from "./timeline-data";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const { data, filename, notesPath } = await requireManuscript();
+  const { data, filename, notes } = await requireManuscript();
   const { title, sample, characters } = data;
-  const snapshot = await manuscriptNotes(notesPath);
+  const snapshot = await manuscriptNotes(notes);
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes));
 
   return (
     <>
       <header className="page-heading overview-heading">
-        {sample && <p className="eyebrow">Sample manuscript</p>}
+        {sample && <p className="eyebrow">{filename === bundledDemo.value ? "Bundled demo" : "Sample manuscript"}</p>}
         <h1>{title}</h1>
       </header>
       <section className="timeline-section" aria-labelledby="chapters-heading">

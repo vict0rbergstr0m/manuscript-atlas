@@ -4,7 +4,7 @@ A local Next.js notebook for chapters, scenes, characters, and revision notes. T
 
 ## Run locally
 
-Requires Node.js 20.9 or later and npm. Set `ATLAS_DATA_DIR` in an untracked `.env.local` file to the absolute path of the data folder in your Obsidian vault. Quote the path if it contains spaces.
+Requires Node.js 20.9 or later and npm. The app opens the bundled demo when no vault is configured. To open vault manuscripts, set `ATLAS_DATA_DIR` in an untracked `.env.local` file to the absolute path of your data folder. Quote the path if it contains spaces.
 
 ```dotenv
 ATLAS_DATA_DIR="/path/to/Obsidian vault/Manuscript Atlas Data"
@@ -28,9 +28,15 @@ Open [the notebook](http://127.0.0.1:3000). For a production build, run `npm run
 
 Run `npm run check` to check types.
 
+## Try the bundled demo
+
+Choose **Open manuscript → Bundled demo** to explore *The Lantern Archive*. Its six chapters show three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.
+
+The first note save creates `.local/lantern-archive.notes.json`. Further demo edits stay in that ignored file. To reset the demo notes, remove the local copy. Vault manuscripts use their own companion note files.
+
 ## Track plotlines
 
-Use **Open manuscript** to try `plotline-demo.json` if it is in your vault data folder. Master JSON files also work with chapters alone. To add tracks, keep the main plot first in `plotlines` and give each plot one beat per scene it advances. Beat kinds are `start`, `development`, `turn`, and `resolution`. The app uses chapter and scene order to place beats.
+Master JSON files also work with chapters alone. To add tracks, keep the main plot first in `plotlines` and give each plot one beat per scene it advances. Beat kinds are `start`, `development`, `turn`, and `resolution`. The app uses chapter and scene order to place beats.
 
 Add a `crossover` to connect plots at a shared scene, or a `merge` when one plot becomes part of another. Give each participating plot a beat at that scene. Keep merged plots and resolved plots in the data so the full timeline remains visible.
 

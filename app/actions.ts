@@ -56,7 +56,7 @@ export async function submitNote(
 
   let saved;
   try {
-    saved = await saveNote(manuscript.notesPath, targetType, targetId, state.fields, noteId ? { id: noteId, revision } : undefined);
+    saved = await saveNote(manuscript.notes, targetType, targetId, state.fields, noteId ? { id: noteId, revision } : undefined);
   } catch (error) {
     if (error instanceof NoteConflict) {
       return { ...state, error: true, conflict: true, message: error.message };

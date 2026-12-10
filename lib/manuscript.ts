@@ -5,10 +5,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { z } from "zod";
+import demoManuscript from "../examples/lantern-archive.json";
+import demoNotes from "../examples/lantern-archive.notes.json";
+import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
+export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
 const defaultFilename = "manuscript.json";
 const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data folder.";
 
@@ -49,7 +53,7 @@ const manuscriptSchema = z.object({
 });
 
 export type Manuscript = z.infer<typeof manuscriptSchema>;
-type ManuscriptResult = { data: Manuscript; filename: string; notesPath: string } | { error: string };
+type ManuscriptResult = { data: Manuscript; filename: string; label: string; notes: NoteStore } | { error: string };
 
 function isMasterFilename(filename: string) {
   return !filename.startsWith(".") && !/[\\/]/.test(filename) &&
@@ -82,7 +86,7 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections }
 
 export async function listManuscripts(): Promise<{ files: string[]; error?: string }> {
   const directory = vaultDataDirectory();
-  if (!directory) return { files: [], error: missingDirectory };
+  if (!directory) return { files: [] };
 
   try {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -95,6 +99,13 @@ export async function listManuscripts(): Promise<{ files: string[]; error?: stri
 }
 
 export async function loadManuscript(filename: string): Promise<ManuscriptResult> {
+  if (filename === bundledDemo.value) {
+    return parseManuscript(demoManuscript, filename, bundledDemo.label, {
+      path: path.join(process.cwd(), ".local", "lantern-archive.notes.json"),
+      starterNotes: demoNotes,
+    });
+  }
+
   const directory = vaultDataDirectory();
   if (!directory) return { error: missingDirectory };
   if (!isMasterFilename(filename)) return { error: "Choose a manuscript JSON file from the list." };
@@ -113,11 +124,15 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
   } catch {
     return { error: `"${filename}" contains invalid JSON.` };
   }
+  return parseManuscript(parsed, filename, filename, { path: path.join(directory, `${filename.slice(0, -5)}.notes.json`) });
+}
+
+function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore): ManuscriptResult {
   const result = manuscriptSchema.safeParse(parsed);
   if (!result.success) {
     const location = result.error.issues[0]?.path.join(".");
-    return { error: location ? `"${filename}" has invalid manuscript data at ${location}.`
-      : `"${filename}" has invalid manuscript data.` };
+    return { error: location ? `"${label}" has invalid manuscript data at ${location}.`
+      : `"${label}" has invalid manuscript data.` };
   }
 
   const linkError = checkLinks(result.data);
@@ -126,13 +141,15 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
   return {
     data: result.data,
     filename,
-    notesPath: path.join(directory, `${filename.slice(0, -5)}.notes.json`),
+    label,
+    notes,
   };
 }
 
 export const activeManuscript = cache(async () => {
   const store = await cookies();
-  return loadManuscript(store.get(manuscriptCookie)?.value ?? defaultFilename);
+  const initial = vaultDataDirectory() ? defaultFilename : bundledDemo.value;
+  return loadManuscript(store.get(manuscriptCookie)?.value ?? initial);
 });
 
 export async function requireManuscript() {

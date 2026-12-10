@@ -30,7 +30,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </header>
         <main id="content" className="shell main">{children}</main>
         {"data" in manuscript && (
-          <footer className="shell site-footer">{manuscript.data.title} · {manuscript.filename}</footer>
+          <footer className="shell site-footer">{manuscript.data.title} · {manuscript.label}</footer>
         )}
       </body>
     </html>

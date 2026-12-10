@@ -1,15 +1,15 @@
-import { manuscriptNotes } from "../lib/notes";
+import { manuscriptNotes, type NoteStore } from "../lib/notes";
 import { noteStatuses, type NoteTarget } from "../lib/note-types";
 import { submitNote } from "./actions";
 import { NoteForm } from "./note-form";
 
-export async function NotesPanel({ filename, notesPath, targetType, targetId }: {
+export async function NotesPanel({ filename, store, targetType, targetId }: {
   filename: string;
-  notesPath: string;
+  store: NoteStore;
   targetType: NoteTarget;
   targetId: string;
 }) {
-  const snapshot = await manuscriptNotes(notesPath);
+  const snapshot = await manuscriptNotes(store);
   const notes = snapshot.notes.filter((note) => note.targetType === targetType && note.targetId === targetId);
 
   return (

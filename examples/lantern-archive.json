@@ -1,0 +1,363 @@
+{
+  "title": "The Lantern Archive",
+  "sample": true,
+  "chapters": [
+    {
+      "id": "low-water",
+      "title": "Low Water",
+      "summary": "A late delivery turns into a search for the missing harbor register.",
+      "wordCount": 1120
+    },
+    {
+      "id": "north-light",
+      "title": "The North Light",
+      "summary": "Mara learns what the blank register was meant to conceal.",
+      "wordCount": 740
+    },
+    {
+      "id": "pilots-hall",
+      "title": "The Pilots’ Hall",
+      "summary": "A pilot names a witness, and Nell discovers that Ada never returned from the outer buoy.",
+      "wordCount": 1360
+    },
+    {
+      "id": "floodmark",
+      "title": "The Floodmark",
+      "summary": "Ivo loses access to the register, while Nell finds the missing pilot’s berth untouched.",
+      "wordCount": 1180
+    },
+    {
+      "id": "dawn",
+      "title": "A Signal Before Dawn",
+      "summary": "Ivo volunteers to make his debt part of the investigation.",
+      "wordCount": 910
+    },
+    {
+      "id": "inquiry",
+      "title": "The Harbor Inquiry",
+      "summary": "Ada’s log backs Ivo’s account. The council reopens the inquiry while Nell keeps searching.",
+      "wordCount": 1510
+    }
+  ],
+  "scenes": [
+    {
+      "id": "the-empty-drawer",
+      "chapterId": "low-water",
+      "title": "The Empty Drawer",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "time": "Dusk",
+      "place": "Harbor office",
+      "goal": "Mara wants Ivo to sign for the last oil delivery.",
+      "change": "Ivo opens the register drawer and finds a lantern wick where the register should be.",
+      "readerNote": "The reader knows that someone opened the locked drawer. The wick suggests a connection to the north light.",
+      "excerpt": "In the hollow where the book belonged lay a wick freshly cut."
+    },
+    {
+      "id": "across-the-flats",
+      "chapterId": "low-water",
+      "title": "Across the Flats",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "time": "After dusk",
+      "place": "Tidal flats",
+      "goal": "Mara wants to reach the north light before the tide returns.",
+      "change": "Ivo admits he carries a spare key, and Mara asks him to come with her.",
+      "readerNote": "Ivo could have opened the drawer. His decision to come along gives Mara a reason to provisionally trust him.",
+      "excerpt": "Ivo took the spare key from the lining of his cap."
+    },
+    {
+      "id": "the-hidden-entry",
+      "chapterId": "north-light",
+      "title": "The Hidden Entry",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "time": "Night",
+      "place": "North lighthouse",
+      "goal": "Mara wants to recover the register.",
+      "change": "Mara chooses to copy the names inside the register before returning it.",
+      "readerNote": "The reader learns that the register records boats the harbor master had ordered Ivo to turn away. Ivo finds his name against a debt he has been trying to clear.",
+      "excerpt": "Mara turned her cuff inside out and began copying the names."
+    },
+    {
+      "id": "pilots-witness",
+      "chapterId": "pilots-hall",
+      "title": "A Pilot's Ledger",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "place": "Pilots’ hall",
+      "goal": "Mara wants an independent record of the rejected boats.",
+      "change": "A pilot recognizes Ivo and offers to share her ledger if he accounts for the quay shortage.",
+      "readerNote": "Ivo's debt complicates Mara's search for a witness. He still wants to settle it privately."
+    },
+    {
+      "id": "pilot-signal",
+      "chapterId": "pilots-hall",
+      "title": "The Missing Signal",
+      "povId": "nell",
+      "characterIds": [
+        "nell",
+        "mara"
+      ],
+      "time": "Late night",
+      "place": "Pilots’ hall",
+      "goal": "Nell wants to confirm Ada made it back from the outer buoy.",
+      "change": "Nell learns Ada missed her check-in and keeps the shore lamp burning.",
+      "readerNote": "Ada's disappearance may be connected to the register. Nell has only a missed signal to go on.",
+      "excerpt": "Nell turned Ada's empty cup upside down and went outside to relight the lamp."
+    },
+    {
+      "id": "locked-gate",
+      "chapterId": "floodmark",
+      "title": "The Flood Gate",
+      "povId": "ivo",
+      "characterIds": [
+        "ivo",
+        "mara"
+      ],
+      "place": "Harbor gate",
+      "goal": "Ivo wants to use his clerk's key to retrieve the office records.",
+      "change": "The harbor master bars Ivo and Mara from the office.",
+      "readerNote": "Ivo can no longer protect his job and quietly help Mara at the same time."
+    },
+    {
+      "id": "empty-mooring",
+      "chapterId": "floodmark",
+      "title": "The Empty Mooring",
+      "povId": "nell",
+      "characterIds": [
+        "nell"
+      ],
+      "time": "Before dawn",
+      "place": "East quay",
+      "goal": "Nell wants to find a trace of Ada's boat.",
+      "change": "At Ada's mooring, Nell finds the spare line still knotted for an expected return.",
+      "readerNote": "Ada intended to return. The scene leaves her route from the buoy uncertain.",
+      "excerpt": "The spare line hung from the cleat, looped just as Ada had left it."
+    },
+    {
+      "id": "dawn-signal",
+      "chapterId": "dawn",
+      "title": "The Signal",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "place": "North lighthouse",
+      "goal": "Mara wants testimony to support the pilot's ledger.",
+      "change": "Ivo admits the shortage was recorded under his name and volunteers to testify about the missing boats.",
+      "readerNote": "Ivo's attempt to settle the debt privately ends. What he knows now becomes part of Mara's investigation.",
+      "excerpt": "Ivo held the shutter open until Mara saw the signal, then said she could use his name."
+    },
+    {
+      "id": "outer-buoy-log",
+      "chapterId": "inquiry",
+      "title": "The Outer Buoy Log",
+      "povId": "nell",
+      "characterIds": [
+        "nell",
+        "mara",
+        "ivo"
+      ],
+      "time": "Morning",
+      "place": "Harbor council chamber",
+      "goal": "Nell wants the council to search the route marked in Ada’s log.",
+      "change": "The recovered log corroborates Ivo's account and records a light beyond the buoy.",
+      "readerNote": "The log helps the inquiry and gives Nell a direction to search. Ada's whereabouts are still unknown.",
+      "excerpt": "At the bottom of the page, Ada had drawn a second light where the chart showed open water."
+    },
+    {
+      "id": "inquiry-reopens",
+      "chapterId": "inquiry",
+      "title": "The Harbor Inquiry",
+      "povId": "mara",
+      "characterIds": [
+        "mara",
+        "ivo"
+      ],
+      "place": "Harbor council chamber",
+      "goal": "Mara wants the council to investigate the rejected boats.",
+      "change": "The council accepts the ledger and testimony and orders the harbor inquiry reopened.",
+      "readerNote": "The council has reopened the inquiry, and Ada remains missing."
+    }
+  ],
+  "characters": [
+    {
+      "id": "mara",
+      "name": "Mara Venn",
+      "role": "Harbor courier",
+      "startingSituation": "Mara keeps to her delivery route and avoids harbor affairs.",
+      "goal": "Find the missing register before the tide cuts off the lighthouse.",
+      "pressure": "Ivo has a key to the drawer, but Mara needs his help to cross the flats.",
+      "turningPoints": [
+        {
+          "sceneId": "across-the-flats",
+          "description": "Asks Ivo to come with her after he admits he has a spare key."
+        },
+        {
+          "sceneId": "the-hidden-entry",
+          "description": "Chooses to preserve the names in the register."
+        }
+      ],
+      "latestState": "Mara has evidence that puts her at odds with the harbor master."
+    },
+    {
+      "id": "ivo",
+      "name": "Ivo Renn",
+      "role": "Harbor clerk",
+      "startingSituation": "Ivo maintains the harbor's records and keeps a spare key.",
+      "goal": "Help Mara recover the register while protecting the people it names.",
+      "pressure": "His confession makes him a suspect in the disappearance.",
+      "turningPoints": [
+        {
+          "sceneId": "across-the-flats",
+          "description": "Shows Mara the key and offers to cross with her."
+        },
+        {
+          "sceneId": "dawn-signal",
+          "description": "Offers his testimony and puts his job at risk."
+        }
+      ],
+      "latestState": "Ivo has put his name on the evidence the council uses to reopen the inquiry."
+    },
+    {
+      "id": "nell",
+      "name": "Nell Sorn",
+      "role": "Lighthouse keeper",
+      "startingSituation": "Nell tends the shore lamp and records each pilot’s return signal.",
+      "goal": "Find Ada after she misses her check-in at the outer buoy.",
+      "pressure": "The council is focused on reopening the inquiry, while Ada's trail is getting colder.",
+      "latestState": "Nell has Ada's log and heads out to trace the light it describes.",
+      "turningPoints": [
+        {
+          "sceneId": "pilot-signal",
+          "description": "Treats Ada’s missed check-in as a disappearance."
+        },
+        {
+          "sceneId": "outer-buoy-log",
+          "description": "Uses the log to identify a direction to search."
+        }
+      ]
+    }
+  ],
+  "plotlines": [
+    {
+      "id": "investigation",
+      "title": "Harbor investigation",
+      "beats": [
+        {
+          "sceneId": "the-empty-drawer",
+          "kind": "start",
+          "summary": "The missing register sends Mara looking for answers."
+        },
+        {
+          "sceneId": "pilots-witness",
+          "kind": "development",
+          "summary": "A pilot can confirm some of the names in the register."
+        },
+        {
+          "sceneId": "locked-gate",
+          "kind": "turn",
+          "summary": "Mara loses access to the official records and needs witnesses."
+        },
+        {
+          "sceneId": "dawn-signal",
+          "kind": "development",
+          "summary": "Ivo's testimony supports the pilot's ledger."
+        },
+        {
+          "sceneId": "outer-buoy-log",
+          "kind": "development",
+          "summary": "Ada's recovered log corroborates Ivo's testimony."
+        },
+        {
+          "sceneId": "inquiry-reopens",
+          "kind": "resolution",
+          "summary": "The council reopens the inquiry."
+        }
+      ]
+    },
+    {
+      "id": "ivo-debt",
+      "title": "Ivo’s debt",
+      "beats": [
+        {
+          "sceneId": "the-hidden-entry",
+          "kind": "start",
+          "summary": "Mara discovers Ivo has been trying to clear a harbor debt."
+        },
+        {
+          "sceneId": "pilots-witness",
+          "kind": "development",
+          "summary": "The pilot asks Ivo to account for the shortage."
+        },
+        {
+          "sceneId": "dawn-signal",
+          "kind": "turn",
+          "summary": "Ivo gives up settling the debt privately and volunteers to testify."
+        }
+      ]
+    },
+    {
+      "id": "missing-pilot",
+      "title": "The missing pilot",
+      "beats": [
+        {
+          "sceneId": "pilot-signal",
+          "kind": "start",
+          "summary": "Nell realizes that Ada missed her return signal."
+        },
+        {
+          "sceneId": "empty-mooring",
+          "kind": "development",
+          "summary": "The mooring suggests Ada intended to return."
+        },
+        {
+          "sceneId": "outer-buoy-log",
+          "kind": "turn",
+          "summary": "Ada's log gives Nell a new direction to search."
+        }
+      ]
+    }
+  ],
+  "plotConnections": [
+    {
+      "kind": "crossover",
+      "sceneId": "pilots-witness",
+      "plotIds": [
+        "investigation",
+        "ivo-debt"
+      ],
+      "summary": "The pilot ties the ledger to Ivo's shortage, and Ivo still wants to settle his debt privately."
+    },
+    {
+      "kind": "merge",
+      "sceneId": "dawn-signal",
+      "sourcePlotId": "ivo-debt",
+      "targetPlotId": "investigation",
+      "summary": "Ivo's debt becomes evidence in the harbor investigation when he volunteers to testify."
+    },
+    {
+      "kind": "crossover",
+      "sceneId": "outer-buoy-log",
+      "plotIds": [
+        "investigation",
+        "missing-pilot"
+      ],
+      "summary": "The log corroborates the harbor evidence and gives Nell a lead. The council’s inquiry and Nell’s search continue separately."
+    }
+  ]
+}

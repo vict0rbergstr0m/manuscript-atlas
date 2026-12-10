@@ -1,0 +1,65 @@
+[
+  {
+    "id": "demo-opening-focus",
+    "targetType": "chapter",
+    "targetId": "low-water",
+    "title": "Set up Mara’s stake in the harbor",
+    "body": "Give Mara one concrete reason to risk losing her delivery route before she goes after the register.",
+    "status": "open",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-drawer-wick",
+    "targetType": "scene",
+    "targetId": "the-empty-drawer",
+    "title": "Confirm the wick clue reads on first pass",
+    "body": "Keep the cut wick visible before Ivo speaks. Check that the viewpoint does not explain who put it there.",
+    "status": "in-progress",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-pilot-witness",
+    "targetType": "scene",
+    "targetId": "pilots-witness",
+    "title": "Clarify the pilot’s condition",
+    "body": "Bring the offer of the ledger and the request to settle the shortage together so the crossover is clear.",
+    "status": "open",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-signal-pov",
+    "targetType": "scene",
+    "targetId": "dawn-signal",
+    "title": "Keep the signal in Mara’s POV",
+    "body": "The scene now shows Ivo opening the shutter through Mara’s line of sight.",
+    "status": "resolved",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-inquiry-outcome",
+    "targetType": "chapter",
+    "targetId": "inquiry",
+    "title": "Separate the inquiry outcome from Ada’s fate",
+    "body": "The council’s vote now resolves Mara’s immediate goal while Nell still has a lead to follow.",
+    "status": "resolved",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-ivo-choice",
+    "targetType": "character",
+    "targetId": "ivo",
+    "title": "Foreshadow Ivo’s choice to testify",
+    "body": "Look for a brief earlier moment when Ivo chooses a person’s safety over his standing with the harbor master.",
+    "status": "open",
+    "revision": "seed-1"
+  },
+  {
+    "id": "demo-nell-voice",
+    "targetType": "character",
+    "targetId": "nell",
+    "title": "Check Nell’s recurring signal vocabulary",
+    "body": "Review the lighthouse terms in her POV to keep her observations distinct from Mara’s.",
+    "status": "in-progress",
+    "revision": "seed-1"
+  }
+]
