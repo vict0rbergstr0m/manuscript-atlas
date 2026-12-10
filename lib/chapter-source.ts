@@ -43,12 +43,21 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
   }
 }
 
-export function readManuscriptChapter(filename: string, masterPath: string | undefined, chapter: { id: string; sourcePath?: string }) {
+export async function readManuscriptChapter(filename: string, masterPath: string | undefined, chapter: {
+  id: string;
+  sourcePath?: string;
+  sourcePaths?: string[];
+}) {
   if (filename === bundledDemo.value) {
     const markdown = Object.hasOwn(demoProse, chapter.id) ? demoProse[chapter.id as keyof typeof demoProse] : undefined;
-    return Promise.resolve(markdown ? { markdown } : { message: "No prose is included for this demo chapter." });
+    return [markdown ? { markdown, label: undefined, message: undefined }
+      : { markdown: undefined, label: undefined, message: "No prose is included for this demo chapter." }];
   }
-  return readChapterSource(masterPath, chapter.sourcePath);
+  const paths = [...new Set(chapter.sourcePaths ?? [chapter.sourcePath])];
+  return Promise.all(paths.map(async (source) => ({
+    ...await readChapterSource(masterPath, source),
+    label: paths.length > 1 && source ? path.basename(source) : undefined,
+  })));
 }
 
 export function readerMarkdown(markdown: string) {

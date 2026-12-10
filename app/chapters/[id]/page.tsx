@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { readManuscriptChapter } from "../../../lib/chapter-source";
+import { glossaryHref, glossaryThrough } from "../../../lib/glossary";
 import { bundledDemo, requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
 import { buildPlaces, placeHref } from "../../../lib/places";
 import { ChapterProse } from "../../chapter-prose";
@@ -40,7 +41,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
   const chapter = chapters[index];
   if (!chapter) notFound();
 
-  const source = await readManuscriptChapter(filename, sourcePath, chapter);
+  const sources = await readManuscriptChapter(filename, sourcePath, chapter);
   const { places, scenes: scenePlaces } = buildPlaces(data);
   const previous = chapters[index - 1];
   const next = chapters[index + 1];
@@ -54,20 +55,25 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
         <p className="lede">{chapter.summary}</p>
       </header>
       <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
-      {source.markdown !== undefined ? (
+      {sources.some(({ markdown }) => markdown !== undefined) ? (
         <>
           {filename === bundledDemo.value && <p className="muted">Demo chapter excerpt</p>}
-          <ChapterProse markdown={source.markdown} mentions={[
+          <ChapterProse sources={sources} mentions={[
             ...characters.map((character) => ({
               names: [character.name, ...character.aliases ?? []], href: `/characters/${character.id}`,
             })),
             ...[...places.values()].map((place) => ({
               names: [place.name, ...place.aliases], href: placeHref(place.id, id),
             })),
+            ...glossaryThrough(data, id).map((entry) => ({
+              names: [entry.term, ...entry.aliases ?? []], href: glossaryHref(entry.id, id), definition: entry.definition,
+            })),
           ]} />
           <ChapterNavigation previous={previous} next={next} label="Chapter navigation after text" />
         </>
-      ) : <p className="panel chapter-source-status muted">{source.message}</p>}
+      ) : <div className="panel chapter-source-status muted">
+        {sources.map(({ label, message }, index) => <p key={index}>{label && `${label} · `}{message}</p>)}
+      </div>}
       <div className="columns chapter-details">
         <section className="panel" aria-labelledby="scenes-heading">
           <h2 id="scenes-heading">Scenes</h2>

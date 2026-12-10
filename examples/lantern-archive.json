@@ -1,6 +1,15 @@
 {
   "title": "The Lantern Archive",
   "sample": true,
+  "glossary": [
+    {
+      "id": "harbor-register",
+      "term": "harbor register",
+      "aliases": ["register"],
+      "definition": "The harbor office’s record of arrivals and deliveries.",
+      "visibleFromChapterId": "low-water"
+    }
+  ],
   "placeDetails": {
     "map-harbor-office": {
       "description": "Ships file their arrival and oil delivery receipts here. The register goes missing from the locked drawer.",

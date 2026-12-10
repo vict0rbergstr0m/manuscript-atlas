@@ -149,11 +149,16 @@ function NetworkCanvas({ characters, edges, chapterCount, selection, select }: {
                 {active && <line {...points} className="network-edge-highlight" strokeWidth={width + 3} />}
                 <line {...points} className="network-edge-line" strokeWidth={width} strokeOpacity={0.14 + 0.74 * intensity} />
                 <line {...points} className="network-edge-target" strokeWidth={18} />
-                {selectedPair?.id === id && (
-                  <text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2} dy=".35em" textAnchor="middle">{count}</text>
-                )}
               </g>
             );
+          })}
+          {edges.filter(({ a, b, id }) => id === selectedPair?.id || a === focused || b === focused).map(({ a, b, id, chapters }) => {
+            const from = position(a);
+            const to = position(b);
+            const toward = focused === a ? 0.67 : focused === b ? 0.33 : 0.5;
+            return <text key={id} className="network-edge-count" aria-hidden="true"
+              x={from.x + (to.x - from.x) * toward} y={from.y + (to.y - from.y) * toward}
+              dy=".35em" textAnchor="middle">{chapters.length}</text>;
           })}
           {characters.map(({ id }) => {
             const { x, y } = position(id);
@@ -218,7 +223,8 @@ export function CharacterNetwork({ chapterId, onChapterChange }: {
     return data?.characters.filter(({ id }) => visible.has(id)) ?? [];
   }, [data, edges, graph, minimum]);
 
-  const missing = chapters.filter(({ characterIds }) => characterIds === undefined);
+  const missing = chapters.filter(({ missing }) => missing);
+  const partialCount = missing.filter(({ characterIds }) => characterIds !== undefined).length;
   const person = selection?.kind === "character" ? characters.find(({ id }) => id === selection.id) : undefined;
   const pair = selection?.kind === "pair" ? edges.find(({ id }) => id === selection.id) : undefined;
   const active = person || pair ? selection : undefined;
@@ -251,11 +257,13 @@ export function CharacterNetwork({ chapterId, onChapterChange }: {
             }} /></label>
         </div>
         <div className="network-coverage">
-          <p className="muted">{chapters.length - missing.length} of {chapters.length} chapter texts scanned</p>
+          <p className="muted">{chapters.length - missing.length} of {chapters.length} chapter texts scanned
+            {partialCount > 0 && ` · ${partialCount} partially scanned`}</p>
           {missing.length > 0 && <details>
             <summary>{missing.length} {missing.length === 1 ? "chapter has" : "chapters have"} unavailable prose</summary>
-            <ul>{missing.map(({ id, title, number, missing }) => (
-              <li key={id}><Link href={`/chapters/${id}`}>Chapter {number} · {title}</Link> <span className="muted">{missing}</span></li>
+            <ul>{missing.map(({ id, title, number, missing, characterIds }) => (
+              <li key={id}><Link href={`/chapters/${id}`}>Chapter {number} · {title}</Link>{" "}
+                <span className="muted">{characterIds && "Partially scanned · "}{missing}</span></li>
             ))}</ul>
           </details>}
         </div>

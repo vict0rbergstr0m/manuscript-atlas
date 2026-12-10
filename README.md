@@ -37,6 +37,8 @@ Start the agent in this repo and use the copy-ready **Initial** or **Update** pr
 
 Set a chapter’s optional `sourcePath` to the path to its Markdown file relative to the master JSON. To read chapters from a sibling folder, set `ATLAS_SOURCE_DIR` in `.env.local` to the absolute folder that contains both the master and the chapter files. Open any chapter in the atlas to read the text and move to the previous or next chapter.
 
+Use an ordered `sourcePaths` array for a chapter with several files, including a separate prelude. The reader and character network treat those files as one chapter. Add in-world terms under `glossary` in the master JSON. Their first eligible occurrence in a chapter opens a short definition and links to the full entry.
+
 The reader links the first unambiguous exact mention of each character or place. Give characters optional `aliases` arrays. For places, use the optional top-level `placeAliases` object keyed by canonical name. Place pages draw from mapped locations and the location labels on scenes.
 
 ## Try the bundled demo

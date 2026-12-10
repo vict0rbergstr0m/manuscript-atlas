@@ -29,15 +29,20 @@ export async function buildCharacterNetwork(data: Manuscript, filename: string, 
   })));
   const chapters = await Promise.all(data.chapters.map(async (chapter, index) => {
     const { id, title } = chapter;
-    const source = await readManuscriptChapter(filename, sourcePath, chapter);
-    if (source.markdown === undefined) return { id, title, number: index + 1, missing: source.message };
-    const prose = parser.parse(readerMarkdown(source.markdown)).children.map(visibleText).join("\n");
-    const text = visibleWikiLabels(prose.normalize("NFC"));
+    const sources = await readManuscriptChapter(filename, sourcePath, chapter);
+    const unreadable = sources.filter(({ markdown }) => markdown === undefined);
+    const missing = unreadable.map(({ label, message }) => label ? `${label} · ${message}` : message).join(" ");
+    const entry = { id, title, number: index + 1, missing: missing || undefined };
+    if (unreadable.length === sources.length) return { ...entry, characterIds: undefined };
     const ids = new Set<string>();
-    for (const { target } of matcher.tokens(text)) {
-      if (target) ids.add(target);
+    for (const { markdown } of sources) {
+      if (markdown === undefined) continue;
+      const prose = parser.parse(readerMarkdown(markdown)).children.map(visibleText).join("\n");
+      for (const { target } of matcher.tokens(visibleWikiLabels(prose.normalize("NFC")))) {
+        if (target) ids.add(target);
+      }
     }
-    return { id, title, number: index + 1, characterIds: [...ids].sort() };
+    return { ...entry, characterIds: [...ids].sort() };
   }));
   return { characters, chapters };
 }

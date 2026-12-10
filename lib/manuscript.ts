@@ -30,6 +30,14 @@ const manuscriptSchema = z.object({
   map: mapSchema.optional(),
   placeAliases: z.record(z.string().trim().min(1), z.array(z.string().trim().min(1))).optional(),
   placeDetails: z.record(recordId, placeDescriptionSchema.extend({ description: z.string().trim().min(1) })).optional(),
+  glossary: z.array(z.object({
+    id: recordId,
+    term: z.string().trim().min(1),
+    definition: z.string().trim().min(1),
+    aliases: z.array(z.string().trim().min(1)).optional(),
+    details: z.string().trim().min(1).optional(),
+    visibleFromChapterId: recordId.optional(),
+  })).optional(),
   plotlines: z.array(plotlineSchema).default([]),
   plotConnections: z.array(plotConnectionSchema).default([]),
   acts: z.array(z.object({
@@ -44,6 +52,7 @@ const manuscriptSchema = z.object({
     summary: z.string(),
     wordCount: z.number().int().nonnegative().optional(),
     sourcePath: z.string().min(1).optional(),
+    sourcePaths: z.array(z.string().min(1)).min(1).optional(),
     primaryLocationId: recordId.optional(),
     characterLocations: characterLocationsSchema.optional(),
     readingExperience: z.object({ tension: readingScore.optional(), pace: readingScore.optional() }).optional(),
@@ -83,8 +92,12 @@ function isMasterFilename(filename: string) {
     /\.json$/i.test(filename) && !/\.notes\.json$/i.test(filename);
 }
 
-function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map, acts }: Manuscript) {
+function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map, acts, glossary }: Manuscript) {
   const chapterOrder = new Map(chapters.map(({ id }, index) => [id, index]));
+  if (glossary && new Set(glossary.map(({ id }) => id)).size !== glossary.length) return "Glossary IDs must be unique.";
+  if (glossary?.some(({ visibleFromChapterId }) => visibleFromChapterId && !chapterOrder.has(visibleFromChapterId))) {
+    return "A glossary entry references an unknown reveal chapter.";
+  }
   const sceneIds = new Set(scenes.map(({ id }) => id));
   const sceneChapters = new Map(scenes.map(({ id, chapterId }) => [id, chapterId]));
   const characterIds = new Set(characters.map(({ id }) => id));
