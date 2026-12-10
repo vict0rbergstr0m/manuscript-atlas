@@ -8,6 +8,7 @@ import { z } from "zod";
 import demoManuscript from "../examples/lantern-archive.json";
 import demoNotes from "../examples/lantern-archive.notes.json";
 import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, rememberManuscript } from "./local-manuscripts";
+import { characterLocationsSchema, mapSchema } from "./map-schema";
 import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
@@ -20,6 +21,7 @@ const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data fol
 const manuscriptSchema = z.object({
   title: z.string().trim().min(1),
   sample: z.boolean().optional(),
+  map: mapSchema.optional(),
   plotlines: z.array(plotlineSchema).default([]),
   plotConnections: z.array(plotConnectionSchema).default([]),
   chapters: z.array(z.object({
@@ -27,6 +29,8 @@ const manuscriptSchema = z.object({
     title: z.string().trim().min(1),
     summary: z.string(),
     wordCount: z.number().int().nonnegative().optional(),
+    primaryLocationId: recordId.optional(),
+    characterLocations: characterLocationsSchema.optional(),
   })),
   scenes: z.array(z.object({
     id: recordId,
@@ -36,6 +40,7 @@ const manuscriptSchema = z.object({
     characterIds: z.array(recordId),
     time: z.string().optional(),
     place: z.string().optional(),
+    locationId: recordId.optional(),
     goal: z.string(),
     change: z.string(),
     readerNote: z.string(),
@@ -54,14 +59,14 @@ const manuscriptSchema = z.object({
 });
 
 export type Manuscript = z.infer<typeof manuscriptSchema>;
-type ManuscriptResult = { data: Manuscript; filename: string; label: string; notes: NoteStore } | { error: string };
+type ManuscriptResult = { data: Manuscript; filename: string; label: string; notes: NoteStore; sourcePath?: string } | { error: string };
 
 function isMasterFilename(filename: string) {
   return !filename.startsWith(".") && !/[\\/]/.test(filename) &&
     /\.json$/i.test(filename) && !/\.notes\.json$/i.test(filename);
 }
 
-function checkLinks({ chapters, scenes, characters, plotlines, plotConnections }: Manuscript) {
+function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map }: Manuscript) {
   const chapterIds = new Set(chapters.map(({ id }) => id));
   const sceneIds = new Set(scenes.map(({ id }) => id));
   const characterIds = new Set(characters.map(({ id }) => id));
@@ -69,7 +74,23 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections }
   if (chapterIds.size !== chapters.length || sceneIds.size !== scenes.length ||
       characterIds.size !== characters.length) return "Chapter, scene, and character IDs must be unique within their lists.";
 
+  const locations = map?.locations ?? [];
+  const locationIds = new Set(locations.map(({ id }) => id));
+  if (locationIds.size !== locations.length) return "Map location IDs must be unique.";
+  for (const chapter of chapters) {
+    if (chapter.primaryLocationId && !locationIds.has(chapter.primaryLocationId)) {
+      return `Chapter "${chapter.title}" references an unknown primary location.`;
+    }
+    for (const [characterId, override] of Object.entries(chapter.characterLocations ?? {})) {
+      if (!characterIds.has(characterId)) return `Chapter "${chapter.title}" has a map override for an unknown character.`;
+      if (override.status === "at" && !locationIds.has(override.locationId)) {
+        return `Chapter "${chapter.title}" has a map override for an unknown location.`;
+      }
+    }
+  }
+
   for (const scene of scenes) {
+    if (scene.locationId && !locationIds.has(scene.locationId)) return `Scene "${scene.title}" references an unknown map location.`;
     if (!chapterIds.has(scene.chapterId)) return `Scene "${scene.title}" references an unknown chapter.`;
     if ((scene.povId && !characterIds.has(scene.povId)) || scene.characterIds.some((id) => !characterIds.has(id))) {
       return `Scene "${scene.title}" references an unknown character.`;
@@ -163,10 +184,10 @@ async function readManuscriptFile(filePath: string, identifier: string): Promise
   } catch {
     return { error: `"${label}" contains invalid JSON.` };
   }
-  return parseManuscript(parsed, identifier, label, { path: filePath.slice(0, -5) + ".notes.json" });
+  return parseManuscript(parsed, identifier, label, { path: filePath.slice(0, -5) + ".notes.json" }, filePath);
 }
 
-function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore): ManuscriptResult {
+function parseManuscript(parsed: unknown, filename: string, label: string, notes: NoteStore, sourcePath?: string): ManuscriptResult {
   const result = manuscriptSchema.safeParse(parsed);
   if (!result.success) {
     const location = result.error.issues[0]?.path.join(".");
@@ -182,6 +203,7 @@ function parseManuscript(parsed: unknown, filename: string, label: string, notes
     filename,
     label,
     notes,
+    sourcePath,
   };
 }
 

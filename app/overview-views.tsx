@@ -1,0 +1,39 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { CharacterMap } from "./character-map";
+import type { MapModel } from "./map-data";
+import { PlotTimeline } from "./plot-timeline";
+import type { TimelineModel } from "./timeline-data";
+
+export function OverviewViews({ timeline, map, noteError, children }: {
+  timeline: TimelineModel;
+  map: MapModel | null;
+  noteError?: string;
+  children: ReactNode;
+}) {
+  const [chapterId, setChapter] = useState(timeline.chapters[0]?.id);
+  const [view, setView] = useState<"timeline" | "map">("timeline");
+
+  return (
+    <>
+      <div className="overview-view-controls" role="group" aria-label="Manuscript overview">
+        <button type="button" className="map-control" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}>Timeline</button>
+        <button type="button" className="map-control" aria-pressed={view === "map"} onClick={() => setView("map")}>Map</button>
+      </div>
+      {view === "timeline" && (
+        <>
+          <section className="timeline-section" aria-labelledby="chapters-heading">
+            <h2 className="timeline-heading" id="chapters-heading">{timeline.lanes.length ? "Plotline timeline" : "Chapter timeline"}</h2>
+            {noteError && <p className="error">{noteError}</p>}
+            <PlotTimeline model={timeline} showNotes={!noteError} chapterId={chapterId} onChapterChange={setChapter} />
+          </section>
+          {children}
+        </>
+      )}
+      <div hidden={view !== "map"}>
+        <CharacterMap model={map} chapterId={chapterId} onChapterChange={setChapter} />
+      </div>
+    </>
+  );
+}

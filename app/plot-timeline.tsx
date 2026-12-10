@@ -139,8 +139,13 @@ function SelectionDetail({ model, selection, showNotes }: { model: TimelineModel
   return <ChapterDetail chapter={chapter} showNotes={showNotes} />;
 }
 
-export function PlotTimeline({ model, showNotes }: { model: TimelineModel; showNotes: boolean }) {
-  const [selection, select] = useState<Selection | undefined>(model.chapters[0] && { kind: "chapter", id: model.chapters[0].id });
+export function PlotTimeline({ model, showNotes, chapterId, onChapterChange }: {
+  model: TimelineModel;
+  showNotes: boolean;
+  chapterId?: string;
+  onChapterChange: (id: string) => void;
+}) {
+  const [selection, select] = useState<Selection | undefined>(chapterId ? { kind: "chapter", id: chapterId } : undefined);
   const [focusedPlot, focusPlot] = useState<string>();
   const { chapters, lanes, connections, laneHeight, width } = model;
   if (chapters.length === 0) return <p className="muted">No chapters yet.</p>;
@@ -172,8 +177,11 @@ export function PlotTimeline({ model, showNotes }: { model: TimelineModel; showN
             <div className="plot-chapters" style={{ gridTemplateColumns: columns }}>
               {chapters.map((chapter) => (
                 <button type="button" className="plot-chapter" key={chapter.id} aria-controls="timeline-selection"
-                  aria-pressed={selection?.kind === "chapter" && selection.id === chapter.id}
-                  onClick={() => select({ kind: "chapter", id: chapter.id })}>
+                  aria-pressed={chapterId === chapter.id}
+                  onClick={() => {
+                    select({ kind: "chapter", id: chapter.id });
+                    onChapterChange(chapter.id);
+                  }}>
                   <span className="plot-chapter-number">Chapter {chapter.number}</span>
                   <span className="plot-chapter-title">{chapter.title}</span>
                 </button>
@@ -199,7 +207,10 @@ export function PlotTimeline({ model, showNotes }: { model: TimelineModel; showN
                         aria-label={`${beatLabels[beat.kind]} · ${lane.title} · ${readLocation(beat.scene)} · ${beat.scene.title}`}
                         title={`${beatLabels[beat.kind]} · ${beat.scene.title}`}
                         aria-pressed={selection?.kind === "beat" && selection.plotId === lane.id && selection.sceneId === beat.sceneId}
-                        onClick={() => select({ kind: "beat", plotId: lane.id, sceneId: beat.sceneId })}>
+                        onClick={() => {
+                          select({ kind: "beat", plotId: lane.id, sceneId: beat.sceneId });
+                          onChapterChange(chapters[beat.scene.chapter - 1].id);
+                        }}>
                         <span aria-hidden="true" />
                       </button>
                     ))}
@@ -220,7 +231,10 @@ export function PlotTimeline({ model, showNotes }: { model: TimelineModel; showN
                       aria-controls="timeline-selection" aria-pressed={selection?.kind === "connection" && selection.index === connection.index}
                       aria-label={`${connectionTitle(connection)} · ${readLocation(connection.scene)}`}
                       title={connectionTitle(connection)}
-                      onClick={() => select({ kind: "connection", index: connection.index })}>
+                      onClick={() => {
+                        select({ kind: "connection", index: connection.index });
+                        onChapterChange(chapters[connection.scene.chapter - 1].id);
+                      }}>
                       <span aria-hidden="true">{connection.kind === "merge" ? "↳" : "+"}</span>
                     </button>
                   </div>

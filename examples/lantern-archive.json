@@ -6,25 +6,43 @@
       "id": "low-water",
       "title": "Low Water",
       "summary": "A late delivery turns into a search for the missing harbor register.",
-      "wordCount": 1120
+      "wordCount": 1120,
+      "primaryLocationId": "harbor-office"
     },
     {
       "id": "north-light",
       "title": "The North Light",
       "summary": "Mara learns what the blank register was meant to conceal.",
-      "wordCount": 740
+      "wordCount": 740,
+      "characterLocations": {
+        "ivo": {
+          "status": "unknown"
+        }
+      }
     },
     {
       "id": "pilots-hall",
       "title": "The Pilots’ Hall",
       "summary": "A pilot names a witness, and Nell discovers that Ada never returned from the outer buoy.",
-      "wordCount": 1360
+      "wordCount": 1360,
+      "characterLocations": {
+        "ivo": {
+          "status": "hidden"
+        }
+      }
     },
     {
       "id": "floodmark",
       "title": "The Floodmark",
       "summary": "Ivo loses access to the register, while Nell finds the missing pilot’s berth untouched.",
-      "wordCount": 1180
+      "wordCount": 1180,
+      "primaryLocationId": "harbor-gate",
+      "characterLocations": {
+        "mara": {
+          "status": "at",
+          "locationId": "harbor-office"
+        }
+      }
     },
     {
       "id": "dawn",
@@ -54,7 +72,8 @@
       "goal": "Mara wants Ivo to sign for the last oil delivery.",
       "change": "Ivo opens the register drawer and finds a lantern wick where the register should be.",
       "readerNote": "The reader knows that someone opened the locked drawer. The wick suggests a connection to the north light.",
-      "excerpt": "In the hollow where the book belonged lay a wick freshly cut."
+      "excerpt": "In the hollow where the book belonged lay a wick freshly cut.",
+      "locationId": "harbor-office"
     },
     {
       "id": "across-the-flats",
@@ -70,7 +89,8 @@
       "goal": "Mara wants to reach the north light before the tide returns.",
       "change": "Ivo admits he carries a spare key, and Mara asks him to come with her.",
       "readerNote": "Ivo could have opened the drawer. His decision to come along gives Mara a reason to provisionally trust him.",
-      "excerpt": "Ivo took the spare key from the lining of his cap."
+      "excerpt": "Ivo took the spare key from the lining of his cap.",
+      "locationId": "tidal-flats"
     },
     {
       "id": "the-hidden-entry",
@@ -86,7 +106,8 @@
       "goal": "Mara wants to recover the register.",
       "change": "Mara chooses to copy the names inside the register before returning it.",
       "readerNote": "The reader learns that the register records boats the harbor master had ordered Ivo to turn away. Ivo finds his name against a debt he has been trying to clear.",
-      "excerpt": "Mara turned her cuff inside out and began copying the names."
+      "excerpt": "Mara turned her cuff inside out and began copying the names.",
+      "locationId": "north-lighthouse"
     },
     {
       "id": "pilots-witness",
@@ -100,7 +121,8 @@
       "place": "Pilots’ hall",
       "goal": "Mara wants an independent record of the rejected boats.",
       "change": "A pilot recognizes Ivo and offers to share her ledger if he accounts for the quay shortage.",
-      "readerNote": "Ivo's debt complicates Mara's search for a witness. He still wants to settle it privately."
+      "readerNote": "Ivo's debt complicates Mara's search for a witness. He still wants to settle it privately.",
+      "locationId": "pilots-hall"
     },
     {
       "id": "pilot-signal",
@@ -130,7 +152,8 @@
       "place": "Harbor gate",
       "goal": "Ivo wants to use his clerk's key to retrieve the office records.",
       "change": "The harbor master bars Ivo and Mara from the office.",
-      "readerNote": "Ivo can no longer protect his job and quietly help Mara at the same time."
+      "readerNote": "Ivo can no longer protect his job and quietly help Mara at the same time.",
+      "locationId": "harbor-gate"
     },
     {
       "id": "empty-mooring",
@@ -145,7 +168,8 @@
       "goal": "Nell wants to find a trace of Ada's boat.",
       "change": "At Ada's mooring, Nell finds the spare line still knotted for an expected return.",
       "readerNote": "Ada intended to return. The scene leaves her route from the buoy uncertain.",
-      "excerpt": "The spare line hung from the cleat, looped just as Ada had left it."
+      "excerpt": "The spare line hung from the cleat, looped just as Ada had left it.",
+      "locationId": "east-quay"
     },
     {
       "id": "dawn-signal",
@@ -160,7 +184,8 @@
       "goal": "Mara wants testimony to support the pilot's ledger.",
       "change": "Ivo admits the shortage was recorded under his name and volunteers to testify about the missing boats.",
       "readerNote": "Ivo's attempt to settle the debt privately ends. What he knows now becomes part of Mara's investigation.",
-      "excerpt": "Ivo held the shutter open until Mara saw the signal, then said she could use his name."
+      "excerpt": "Ivo held the shutter open until Mara saw the signal, then said she could use his name.",
+      "locationId": "north-lighthouse"
     },
     {
       "id": "outer-buoy-log",
@@ -177,7 +202,8 @@
       "goal": "Nell wants the council to search the route marked in Ada’s log.",
       "change": "The recovered log corroborates Ivo's account and records a light beyond the buoy.",
       "readerNote": "The log helps the inquiry and gives Nell a direction to search. Ada's whereabouts are still unknown.",
-      "excerpt": "At the bottom of the page, Ada had drawn a second light where the chart showed open water."
+      "excerpt": "At the bottom of the page, Ada had drawn a second light where the chart showed open water.",
+      "locationId": "council-chamber"
     },
     {
       "id": "inquiry-reopens",
@@ -191,7 +217,8 @@
       "place": "Harbor council chamber",
       "goal": "Mara wants the council to investigate the rejected boats.",
       "change": "The council accepts the ledger and testimony and orders the harbor inquiry reopened.",
-      "readerNote": "The council has reopened the inquiry, and Ada remains missing."
+      "readerNote": "The council has reopened the inquiry, and Ada remains missing.",
+      "locationId": "council-chamber"
     }
   ],
   "characters": [
@@ -359,5 +386,51 @@
       ],
       "summary": "The log corroborates the harbor evidence and gives Nell a lead. The council’s inquiry and Nell’s search continue separately."
     }
-  ]
+  ],
+  "map": {
+    "locations": [
+      {
+        "id": "harbor-office",
+        "name": "Harbor Office",
+        "x": 42,
+        "y": 54
+      },
+      {
+        "id": "tidal-flats",
+        "name": "Tidal Flats",
+        "x": 66,
+        "y": 75
+      },
+      {
+        "id": "north-lighthouse",
+        "name": "North Lighthouse",
+        "x": 78,
+        "y": 24
+      },
+      {
+        "id": "pilots-hall",
+        "name": "Pilots’ Hall",
+        "x": 62,
+        "y": 47
+      },
+      {
+        "id": "harbor-gate",
+        "name": "Harbor Gate",
+        "x": 26,
+        "y": 44
+      },
+      {
+        "id": "east-quay",
+        "name": "East Quay",
+        "x": 48,
+        "y": 72
+      },
+      {
+        "id": "council-chamber",
+        "name": "Council Chamber",
+        "x": 30,
+        "y": 22
+      }
+    ]
+  }
 }

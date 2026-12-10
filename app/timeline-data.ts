@@ -38,7 +38,8 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
       .flatMap((id) => characters.find((character) => character.id === id)?.name ?? []);
     const chapterNotes = notes.chapter.get(chapter.id) ?? 0;
     return {
-      ...chapter, number: chapterIndex + 1, width: chapterWidth, scenes: sceneNodes, pov,
+      id: chapter.id, title: chapter.title, summary: chapter.summary, wordCount: chapter.wordCount,
+      number: chapterIndex + 1, width: chapterWidth, scenes: sceneNodes, pov,
       chapterNotes, totalNotes: chapterNotes + sceneNodes.reduce((count, scene) => count + scene.notes, 0),
     };
   });

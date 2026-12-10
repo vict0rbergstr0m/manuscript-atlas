@@ -82,3 +82,21 @@ Add a `crossover` to connect plots at a shared scene, or a `merge` when one plot
 ```
 
 Use scene IDs defined in the same manuscript.
+
+## Map characters by chapter
+
+Switch between **Timeline** and **Map** to follow the same chapter in both views. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
+
+Define places once under `map.locations` in the master JSON. Each place has an `id`, `name`, and `x` and `y` percentages measured from the top left. Set `map.image` to the filename of a PNG, JPEG, or WebP beside the master if you have artwork. Labels already drawn into that image are visible at every chapter cutoff.
+
+Set a scene’s `locationId` to place its cast. A chapter’s optional `primaryLocationId` labels its main setting. Use the chapter’s `characterLocations` sparingly to override its scene evidence, keyed by character ID.
+
+```json
+{
+  "mara": { "status": "at", "locationId": "harbor-office" },
+  "ivo": { "status": "unknown" },
+  "nell": { "status": "hidden" }
+}
+```
+
+An `at` override confirms a new location. An `unknown` override keeps the last confirmed location visible in gray, when one exists. A `hidden` override omits the character for that chapter while keeping their location history.
