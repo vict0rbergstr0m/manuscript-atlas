@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { activeManuscript } from "../lib/manuscript";
 import { refreshProjectPrompts } from "../lib/project-prompts";
+import { RememberProject } from "./manuscripts/remember-project";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="en">
       <body>
+        {"data" in manuscript && manuscript.sourcePath && <RememberProject id={manuscript.filename} title={manuscript.data.title} />}
         <a className="skip-link" href="#content">Skip to content</a>
         <header className="site-header">
           <div className="shell header-inner">

@@ -1,9 +1,9 @@
-import { activeManuscript, bundledDemo, listManuscripts } from "../../lib/manuscript";
+import { activeManuscript, bundledDemo, listSavedProjects } from "../../lib/manuscript";
 import { ManuscriptPicker } from "./picker";
 import { InitializeManuscript } from "./initialize";
 
 export default async function ManuscriptsPage() {
-  const [active, vault] = await Promise.all([activeManuscript(), listManuscripts()]);
+  const [active, saved] = await Promise.all([activeManuscript(), listSavedProjects()]);
 
   return (
     <>
@@ -14,10 +14,9 @@ export default async function ManuscriptsPage() {
       <InitializeManuscript />
       <section className="panel" aria-labelledby="manuscript-files">
         <h2 id="manuscript-files">Manuscripts</h2>
-        {"filename" in active && <p className="muted">Currently open <strong>{active.label}</strong></p>}
-        {"error" in active && active.error !== vault.error && <p className="error">{active.error}</p>}
-        {vault.error && <p className="error">{vault.error}</p>}
-        <ManuscriptPicker files={vault.files} demo={bundledDemo.value} active={"filename" in active ? active.filename : undefined} />
+        {"data" in active && <p className="muted">Currently open <strong>{active.data.title}</strong></p>}
+        {"error" in active && <p className="error">{active.error}</p>}
+        <ManuscriptPicker previous={saved} demo={bundledDemo.value} active={"filename" in active ? active.filename : undefined} />
       </section>
     </>
   );

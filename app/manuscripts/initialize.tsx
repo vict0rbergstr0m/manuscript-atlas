@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { createManuscriptProject, openManuscript } from "../actions";
+import { RememberProject } from "./remember-project";
 
 export function InitializeManuscript() {
   const [title, setTitle] = useState("");
@@ -44,6 +45,7 @@ export function InitializeManuscript() {
       {message && <p className="error" role="alert">{message}</p>}
       {project && (
         <div className="initialize-result">
+          <RememberProject id={project.filename} title={project.title} />
           <p role="status">Created project in <strong>{project.folder}</strong>.</p>
           <p>Chapter files folder <strong>{project.chapters}</strong></p>
           <label>Copy this prompt to your AI<textarea ref={prompt} rows={10} value={project.prompt} readOnly /></label>

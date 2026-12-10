@@ -1,5 +1,5 @@
 import "server-only";
-import { readdir, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,7 +7,7 @@ import { cache } from "react";
 import { z } from "zod";
 import demoManuscript from "../examples/lantern-archive.json";
 import demoNotes from "../examples/lantern-archive.notes.json";
-import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, rememberManuscript } from "./local-manuscripts";
+import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, rememberedManuscriptIds, rememberManuscript } from "./local-manuscripts";
 import { characterLocationsSchema, mapSchema, placeDescriptionSchema } from "./map-schema";
 import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
@@ -15,8 +15,6 @@ import { fileRevision, isMissingFile, readRegularFile, vaultDataDirectory } from
 
 export const manuscriptCookie = "atlas-manuscript";
 export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
-const defaultFilename = "manuscript.json";
-const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data folder.";
 
 const readingScore = z.object({
   score: z.number().int().min(1).max(5),
@@ -177,18 +175,11 @@ function checkActs(acts: Manuscript["acts"], chapterOrder: Map<string, number>) 
   }
 }
 
-export async function listManuscripts(): Promise<{ files: string[]; error?: string }> {
-  const directory = vaultDataDirectory();
-  if (!directory) return { files: [] };
-
-  try {
-    const entries = await readdir(directory, { withFileTypes: true });
-    const files = entries.filter((entry) => entry.isFile() && isMasterFilename(entry.name))
-      .map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
-    return { files };
-  } catch {
-    return { files: [], error: "The vault data folder could not be opened." };
-  }
+export async function listSavedProjects() {
+  const saved = await Promise.all((await rememberedManuscriptIds()).map(loadManuscript));
+  return saved.flatMap((entry) => "data" in entry
+    ? [{ id: entry.filename, title: entry.data.title }]
+    : []).sort((a, b) => a.title.localeCompare(b.title));
 }
 
 export async function loadManuscript(filename: string): Promise<ManuscriptResult> {
@@ -204,10 +195,10 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
     return filePath ? readManuscriptFile(filePath, filename) : { error: "Browse for the manuscript again to reopen it." };
   }
 
+  // Resolve earlier vault selections so a browser can migrate them to a registered local project.
   const directory = vaultDataDirectory();
-  if (!directory) return { error: missingDirectory };
-  if (!isMasterFilename(filename)) return { error: "Choose a manuscript JSON file." };
-  return readManuscriptFile(path.join(directory, filename), filename);
+  if (!directory || !isMasterFilename(filename)) return { error: "Browse for the manuscript again to reopen it." };
+  return openSelectedManuscript(path.join(directory, filename));
 }
 
 export async function openSelectedManuscript(selectedPath: string): Promise<ManuscriptResult> {
@@ -222,13 +213,9 @@ export async function openSelectedManuscript(selectedPath: string): Promise<Manu
     return { error: "The selected file could not be found or opened." };
   }
 
-  const directory = vaultDataDirectory();
-  const vaultPath = directory && await realpath(directory).catch(() => null);
-  const filename = path.basename(filePath);
-  const identifier = path.dirname(filePath) === vaultPath && isMasterFilename(filename)
-    ? filename : localManuscriptId(filePath);
+  const identifier = localManuscriptId(filePath);
   const manuscript = await readManuscriptFile(filePath, identifier);
-  if ("data" in manuscript && identifier.startsWith(localManuscriptPrefix)) {
+  if ("data" in manuscript && await rememberedManuscript(identifier) !== filePath) {
     try {
       await rememberManuscript(filePath);
     } catch {
@@ -281,8 +268,7 @@ function parseManuscript(parsed: unknown, filename: string, label: string, notes
 
 export const activeManuscript = cache(async () => {
   const store = await cookies();
-  const initial = vaultDataDirectory() ? defaultFilename : bundledDemo.value;
-  return loadManuscript(store.get(manuscriptCookie)?.value ?? initial);
+  return loadManuscript(store.get(manuscriptCookie)?.value ?? bundledDemo.value);
 });
 
 export async function requireManuscript() {

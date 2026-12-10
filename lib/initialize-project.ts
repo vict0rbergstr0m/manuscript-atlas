@@ -5,7 +5,7 @@ import { localManuscriptId, rememberManuscript, rememberProjectSource, rememberP
 import { projectPromptFiles } from "./project-prompts";
 import { readRegularFile } from "./vault";
 
-export type ProjectSetup = { message?: string; project?: { folder: string; chapters: string; filename: string; prompt: string } };
+export type ProjectSetup = { message?: string; project?: { title: string; folder: string; chapters: string; filename: string; prompt: string } };
 
 export async function initializeProject(title: string, selectedSource: string, selectedParent: string, selectedChapters?: string): Promise<ProjectSetup> {
   let source: string;
@@ -62,7 +62,7 @@ export async function initializeProject(title: string, selectedSource: string, s
     await rememberManuscript(master);
     await rememberProjectSource(master, chapters);
     await rememberPromptSource(master, source);
-    return { project: { folder, chapters, filename: localManuscriptId(master), prompt: initial } };
+    return { project: { title, folder, chapters, filename: localManuscriptId(master), prompt: initial } };
   } catch (error) {
     if (!created && (error as NodeJS.ErrnoException).code === "EEXIST") {
       return { message: `A folder or file already exists at ${folder}. Choose another parent folder, or use Browse for JSON to open the existing project.` };

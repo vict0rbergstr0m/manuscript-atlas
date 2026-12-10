@@ -1,7 +1,7 @@
 import "server-only";
 import { execFile, type ExecFileException } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readRegularFile } from "./vault";
@@ -10,11 +10,7 @@ const run = promisify(execFile);
 export const localManuscriptPrefix = "local-file:";
 const registry = path.join(process.cwd(), ".local", "manuscripts");
 
-export async function chooseManuscriptFile(initialDirectory: string): Promise<string | null> {
-  return chooseLocalPath(initialDirectory, "json");
-}
-
-export async function chooseLocalPath(initialDirectory: string, kind: "json" | "source" | "parent" | "chapters"): Promise<string | null> {
+export async function chooseLocalPath(kind: "json" | "source" | "parent" | "chapters", initialDirectory?: string): Promise<string | null> {
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     throw new Error("The app has no desktop session for a file dialog.");
   }
@@ -25,7 +21,7 @@ export async function chooseLocalPath(initialDirectory: string, kind: "json" | "
         : ["--title=Open manuscript JSON", "--file-filter=JSON files | *.json *.JSON"];
     const { stdout } = await run("zenity", [
       "--file-selection",
-      `--filename=${path.join(initialDirectory, path.sep)}`,
+      ...(initialDirectory ? [`--filename=${path.join(initialDirectory, path.sep)}`] : []),
       ...options,
     ], { encoding: "utf8" });
     return stdout.replace(/\r?\n$/, "") || null;
@@ -38,6 +34,11 @@ export async function chooseLocalPath(initialDirectory: string, kind: "json" | "
 
 export function localManuscriptId(filePath: string) {
   return localManuscriptPrefix + createHash("sha256").update(filePath).digest("hex");
+}
+
+export async function rememberedManuscriptIds() {
+  const entries = await readdir(registry).catch(() => []);
+  return entries.filter((entry) => /^[0-9a-f]{64}$/.test(entry)).map((entry) => localManuscriptPrefix + entry);
 }
 
 function registryFile(filePath: string) {

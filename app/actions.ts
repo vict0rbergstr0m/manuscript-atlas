@@ -1,15 +1,13 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
-import { chooseLocalPath, chooseManuscriptFile } from "../lib/local-manuscripts";
+import { chooseLocalPath } from "../lib/local-manuscripts";
 import { initializeProject, type ProjectSetup } from "../lib/initialize-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
-import { vaultDataDirectory } from "../lib/vault";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
 
@@ -26,7 +24,7 @@ export async function openManuscript(_previous: string, form: FormData): Promise
 export async function browseManuscript(): Promise<string> {
   let selectedPath;
   try {
-    selectedPath = await chooseManuscriptFile(vaultDataDirectory() ?? homedir());
+    selectedPath = await chooseLocalPath("json");
   } catch {
     return "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed.";
   }
@@ -48,14 +46,14 @@ export async function createManuscriptProject(_previous: ProjectSetup, form: For
   let parent: string | null;
   let chapters: string | undefined;
   try {
-    source = await chooseLocalPath(homedir(), "source");
+    source = await chooseLocalPath("source");
     if (!source) return {};
     if (form.get("chooseChapters") === "on") {
-      const selected = await chooseLocalPath(path.dirname(source), "chapters");
+      const selected = await chooseLocalPath("chapters", path.dirname(source));
       if (!selected) return {};
       chapters = selected;
     }
-    parent = await chooseLocalPath(vaultDataDirectory() ?? homedir(), "parent");
+    parent = await chooseLocalPath("parent");
     if (!parent) return {};
   } catch {
     return { message: "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed." };

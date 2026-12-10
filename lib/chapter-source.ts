@@ -21,9 +21,10 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
   const outside = { message: "The chapter source is outside the configured manuscript source folder." };
   try {
     const masterDirectory = await realpath(path.dirname(masterPath));
+    const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
     const configuredRoot = process.env.ATLAS_SOURCE_DIR;
     let sourceRoot = masterDirectory;
-    if (configuredRoot) {
+    if (configuredRoot && !approved) {
       if (!path.isAbsolute(configuredRoot)) return { message: "Set ATLAS_SOURCE_DIR to an absolute folder path." };
       if (isWithin(configuredRoot, masterPath) || isWithin(configuredRoot, masterDirectory)) {
         sourceRoot = await realpath(configuredRoot);
@@ -33,7 +34,6 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
       }
     }
 
-    const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
     const roots = [sourceRoot];
     if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
     const candidate = path.resolve(masterDirectory, sourcePath);

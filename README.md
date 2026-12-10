@@ -4,11 +4,7 @@ A local Next.js notebook for chapters, scenes, characters, and revision notes. T
 
 ## Run locally
 
-Requires Node.js 20.9 or later and npm. The app opens the bundled demo when no vault is configured. To open vault manuscripts, set `ATLAS_DATA_DIR` in an untracked `.env.local` file to the absolute path of your data folder. Quote the path if it contains spaces.
-
-```dotenv
-ATLAS_DATA_DIR="/path/to/Obsidian vault/Manuscript Atlas Data"
-```
+Requires Node.js 20.9 or later and npm. On first launch the app opens the bundled demo. Use **Open manuscript** to initialize a project or browse for an existing master JSON.
 
 From the app directory:
 
@@ -24,7 +20,7 @@ Open [the notebook](http://127.0.0.1:3000). For a production build, run `npm run
 - Choose **Open manuscript → Initialize manuscript** to create a **Manuscript Atlas** subfolder with an empty master JSON and the **Initial** and **Update** prompts. Enter the project title, choose the source Markdown, and choose a parent folder. Atlas uses the `Chapters` folder next to the manuscript when available, or its parent folder. You can choose a separate chapter folder during setup. Copy the Initial prompt to an AI agent with local file access, then open the project and refresh after the agent fills it in.
 - Choose **Open manuscript → Browse for JSON** to open the desktop file explorer and select a master anywhere on this computer. The app remembers the selected path and reads the original file on refresh. The explorer uses Zenity in the Linux desktop session that runs the app.
 - When you open an initialized project in the Atlas, it refreshes the generated `Agent guide.md`, `Initial.md`, and `Update.md` from the current analysis instructions and keeps the project's source paths.
-- Use the **Vault files** list as a shortcut to files in the configured data folder. The app opens `manuscript.json` from that folder on first use when available.
+- Use **Saved projects** to reopen a project you initialized or selected earlier. The browser stores the project titles and local IDs. Atlas keeps the corresponding file paths in its local registry.
 - Edit the master in the vault and refresh the browser. The master has a title and chapter, scene, and character arrays. Array order sets chapter and scene order. Keep record IDs stable when renaming or moving records. Scene POVs and cast members reference character IDs, and turning points reference scene IDs. Set the optional chapter `wordCount` when you have a count for the timeline.
 - Add or edit revision notes on chapter, scene, and character pages. A master named `book-two.json` has its own `book-two.notes.json` file in the same folder. It is created on the first save. Notes can be open, in progress, or resolved.
 - If you use Obsidian Sync, enable **Sync all other types** for JSON. Edit notes on one device at a time because Obsidian Sync resolves conflicting JSON updates by keeping the last modified file. [Obsidian Sync settings](https://obsidian.md/help/sync/settings) · [Conflict behavior](https://obsidian.md/help/sync/troubleshoot)
@@ -37,7 +33,7 @@ Start the agent in this repo and use the copy-ready **Initial** or **Update** pr
 
 ## Read chapter text
 
-Set a chapter’s optional `sourcePath` to the path to its Markdown file relative to the master JSON. To read chapters from a sibling folder, set `ATLAS_SOURCE_DIR` in `.env.local` to the absolute folder that contains both the master and the chapter files. Open any chapter in the atlas to read the text and move to the previous or next chapter.
+Set a chapter’s optional `sourcePath` to the path to its Markdown file relative to the master JSON. Initialized projects use the chapter folder selected during setup. Older manually opened projects can still use an explicitly configured `ATLAS_SOURCE_DIR` for chapters outside the master’s folder. Open any chapter in the Atlas to read the text and move to the previous or next chapter.
 
 Use an ordered `sourcePaths` array for a chapter with several files, including a separate prelude. The reader and character network treat those files as one chapter. Add in-world terms under `glossary` in the master JSON. Their first eligible occurrence in a chapter opens a short definition and links to the full entry.
 
