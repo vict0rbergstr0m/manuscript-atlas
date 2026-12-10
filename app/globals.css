@@ -182,3 +182,14 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
   .main { padding-top: 1.6rem; }
   .timeline-content, .timeline-toggle { padding-inline: .75rem; }
 }
+
+.manuscript-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .75rem;
+  max-width: 32rem;
+  margin-top: 1rem;
+}
+.manuscript-picker label { display: grid; gap: .25rem; font-size: .85rem; font-weight: 600; }
+.manuscript-picker .error { grid-column: 1 / -1; }

@@ -1,15 +1,22 @@
-import { notesFor } from "../lib/notes";
+import { manuscriptNotes } from "../lib/notes";
 import { noteStatuses, type NoteTarget } from "../lib/note-types";
 import { submitNote } from "./actions";
 import { NoteForm } from "./note-form";
 
-export async function NotesPanel({ targetType, targetId }: { targetType: NoteTarget; targetId: string }) {
-  const notes = await notesFor(targetType, targetId);
+export async function NotesPanel({ filename, notesPath, targetType, targetId }: {
+  filename: string;
+  notesPath: string;
+  targetType: NoteTarget;
+  targetId: string;
+}) {
+  const snapshot = await manuscriptNotes(notesPath);
+  const notes = snapshot.notes.filter((note) => note.targetType === targetType && note.targetId === targetId);
 
   return (
     <section className="panel notes" aria-labelledby="notes-heading">
       <h2 id="notes-heading">Revision notes</h2>
-      {notes.length === 0 && <p className="muted">No notes yet.</p>}
+      {snapshot.error && <p className="error">{snapshot.error}</p>}
+      {!snapshot.error && notes.length === 0 && <p className="muted">No notes yet.</p>}
       {notes.map((note) => (
         <article className="note" key={note.id}>
           <div className="note-heading">
@@ -20,20 +27,20 @@ export async function NotesPanel({ targetType, targetId }: { targetType: NoteTar
           <details>
             <summary>Edit note</summary>
             <NoteForm
-              action={submitNote.bind(null, targetType, targetId, note.id)}
+              action={submitNote.bind(null, filename, targetType, targetId, note.id)}
               initial={{ attempt: "", fields: note, revision: note.revision }}
               editing
             />
           </details>
         </article>
       ))}
-      <details className="new-note">
+      {!snapshot.error && <details className="new-note">
         <summary>New note</summary>
         <NoteForm
-          action={submitNote.bind(null, targetType, targetId, null)}
+          action={submitNote.bind(null, filename, targetType, targetId, null)}
           initial={{ attempt: "", fields: { title: "", body: "", status: "open" }, revision: "" }}
         />
-      </details>
+      </details>}
     </section>
   );
 }

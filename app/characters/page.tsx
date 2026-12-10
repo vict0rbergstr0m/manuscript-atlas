@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { characters } from "../../lib/manuscript";
+import { requireManuscript } from "../../lib/manuscript";
 
-export default function CharactersPage() {
+export default async function CharactersPage() {
+  const { data: { characters } } = await requireManuscript();
+
   return (
     <>
       <header className="page-heading"><h1>Characters</h1></header>

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { chapters, characters, scenesInChapter } from "../../../lib/manuscript";
+import { requireManuscript, scenesInChapter } from "../../../lib/manuscript";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
 
 export default async function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
   const { id } = await params;
+  const { data, filename, notesPath } = await requireManuscript();
+  const { chapters, characters, scenes } = data;
   const index = chapters.findIndex((entry) => entry.id === id);
   const chapter = chapters[index];
   if (!chapter) notFound();
@@ -23,7 +25,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
         <section className="panel" aria-labelledby="scenes-heading">
           <h2 id="scenes-heading">Scenes</h2>
           <ol className="entry-list">
-            {scenesInChapter(id).map((scene, sceneIndex) => {
+            {scenesInChapter(scenes, id).map((scene, sceneIndex) => {
               const pov = characters.find((entry) => entry.id === scene.povId);
               return (
                 <li key={scene.id}>
@@ -36,7 +38,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
             })}
           </ol>
         </section>
-        <NotesPanel targetType="chapter" targetId={id} />
+        <NotesPanel key={filename} filename={filename} notesPath={notesPath} targetType="chapter" targetId={id} />
       </div>
     </>
   );

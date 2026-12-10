@@ -1,24 +1,42 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Note, NoteFields, NoteTarget } from "./note-types";
+import { z } from "zod";
+import { noteStatuses, type Note, type NoteFields, type NoteStatus, type NoteTarget } from "./note-types";
+import { isMissingFile, readRegularFile } from "./vault";
 
-const notesPath = path.join(process.cwd(), "data", "notes.json");
+const notesSchema = z.array(z.object({
+  id: z.string().min(1),
+  targetType: z.enum(["chapter", "scene", "character"]),
+  targetId: z.string().min(1),
+  title: z.string(),
+  body: z.string(),
+  status: z.custom<NoteStatus>((value) => typeof value === "string" && Object.hasOwn(noteStatuses, value)),
+  revision: z.string().min(1),
+}));
 let writeQueue: Promise<unknown> = Promise.resolve();
 
-async function readNotes(): Promise<Note[]> {
-  return JSON.parse(await readFile(notesPath, "utf8"));
+async function readNotes(notesPath: string): Promise<Note[]> {
+  try {
+    return notesSchema.parse(JSON.parse(await readRegularFile(notesPath)));
+  } catch (error) {
+    if (isMissingFile(error)) return [];
+    throw error;
+  }
 }
 
-export async function notesFor(targetType: NoteTarget, targetId: string) {
-  const notes = await readNotes();
-  return notes.filter((note) => note.targetType === targetType && note.targetId === targetId);
+export async function manuscriptNotes(notesPath: string): Promise<{ notes: Note[]; error?: string }> {
+  try {
+    return { notes: await readNotes(notesPath) };
+  } catch {
+    return { notes: [], error: "The revision notes file could not be read. Check the notes JSON in the vault." };
+  }
 }
 
-export async function unresolvedNoteCounts() {
+export function unresolvedNoteCounts(notes: Note[]) {
   const counts = { chapter: new Map<string, number>(), scene: new Map<string, number>() };
-  for (const note of await readNotes()) {
+  for (const note of notes) {
     if (note.status === "resolved" || note.targetType === "character") continue;
     const targets = counts[note.targetType];
     targets.set(note.targetId, (targets.get(note.targetId) ?? 0) + 1);
@@ -29,13 +47,14 @@ export async function unresolvedNoteCounts() {
 export class NoteConflict extends Error {}
 
 export function saveNote(
+  notesPath: string,
   targetType: NoteTarget,
   targetId: string,
   fields: NoteFields,
   existing?: { id: string; revision: string },
 ): Promise<Note> {
   const save = writeQueue.then(async () => {
-    const notes = await readNotes();
+    const notes = await readNotes(notesPath);
     const index = existing
       ? notes.findIndex((note) => note.id === existing.id &&
           note.targetId === targetId && note.targetType === targetType)

@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { chapters, characters, sample, scenesInChapter, title } from "../lib/manuscript";
-import { unresolvedNoteCounts } from "../lib/notes";
+import { requireManuscript, scenesInChapter } from "../lib/manuscript";
+import { manuscriptNotes, unresolvedNoteCounts } from "../lib/notes";
 
 export const dynamic = "force-dynamic";
 
 const wordCountFormat = new Intl.NumberFormat("en");
 
 export default async function Home() {
-  const noteCounts = await unresolvedNoteCounts();
+  const { data: { chapters, characters, sample, scenes, title }, notesPath } = await requireManuscript();
+  const snapshot = await manuscriptNotes(notesPath);
+  const noteCounts = unresolvedNoteCounts(snapshot.notes);
 
   return (
     <>
@@ -18,9 +20,10 @@ export default async function Home() {
       <div className="columns overview-columns">
         <section aria-labelledby="chapters-heading">
           <h2 className="timeline-heading" id="chapters-heading">Chapter timeline</h2>
+          {snapshot.error && <p className="error">{snapshot.error}</p>}
           <ol className="chapter-timeline" role="list">
             {chapters.map((chapter, index) => {
-              const chapterScenes = scenesInChapter(chapter.id);
+              const chapterScenes = scenesInChapter(scenes, chapter.id);
               const povNames = [...new Set(chapterScenes.map((scene) => scene.povId))]
                 .map((id) => characters.find((character) => character.id === id)?.name)
                 .filter(Boolean);
@@ -41,7 +44,7 @@ export default async function Home() {
                         {povNames.length > 0 && <div><dt>POV</dt><dd>{povNames.join(", ")}</dd></div>}
                         <div><dt>Scenes</dt><dd>{chapterScenes.length}</dd></div>
                         {chapter.wordCount != null && <div><dt>Words</dt><dd>{wordCountFormat.format(chapter.wordCount)}</dd></div>}
-                        <div><dt>Unresolved notes</dt><dd>{chapterNotes + sceneNotes}</dd></div>
+                        {!snapshot.error && <div><dt>Unresolved notes</dt><dd>{chapterNotes + sceneNotes}</dd></div>}
                       </dl>
                       {chapterScenes.length > 0 && (
                         <ol className="timeline-scenes" role="list" aria-label={`Scenes in ${chapter.title}`}>

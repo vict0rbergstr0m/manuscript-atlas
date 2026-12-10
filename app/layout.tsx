@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { title } from "../lib/manuscript";
+import { activeManuscript } from "../lib/manuscript";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,7 +8,9 @@ export const metadata: Metadata = {
   description: "A local notebook for manuscript analysis.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const manuscript = await activeManuscript();
+
   return (
     <html lang="en">
       <body>
@@ -22,11 +24,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <nav aria-label="Main navigation">
               <Link href="/">Manuscript</Link>
               <Link href="/characters">Characters</Link>
+              <Link href="/manuscripts">Open manuscript</Link>
             </nav>
           </div>
         </header>
         <main id="content" className="shell main">{children}</main>
-        <footer className="shell site-footer">{title}</footer>
+        {"data" in manuscript && (
+          <footer className="shell site-footer">{manuscript.data.title} · {manuscript.filename}</footer>
+        )}
       </body>
     </html>
   );

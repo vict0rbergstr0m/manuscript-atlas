@@ -1,24 +1,150 @@
-import manuscript from "../data/manuscript.json";
+import "server-only";
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { z } from "zod";
+import { isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
 
-type Chapter = {
-  id: string;
-  title: string;
-  summary: string;
-  wordCount?: number;
-};
+export const manuscriptCookie = "atlas-manuscript";
+const defaultFilename = "manuscript.json";
+const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data folder.";
 
-export const { title, sample, scenes, characters } = manuscript;
-export const chapters: Chapter[] = manuscript.chapters;
+const recordId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+const manuscriptSchema = z.object({
+  title: z.string().trim().min(1),
+  sample: z.boolean().optional(),
+  chapters: z.array(z.object({
+    id: recordId,
+    title: z.string().trim().min(1),
+    summary: z.string(),
+    wordCount: z.number().int().nonnegative().optional(),
+  })),
+  scenes: z.array(z.object({
+    id: recordId,
+    chapterId: recordId,
+    title: z.string().trim().min(1),
+    povId: z.string().optional(),
+    characterIds: z.array(recordId),
+    time: z.string().optional(),
+    place: z.string().optional(),
+    goal: z.string(),
+    change: z.string(),
+    readerNote: z.string(),
+    excerpt: z.string().optional(),
+  })),
+  characters: z.array(z.object({
+    id: recordId,
+    name: z.string().trim().min(1),
+    role: z.string(),
+    startingSituation: z.string(),
+    goal: z.string(),
+    pressure: z.string(),
+    latestState: z.string(),
+    turningPoints: z.array(z.object({ sceneId: recordId, description: z.string() })),
+  })),
+});
 
-export function scenesInChapter(chapterId: string) {
+type Manuscript = z.infer<typeof manuscriptSchema>;
+type ManuscriptResult = { data: Manuscript; filename: string; notesPath: string } | { error: string };
+
+function isMasterFilename(filename: string) {
+  return !filename.startsWith(".") && !/[\\/]/.test(filename) &&
+    filename.endsWith(".json") && !filename.endsWith(".notes.json");
+}
+
+function checkLinks({ chapters, scenes, characters }: Manuscript) {
+  const chapterIds = new Set(chapters.map(({ id }) => id));
+  const sceneIds = new Set(scenes.map(({ id }) => id));
+  const characterIds = new Set(characters.map(({ id }) => id));
+
+  if (chapterIds.size !== chapters.length || sceneIds.size !== scenes.length ||
+      characterIds.size !== characters.length) return "Chapter, scene, and character IDs must be unique within their lists.";
+
+  for (const scene of scenes) {
+    if (!chapterIds.has(scene.chapterId)) return `Scene "${scene.title}" references an unknown chapter.`;
+    if ((scene.povId && !characterIds.has(scene.povId)) || scene.characterIds.some((id) => !characterIds.has(id))) {
+      return `Scene "${scene.title}" references an unknown character.`;
+    }
+  }
+  for (const character of characters) {
+    if (character.turningPoints.some(({ sceneId }) => !sceneIds.has(sceneId))) {
+      return `A turning point for "${character.name}" references an unknown scene.`;
+    }
+  }
+}
+
+export async function listManuscripts(): Promise<{ files: string[]; error?: string }> {
+  const directory = vaultDataDirectory();
+  if (!directory) return { files: [], error: missingDirectory };
+
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile() && isMasterFilename(entry.name))
+      .map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
+    return { files };
+  } catch {
+    return { files: [], error: "The vault data folder could not be opened." };
+  }
+}
+
+export async function loadManuscript(filename: string): Promise<ManuscriptResult> {
+  const directory = vaultDataDirectory();
+  if (!directory) return { error: missingDirectory };
+  if (!isMasterFilename(filename)) return { error: "Choose a manuscript JSON file from the list." };
+
+  let source: string;
+  try {
+    source = await readRegularFile(path.join(directory, filename));
+  } catch (error) {
+    return { error: isMissingFile(error) ? `"${filename}" was not found in the vault data folder.`
+      : `"${filename}" could not be read from the vault data folder.` };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    return { error: `"${filename}" contains invalid JSON.` };
+  }
+  const result = manuscriptSchema.safeParse(parsed);
+  if (!result.success) {
+    const location = result.error.issues[0]?.path.join(".");
+    return { error: location ? `"${filename}" has invalid manuscript data at ${location}.`
+      : `"${filename}" has invalid manuscript data.` };
+  }
+
+  const linkError = checkLinks(result.data);
+  if (linkError) return { error: linkError };
+
+  return {
+    data: result.data,
+    filename,
+    notesPath: path.join(directory, `${filename.slice(0, -5)}.notes.json`),
+  };
+}
+
+export const activeManuscript = cache(async () => {
+  const store = await cookies();
+  return loadManuscript(store.get(manuscriptCookie)?.value ?? defaultFilename);
+});
+
+export async function requireManuscript() {
+  const manuscript = await activeManuscript();
+  if ("error" in manuscript) redirect("/manuscripts");
+  return manuscript;
+}
+
+export function scenesInChapter(scenes: Manuscript["scenes"], chapterId: string) {
   return scenes.filter((scene) => scene.chapterId === chapterId);
 }
 
-export function sceneLocation(sceneId: string) {
+export function sceneLocation({ chapters, scenes }: Manuscript, sceneId: string) {
   const scene = scenes.find((entry) => entry.id === sceneId);
   if (!scene) return null;
 
   const chapterNumber = chapters.findIndex((entry) => entry.id === scene.chapterId) + 1;
-  const sceneNumber = scenesInChapter(scene.chapterId).findIndex((entry) => entry.id === sceneId) + 1;
+  const sceneNumber = scenesInChapter(scenes, scene.chapterId).findIndex((entry) => entry.id === sceneId) + 1;
   return `Ch. ${chapterNumber}, Sc. ${sceneNumber}`;
 }

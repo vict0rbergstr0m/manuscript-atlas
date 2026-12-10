@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { characters, sceneLocation, scenes } from "../../../lib/manuscript";
+import { requireManuscript, sceneLocation } from "../../../lib/manuscript";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
 
 export default async function CharacterPage({ params }: PageProps<"/characters/[id]">) {
   const { id } = await params;
+  const { data, filename, notesPath } = await requireManuscript();
+  const { characters, scenes } = data;
   const character = characters.find((entry) => entry.id === id);
   if (!character) notFound();
 
@@ -33,7 +35,7 @@ export default async function CharacterPage({ params }: PageProps<"/characters/[
                 <ul className="entry-list">
                   {character.turningPoints.map((point) => (
                     <li key={point.sceneId}>
-                      <Link href={`/scenes/${point.sceneId}`}>{sceneLocation(point.sceneId)}</Link>
+                      <Link href={`/scenes/${point.sceneId}`}>{sceneLocation(data, point.sceneId)}</Link>
                       <p>{point.description}</p>
                     </li>
                   ))}
@@ -46,14 +48,14 @@ export default async function CharacterPage({ params }: PageProps<"/characters/[
             <ul className="entry-list">
               {scenes.filter((scene) => scene.characterIds.includes(id)).map((scene) => (
                 <li key={scene.id}>
-                  <p className="eyebrow">{sceneLocation(scene.id)}</p>
+                  <p className="eyebrow">{sceneLocation(data, scene.id)}</p>
                   <Link href={`/scenes/${scene.id}`}>{scene.title}</Link>
                 </li>
               ))}
             </ul>
           </section>
         </div>
-        <NotesPanel targetType="character" targetId={id} />
+        <NotesPanel key={filename} filename={filename} notesPath={notesPath} targetType="character" targetId={id} />
       </div>
     </>
   );

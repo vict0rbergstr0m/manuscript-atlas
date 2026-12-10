@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { chapters, characters, sceneLocation, scenes } from "../../../lib/manuscript";
+import { requireManuscript, sceneLocation } from "../../../lib/manuscript";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
 
 export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
   const { id } = await params;
+  const { data, filename, notesPath } = await requireManuscript();
+  const { chapters, characters, scenes } = data;
   const scene = scenes.find((entry) => entry.id === id);
   const chapter = chapters.find((entry) => entry.id === scene?.chapterId);
   if (!scene || !chapter) notFound();
@@ -16,7 +18,7 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
     <>
       <Link className="back" href={`/chapters/${chapter.id}`}>← {chapter.title}</Link>
       <header className="page-heading">
-        <p className="eyebrow">{sceneLocation(id)}</p>
+        <p className="eyebrow">{sceneLocation(data, id)}</p>
         <h1>{scene.title}</h1>
         <p className="lede">{[scene.place, scene.time].filter(Boolean).join(" · ")}</p>
       </header>
@@ -41,7 +43,7 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
             </ul>
           </section>
         </div>
-        <NotesPanel targetType="scene" targetId={id} />
+        <NotesPanel key={filename} filename={filename} notesPath={notesPath} targetType="scene" targetId={id} />
       </div>
     </>
   );

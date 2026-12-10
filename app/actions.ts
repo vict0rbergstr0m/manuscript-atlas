@@ -2,13 +2,31 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { chapters, characters, scenes } from "../lib/manuscript";
+import { cookies } from "next/headers";
+import { redirect, RedirectType } from "next/navigation";
+import { activeManuscript, loadManuscript, manuscriptCookie } from "../lib/manuscript";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
 
-const targets = { chapter: chapters, scene: scenes, character: characters };
+export async function openManuscript(_previous: string, form: FormData): Promise<string> {
+  const filename = form.get("filename");
+  if (typeof filename !== "string" || !filename) return "Choose a manuscript JSON file.";
+
+  const manuscript = await loadManuscript(filename);
+  if ("error" in manuscript) return manuscript.error;
+
+  (await cookies()).set(manuscriptCookie, manuscript.filename, {
+    httpOnly: true,
+    sameSite: "strict",
+    path: "/",
+    maxAge: 365 * 24 * 60 * 60,
+  });
+  revalidatePath("/", "layout");
+  redirect("/", RedirectType.replace);
+}
 
 export async function submitNote(
+  filename: string,
   targetType: NoteTarget,
   targetId: string,
   noteId: string | null,
@@ -23,6 +41,12 @@ export async function submitNote(
   const revision = String(form.get("revision") ?? "");
   const state = { attempt: randomUUID(), fields: { title, body, status }, revision };
 
+  const manuscript = await activeManuscript();
+  if ("error" in manuscript || manuscript.filename !== filename) {
+    return { ...state, error: true, conflict: true, message: "The active manuscript changed or is unavailable. Copy your draft before reloading." };
+  }
+  const { chapters, characters, scenes } = manuscript.data;
+  const targets = { chapter: chapters, scene: scenes, character: characters };
   if (!Object.hasOwn(targets, targetType) || !targets[targetType].some((entry) => entry.id === targetId)) {
     return { ...state, error: true, message: "This page is no longer available." };
   }
@@ -32,7 +56,7 @@ export async function submitNote(
 
   let saved;
   try {
-    saved = await saveNote(targetType, targetId, state.fields, noteId ? { id: noteId, revision } : undefined);
+    saved = await saveNote(manuscript.notesPath, targetType, targetId, state.fields, noteId ? { id: noteId, revision } : undefined);
   } catch (error) {
     if (error instanceof NoteConflict) {
       return { ...state, error: true, conflict: true, message: error.message };
