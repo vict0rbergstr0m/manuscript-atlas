@@ -39,8 +39,8 @@ export async function browseManuscript(): Promise<string> {
 export async function createManuscriptProject(_previous: ProjectSetup, form: FormData): Promise<ProjectSetup> {
   const name = form.get("title");
   const title = typeof name === "string" ? name.trim() : "";
-  if (!title || title.startsWith(".") || /[\\/\p{Cc}]/u.test(title) || Buffer.byteLength(title) > 160) {
-    return { message: "Enter a project name that can be used as a single folder name." };
+  if (!title || /\p{Cc}/u.test(title) || title.length > 160) {
+    return { message: "Enter a project title of up to 160 characters." };
   }
 
   let source: string | null;

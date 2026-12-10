@@ -25,9 +25,9 @@ export function InitializeManuscript() {
   return (
     <details className="panel initialize-manuscript">
       <summary>Initialize manuscript</summary>
-      <p className="muted">Create a folder with an empty master JSON and prompts for your AI agent.</p>
+      <p className="muted">Create a Manuscript Atlas folder with an empty master JSON and prompts for your AI agent.</p>
       <form className="initialize-form" action={create} onSubmit={() => setCopyStatus("")}>
-        <label>Project name<input name="title" value={title} onChange={(event) => setTitle(event.currentTarget.value)}
+        <label>Project title<input name="title" value={title} onChange={(event) => setTitle(event.currentTarget.value)}
           required maxLength={160} disabled={creating || opening} /></label>
         <button type="submit" disabled={creating || opening}>{creating ? "Waiting for file explorer…" : "Create project"}</button>
       </form>

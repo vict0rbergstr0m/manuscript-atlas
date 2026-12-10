@@ -35,7 +35,7 @@ export async function initializeProject(title: string, selectedSource: string, s
     return { message: "Choose an existing parent folder." };
   }
 
-  const folder = path.join(parent, title);
+  const folder = path.join(parent, "Manuscript Atlas");
   const master = path.join(folder, "manuscript.json");
   const guidePath = path.join(folder, "Agent guide.md");
   const written: string[] = [];
@@ -67,7 +67,7 @@ export async function initializeProject(title: string, selectedSource: string, s
     return { project: { folder, filename: localManuscriptId(master), prompt: `${prompt}\n` } };
   } catch (error) {
     if (!created && (error as NodeJS.ErrnoException).code === "EEXIST") {
-      return { message: `A folder or file already exists at ${folder}. Choose another project name.` };
+      return { message: `A folder or file already exists at ${folder}. Choose another parent folder, or use Browse for JSON to open the existing project.` };
     }
     if (created) {
       await Promise.allSettled(written.map((file) => rm(file, { force: true })));
