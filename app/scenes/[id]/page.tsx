@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireManuscript, sceneLocation } from "../../../lib/manuscript";
+import { buildPlaces, placeHref } from "../../../lib/places";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
   const scene = scenes.find((entry) => entry.id === id);
   const chapter = chapters.find((entry) => entry.id === scene?.chapterId);
   if (!scene || !chapter) notFound();
+  const place = buildPlaces(data).scenes.get(id);
   const pov = characters.find((entry) => entry.id === scene.povId);
 
   return (
@@ -20,7 +22,12 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
       <header className="page-heading">
         <p className="eyebrow">{sceneLocation(data, id)}</p>
         <h1>{scene.title}</h1>
-        <p className="lede">{[scene.place, scene.time].filter(Boolean).join(" · ")}</p>
+        {(place || scene.place || scene.time) && (
+          <p className="lede">
+            {place ? <Link href={placeHref(place.id, chapter.id)}>{scene.place || place.name}</Link> : scene.place}
+            {(place || scene.place) && scene.time && " · "}{scene.time}
+          </p>
+        )}
       </header>
       <div className="columns">
         <div className="stack">

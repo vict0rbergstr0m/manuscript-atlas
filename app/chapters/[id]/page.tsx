@@ -1,17 +1,49 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireManuscript, scenesInChapter } from "../../../lib/manuscript";
+import { readChapterSource } from "../../../lib/chapter-source";
+import { requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
+import { buildPlaces, placeHref } from "../../../lib/places";
+import { ChapterProse } from "../../chapter-prose";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
 
+function ChapterNavigation({ previous, next, label }: {
+  previous?: Manuscript["chapters"][number];
+  next?: Manuscript["chapters"][number];
+  label: string;
+}) {
+  if (!previous && !next) return null;
+  return (
+    <nav className="chapter-navigation" aria-label={label}>
+      {previous && (
+        <Link href={`/chapters/${previous.id}`} rel="prev">
+          <span className="eyebrow">← Previous chapter</span>
+          <strong>{previous.title}</strong>
+        </Link>
+      )}
+      {next && (
+        <Link href={`/chapters/${next.id}`} rel="next">
+          <span className="eyebrow">Next chapter →</span>
+          <strong>{next.title}</strong>
+        </Link>
+      )}
+    </nav>
+  );
+}
+
 export default async function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
   const { id } = await params;
-  const { data, filename, notes } = await requireManuscript();
+  const { data, filename, notes, sourcePath } = await requireManuscript();
   const { chapters, characters, scenes } = data;
   const index = chapters.findIndex((entry) => entry.id === id);
   const chapter = chapters[index];
   if (!chapter) notFound();
+
+  const source = await readChapterSource(sourcePath, chapter.sourcePath);
+  const { places, scenes: scenePlaces } = buildPlaces(data);
+  const previous = chapters[index - 1];
+  const next = chapters[index + 1];
 
   return (
     <>
@@ -21,18 +53,34 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
         <h1>{chapter.title}</h1>
         <p className="lede">{chapter.summary}</p>
       </header>
-      <div className="columns">
+      <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
+      {source.markdown !== undefined ? (
+        <>
+          <ChapterProse markdown={source.markdown} mentions={[
+            ...characters.map((character) => ({
+              names: [character.name, ...character.aliases ?? []], href: `/characters/${character.id}`,
+            })),
+            ...[...places.values()].map((place) => ({
+              names: [place.name, ...place.aliases], href: placeHref(place.id, id),
+            })),
+          ]} />
+          <ChapterNavigation previous={previous} next={next} label="Chapter navigation after text" />
+        </>
+      ) : <p className="panel chapter-source-status muted">{source.message}</p>}
+      <div className="columns chapter-details">
         <section className="panel" aria-labelledby="scenes-heading">
           <h2 id="scenes-heading">Scenes</h2>
           <ol className="entry-list">
             {scenesInChapter(scenes, id).map((scene, sceneIndex) => {
               const pov = characters.find((entry) => entry.id === scene.povId);
+              const place = scenePlaces.get(scene.id);
               return (
                 <li key={scene.id}>
                   <p className="eyebrow">Scene {sceneIndex + 1}</p>
                   <h3><Link href={`/scenes/${scene.id}`}>{scene.title}</Link></h3>
                   <p>{scene.change}</p>
                   {pov && <p className="small">POV <Link href={`/characters/${pov.id}`}>{pov.name}</Link></p>}
+                  {place && <p className="small"><Link href={placeHref(place.id, id)}>{place.name}</Link></p>}
                 </li>
               );
             })}

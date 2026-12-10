@@ -33,6 +33,12 @@ Run `npm run check` to check types.
 
 Start the agent in this repo and use the copy-ready **Initial** or **Update** prompt in the [manuscript agent guide](docs/manuscript-agent-guide.md). The repo’s `AGENTS.md` points the agent to the guide. Give the agent the source manuscript and destination JSON paths in the prompt, or put them in the ignored `.local/agent-target.json` for repeat runs.
 
+## Read chapter text
+
+Set a chapter’s optional `sourcePath` to the path to its Markdown file relative to the master JSON. To read chapters from a sibling folder, set `ATLAS_SOURCE_DIR` in `.env.local` to the absolute folder that contains both the master and the chapter files. Open any chapter in the atlas to read the text and move to the previous or next chapter.
+
+The reader links the first unambiguous exact mention of each character or place. Give characters optional `aliases` arrays. For places, use the optional top-level `placeAliases` object keyed by canonical name. Place pages draw from mapped locations and the location labels on scenes.
+
 ## Try the bundled demo
 
 Choose **Open manuscript → Show demo** to explore *The Lantern Archive*. Its six chapters show two titled acts, three plotlines, crossovers, a merge, an open plot, POV changes, character turning points, and notes in all three statuses. The [example manuscript](examples/lantern-archive.json) and [starter notes](examples/lantern-archive.notes.json) are versioned with the app.

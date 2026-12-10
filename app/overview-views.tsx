@@ -6,15 +6,18 @@ import type { MapEditor, MapModel } from "./map-data";
 import { PlotTimeline } from "./plot-timeline";
 import type { TimelineModel } from "./timeline-data";
 
-export function OverviewViews({ timeline, map, mapEditor, noteError, children }: {
+export function OverviewViews({ timeline, map, mapEditor, noteError, initialView, initialChapter, highlightedPlace, children }: {
   timeline: TimelineModel;
   map: MapModel | null;
   mapEditor?: MapEditor;
   noteError?: string;
+  initialView: "timeline" | "map";
+  initialChapter?: string;
+  highlightedPlace?: string;
   children: ReactNode;
 }) {
-  const [chapterId, setChapter] = useState(timeline.chapters[0]?.id);
-  const [view, setView] = useState<"timeline" | "map">("timeline");
+  const [chapterId, setChapter] = useState(initialChapter ?? timeline.chapters[0]?.id);
+  const [view, setView] = useState(initialView);
 
   return (
     <>
@@ -33,7 +36,7 @@ export function OverviewViews({ timeline, map, mapEditor, noteError, children }:
         </>
       )}
       <div hidden={view !== "map"}>
-        <CharacterMap model={map} editor={mapEditor} chapterId={chapterId} onChapterChange={setChapter} />
+        <CharacterMap model={map} editor={mapEditor} chapterId={chapterId} highlightedPlace={highlightedPlace} onChapterChange={setChapter} />
       </div>
     </>
   );

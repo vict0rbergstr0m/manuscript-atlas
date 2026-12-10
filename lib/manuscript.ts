@@ -22,6 +22,7 @@ const manuscriptSchema = z.object({
   title: z.string().trim().min(1),
   sample: z.boolean().optional(),
   map: mapSchema.optional(),
+  placeAliases: z.record(z.string().trim().min(1), z.array(z.string().trim().min(1))).optional(),
   plotlines: z.array(plotlineSchema).default([]),
   plotConnections: z.array(plotConnectionSchema).default([]),
   acts: z.array(z.object({
@@ -35,6 +36,7 @@ const manuscriptSchema = z.object({
     title: z.string().trim().min(1),
     summary: z.string(),
     wordCount: z.number().int().nonnegative().optional(),
+    sourcePath: z.string().min(1).optional(),
     primaryLocationId: recordId.optional(),
     characterLocations: characterLocationsSchema.optional(),
   })),
@@ -55,6 +57,7 @@ const manuscriptSchema = z.object({
   characters: z.array(z.object({
     id: recordId,
     name: z.string().trim().min(1),
+    aliases: z.array(z.string().trim().min(1)).optional(),
     role: z.string(),
     startingSituation: z.string(),
     goal: z.string(),

@@ -38,7 +38,7 @@ function placeMarkers(characters: CharacterPosition[]) {
   }));
 }
 
-function MapCanvas({ model, places, settings, characters, selected, onSelect, pin, onPlace }: {
+function MapCanvas({ model, places, settings, characters, selected, onSelect, pin, onPlace, highlightedPlace }: {
   model: MapModel;
   places: Place[];
   settings: string[];
@@ -46,6 +46,7 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
   selected?: string;
   onSelect: (id: string) => void;
   pin?: Place;
+  highlightedPlace?: string;
   onPlace?: (point: { x: number; y: number }) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
@@ -147,7 +148,8 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
               onError={() => setImageFailed(true)} />
           )}
           {width > 0 && places.map((place) => (
-            <span className="map-place" key={place.id} data-current={activePlaces.has(place.id) || settings.includes(place.name)}
+            <span className="map-place" key={place.id} data-current={place.id === highlightedPlace || activePlaces.has(place.id) || settings.includes(place.name)}
+              data-highlighted={place.id === highlightedPlace}
               style={{ left: `${place.x}%`, top: `${place.y}%` }}>
               <span>{place.name}</span>
             </span>
@@ -194,10 +196,11 @@ function CharacterDetail({ character }: { character: CharacterPosition }) {
   );
 }
 
-export function CharacterMap({ model, editor, chapterId, onChapterChange }: {
+export function CharacterMap({ model, editor, chapterId, onChapterChange, highlightedPlace }: {
   model: MapModel | null;
   editor?: MapEditor;
   chapterId?: string;
+  highlightedPlace?: string;
   onChapterChange: (id: string) => void;
 }) {
   const [filtered, setFiltered] = useState<string[]>([]);
@@ -222,7 +225,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange }: {
     return (
       <section className="map-view">
         {controls}
-        <MapCanvas key={model.image} model={model} places={editor?.locations ?? []} settings={[]} characters={[]} onSelect={select} pin={pin} onPlace={placeAt} />
+        <MapCanvas key={model.image} model={model} places={editor?.locations ?? []} settings={[]} characters={[]} onSelect={select} pin={pin} onPlace={placeAt} highlightedPlace={highlightedPlace} />
       </section>
     );
   }
@@ -257,7 +260,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange }: {
       </nav>
       <div className="map-layout">
         <MapCanvas key={model.image} model={model} places={draft ? editor?.locations ?? frame.places : frame.places}
-          settings={frame.settings} characters={visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt} />
+          settings={frame.settings} characters={visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt} highlightedPlace={highlightedPlace} />
         <aside className="map-sidebar">
           <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
             {selected ? <CharacterDetail character={selected} /> : <p className="muted">Select a character to see their location and supporting scene.</p>}
