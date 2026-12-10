@@ -1,0 +1,11 @@
+[
+  {
+    "id": "sample-drawer-note",
+    "targetType": "scene",
+    "targetId": "the-empty-drawer",
+    "title": "Make the lock visible earlier",
+    "body": "Give Mara a reason to notice Ivo unlocking the drawer before she sees the wick. The reader needs to know why an open drawer would be unusual.",
+    "status": "open",
+    "revision": "sample-1"
+  }
+]

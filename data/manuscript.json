@@ -1,0 +1,84 @@
+{
+  "title": "The Lantern Archive",
+  "sample": true,
+  "chapters": [
+    {
+      "id": "low-water",
+      "title": "Low Water",
+      "summary": "A late delivery turns into a search for the missing harbor register."
+    },
+    {
+      "id": "north-light",
+      "title": "The North Light",
+      "summary": "Mara learns what the blank register was meant to conceal."
+    }
+  ],
+  "scenes": [
+    {
+      "id": "the-empty-drawer",
+      "chapterId": "low-water",
+      "title": "The Empty Drawer",
+      "povId": "mara",
+      "characterIds": ["mara", "ivo"],
+      "time": "Dusk",
+      "place": "Harbor office",
+      "goal": "Mara wants Ivo to sign for the last oil delivery.",
+      "change": "Ivo opens the register drawer and finds a lantern wick where the register should be.",
+      "readerNote": "The reader knows that someone opened the locked drawer. The wick suggests a connection to the north light.",
+      "excerpt": "In the hollow where the book belonged lay a wick freshly cut."
+    },
+    {
+      "id": "across-the-flats",
+      "chapterId": "low-water",
+      "title": "Across the Flats",
+      "povId": "mara",
+      "characterIds": ["mara", "ivo"],
+      "time": "After dusk",
+      "place": "Tidal flats",
+      "goal": "Mara wants to reach the north light before the tide returns.",
+      "change": "Ivo admits he carries a spare key, and Mara asks him to come with her.",
+      "readerNote": "Ivo could have opened the drawer. His decision to come along gives Mara a reason to provisionally trust him.",
+      "excerpt": "Ivo took the spare key from the lining of his cap."
+    },
+    {
+      "id": "the-hidden-entry",
+      "chapterId": "north-light",
+      "title": "The Hidden Entry",
+      "povId": "mara",
+      "characterIds": ["mara", "ivo"],
+      "time": "Night",
+      "place": "North lighthouse",
+      "goal": "Mara wants to recover the register.",
+      "change": "Mara chooses to copy the names inside the register before returning it.",
+      "readerNote": "The reader learns that the register records boats the harbor master had ordered Ivo to turn away.",
+      "excerpt": "Mara turned her cuff inside out and began copying the names."
+    }
+  ],
+  "characters": [
+    {
+      "id": "mara",
+      "name": "Mara Venn",
+      "role": "Harbor courier",
+      "startingSituation": "Mara keeps to her delivery route and avoids harbor affairs.",
+      "goal": "Find the missing register before the tide cuts off the lighthouse.",
+      "pressure": "Ivo has a key to the drawer, but Mara needs his help to cross the flats.",
+      "turningPoints": [
+        { "sceneId": "across-the-flats", "description": "Asks Ivo to come with her after he admits he has a spare key." },
+        { "sceneId": "the-hidden-entry", "description": "Chooses to preserve the names in the register." }
+      ],
+      "latestState": "Mara has evidence that puts her at odds with the harbor master."
+    },
+    {
+      "id": "ivo",
+      "name": "Ivo Renn",
+      "role": "Harbor clerk",
+      "startingSituation": "Ivo maintains the harbor's records and keeps a spare key.",
+      "goal": "Help Mara recover the register while protecting the people it names.",
+      "pressure": "His confession makes him a suspect in the disappearance.",
+      "turningPoints": [
+        { "sceneId": "across-the-flats", "description": "Shows Mara the key and offers to cross with her." }
+      ],
+      "latestState": "Ivo lets Mara copy the register."
+    }
+  ]
+}
