@@ -6,7 +6,7 @@ const minChapterWidth = 158;
 const slotWidth = 44;
 const laneHeight = 64;
 
-export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresolvedNoteCounts>) {
+export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresolvedNoteCounts>, catalog: ReturnType<typeof buildPlaces>) {
   const { chapters, characters, scenes, plotlines, plotConnections } = data;
   const chapterNumbers = new Map(chapters.map(({ id }, index) => [id, index + 1]));
   const acts = data.acts.map((act) => ({
@@ -54,6 +54,7 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     return {
       id: chapter.id, title: chapter.title, summary: chapter.summary, wordCount: chapter.wordCount,
       readingExperience: chapter.readingExperience,
+      appearances: chapterAppearances(data, chapter, catalog),
       number: chapterIndex + 1, actTitle: actTitles.get(chapterIndex + 1), width: chapterWidth, scenes: sceneNodes, pov,
       chapterNotes, totalNotes: chapterNotes + sceneNodes.reduce((count, scene) => count + scene.notes, 0),
     };
@@ -95,3 +96,5 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
 }
 
 export type TimelineModel = ReturnType<typeof buildTimeline>;
+import { chapterAppearances } from "../lib/chapter-appearances";
+import type { buildPlaces } from "../lib/places";

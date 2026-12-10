@@ -568,6 +568,14 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .glossary-search { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin-bottom: 1rem; }
 .glossary-search label { display: grid; gap: .3rem; }
 .glossary-notes { white-space: pre-wrap; }
+.chapter-appearances { padding: .8rem 1rem; margin-block: .9rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--panel); }
+.chapter-appearances h3 { margin: 0 0 .65rem; font: 1.18rem/1.3 var(--serif); }
+.chapter-appearance-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.chapter-appearance-groups h4 { margin: 0 0 .2rem; }
+.chapter-appearance-groups :is(p, ul) { margin: 0; font-size: .88rem; }
+.chapter-appearance-groups ul { list-style: none; padding: 0; }
+.chapter-appearance-groups li + li { margin-top: .2rem; }
+.chapter-appearance-plots ul { padding-inline-start: .65rem; }
 .map-place[data-highlighted="true"] { outline: 2px solid #86412b; outline-offset: 3px; z-index: 1; }
 
 .place-catalog > label { display: grid; gap: .25rem; margin-top: .5rem; font-size: .84rem; font-weight: 600; }

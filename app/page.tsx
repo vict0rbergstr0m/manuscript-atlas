@@ -19,8 +19,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const { data, filename, notes, revision } = await requireManuscript();
   const { title, sample, characters } = data;
   const snapshot = await manuscriptNotes(notes);
-  const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes));
   const catalog = buildPlaces(data);
+  const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes), catalog);
   const map = buildMap(data, filename, catalog);
   const initialView = query.view === "map" ? "map" : "timeline";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;

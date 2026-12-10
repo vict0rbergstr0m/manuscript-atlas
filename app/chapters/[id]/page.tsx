@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { readManuscriptChapter } from "../../../lib/chapter-source";
+import { chapterAppearances, chapterGlossary } from "../../../lib/chapter-appearances";
 import { glossaryHref, glossaryThrough } from "../../../lib/glossary";
 import { bundledDemo, requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
 import { buildPlaces, placeHref } from "../../../lib/places";
 import { ChapterProse } from "../../chapter-prose";
+import { ChapterAppearancesPanel } from "../../chapter-appearances";
 import { NotesPanel } from "../../notes-panel";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +44,8 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
   if (!chapter) notFound();
 
   const sources = await readManuscriptChapter(filename, sourcePath, chapter);
-  const { places, scenes: scenePlaces } = buildPlaces(data);
+  const catalog = buildPlaces(data);
+  const { places, scenes: scenePlaces } = catalog;
   const previous = chapters[index - 1];
   const next = chapters[index + 1];
 
@@ -55,6 +58,8 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
         <p className="lede">{chapter.summary}</p>
       </header>
       <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
+      <ChapterAppearancesPanel chapterId={id} appearances={chapterAppearances(data, chapter, catalog)}
+        glossary={chapterGlossary(data, id, sources)} />
       {sources.some(({ markdown }) => markdown !== undefined) ? (
         <>
           {filename === bundledDemo.value && <p className="muted">Demo chapter excerpt</p>}

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type CSSProperties } from "react";
+import { ChapterAppearancesPanel } from "./chapter-appearances";
 import type { FileEditor } from "./map-data";
 import { PlotOrganizer } from "./plot-organizer";
 import { ReadingAxis, ReadingChart, readingMetrics, ReadingSummary, type ReadingMetric } from "./reading-experience";
@@ -207,6 +208,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
     : chapterId ? { kind: "chapter" as const, id: chapterId } : undefined;
   const { chapters, acts, lanes, connections, laneHeight, width } = model;
   if (chapters.length === 0) return <p className="muted">No chapters yet.</p>;
+  const selectedChapter = chapters.find(({ id }) => id === chapterId) ?? chapters[0];
 
   const actStarts = new Set(acts.map(({ firstChapter }) => firstChapter));
   const columns = chapters.map((chapter) => `${chapter.width}px`).join(" ");
@@ -390,6 +392,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
       </div>
       <section id="timeline-selection" className="panel timeline-detail" aria-label="Timeline details" aria-live="polite">
         <SelectionDetail model={model} selection={selection} showNotes={showNotes} />
+        <ChapterAppearancesPanel chapterId={selectedChapter.id} appearances={selectedChapter.appearances} />
       </section>
     </>
   );
