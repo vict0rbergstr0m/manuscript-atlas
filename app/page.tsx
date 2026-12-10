@@ -15,7 +15,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes));
   const catalog = buildPlaces(data);
   const map = buildMap(data, filename, catalog);
-  const initialView = query.view === "map" ? "map" : "timeline";
+  const initialView = query.view === "map" || query.view === "network" ? query.view : "timeline";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
   const highlightedPlace = typeof query.place === "string" ? query.place : undefined;
   const file = revision ? { manuscript: filename, revision } : undefined;

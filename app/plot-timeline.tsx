@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import type { FileEditor } from "./map-data";
 import { PlotOrganizer } from "./plot-organizer";
+import { ReadingAxis, ReadingChart, readingMetrics, ReadingSummary, type ReadingMetric } from "./reading-experience";
 import type { TimelineModel } from "./timeline-data";
 
 const beatLabels = { start: "Start", development: "Development", turn: "Turn", resolution: "Resolution" };
@@ -45,6 +46,7 @@ function ChapterDetail({ chapter, showNotes }: { chapter: Chapter; showNotes: bo
       <p className="eyebrow">Chapter {chapter.number}</p>
       <h3>{chapter.title}</h3>
       <p className="timeline-summary">{chapter.summary}</p>
+      <ReadingSummary chapter={chapter} />
       <dl className="timeline-meta">
         {chapter.actTitle && <div><dt>Act</dt><dd>{chapter.actTitle}</dd></div>}
         {chapter.pov.length > 0 && <div><dt>POV</dt><dd>{chapter.pov.join(", ")}</dd></div>}
@@ -199,6 +201,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
   const [focusedPlot, focusPlot] = useState<string>();
   const [characterIds, setCharacterIds] = useState<string[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [hiddenMetrics, setHiddenMetrics] = useState<ReadingMetric[]>([]);
   const { chapters, acts, lanes, connections, laneHeight, width } = model;
   if (chapters.length === 0) return <p className="muted">No chapters yet.</p>;
 
@@ -212,6 +215,13 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
   const visibleConnections = connections.filter(({ participants }) => participants.every(({ id }) => centers.has(id)));
   const tagged = new Set(lanes.flatMap((lane) => lane.characterIds));
   const filterCharacters = model.characters.filter(({ id }) => tagged.has(id));
+  const hasScores = chapters.some(({ readingExperience }) => readingExperience?.tension || readingExperience?.pace);
+  const showingScores = hasScores && hiddenMetrics.length < readingMetrics.length;
+
+  function chooseChapter(id: string) {
+    select({ kind: "chapter", id });
+    onChapterChange(id);
+  }
 
   return (
     <>
@@ -235,9 +245,23 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
           {editor && lanes.length > 0 && <PlotOrganizer lanes={lanes} characters={model.characters} editor={editor} />}
         </div>
       )}
+      <div className="reading-chart-heading">
+        <h3>Tension and pace</h3>
+        {hasScores ? <div role="group" aria-label="Reading estimate lines">
+          {readingMetrics.map(({ key, label }) => <label key={key} data-metric={key}>
+            <input type="checkbox" checked={!hiddenMetrics.includes(key)} onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setHiddenMetrics((previous) => checked ? previous.filter((item) => item !== key) : [...previous, key]);
+            }} />
+            <span className="reading-swatch" aria-hidden="true" />{label}
+          </label>)}
+          <p className="muted">AI estimates · 1–5</p>
+        </div> : <p className="muted">No chapter estimates yet.</p>}
+      </div>
       <div className="plot-board" style={boardStyle}>
         <div className="plot-scroll" role="region" aria-label="Scrollable chapter and plotline timeline" tabIndex={0}>
           <div className="plot-labels">
+            {showingScores && <ReadingAxis />}
             {acts.length > 0 && <div className="plot-acts-label">Acts</div>}
             <div className="plot-order">Reading order <span aria-hidden="true">→</span></div>
             {rows.map((row) => row.kind === "group" ? (
@@ -263,6 +287,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
             ))}
           </div>
           <div className="plot-canvas" style={{ width }}>
+            {showingScores && <ReadingChart chapters={chapters} width={width} chapterId={chapterId} hidden={hiddenMetrics} select={chooseChapter} />}
             {acts.length > 0 && (
               <div className="plot-acts" style={{ gridTemplateColumns: columns }} role="group" aria-label="Acts in reading order">
                 {acts.map((act) => (
@@ -277,10 +302,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
                 <button type="button" className="plot-chapter" key={chapter.id} aria-controls="timeline-selection"
                   data-act-start={actStarts.has(chapter.number) || undefined}
                   aria-pressed={chapterId === chapter.id}
-                  onClick={() => {
-                    select({ kind: "chapter", id: chapter.id });
-                    onChapterChange(chapter.id);
-                  }}>
+                  onClick={() => chooseChapter(chapter.id)}>
                   <span className="plot-chapter-number">Chapter {chapter.number}</span>
                   <span className="plot-chapter-title">{chapter.title}</span>
                 </button>

@@ -53,6 +53,7 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     const chapterNotes = notes.chapter.get(chapter.id) ?? 0;
     return {
       id: chapter.id, title: chapter.title, summary: chapter.summary, wordCount: chapter.wordCount,
+      readingExperience: chapter.readingExperience,
       number: chapterIndex + 1, actTitle: actTitles.get(chapterIndex + 1), width: chapterWidth, scenes: sceneNodes, pov,
       chapterNotes, totalNotes: chapterNotes + sceneNodes.reduce((count, scene) => count + scene.notes, 0),
     };

@@ -1,28 +1,12 @@
 import type { Link, Parent, Root, RootContent, Text } from "mdast";
 import Markdown from "react-markdown";
 import { readerMarkdown } from "../lib/chapter-source";
+import { nameMatcher } from "../lib/name-matches";
 
 export type ChapterMention = { names: string[]; href: string };
 
-function escapePattern(text: string) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function autoLinkMentions(mentions: ChapterMention[]) {
-  const targets = new Map<string, Set<string>>();
-  for (const { names, href } of mentions) {
-    for (const name of names) {
-      const match = name.normalize("NFC");
-      const links = targets.get(match) ?? new Set<string>();
-      links.add(href);
-      targets.set(match, links);
-    }
-  }
-
-  const alternatives = [...targets.keys()].sort((a, b) => b.length - a.length).map(escapePattern);
-  const wiki = String.raw`\[\[([^|\]\r\n]+)(?:\|([^\]\r\n]+))?\]\]`;
-  const name = alternatives.length ? String.raw`|(?<![\p{L}\p{M}\p{N}_])(?:${alternatives.join("|")})(?![\p{L}\p{M}\p{N}_])` : "";
-  const pattern = new RegExp(wiki + name, "gu");
+  const matcher = nameMatcher(mentions.map(({ names, href }) => ({ names, target: href })));
 
   return (tree: Root) => {
     const linked = new Set<string>();
@@ -31,12 +15,7 @@ function autoLinkMentions(mentions: ChapterMention[]) {
       const value = text.value.normalize("NFC");
       const parts: RootContent[] = [];
       let start = 0;
-      for (const match of value.matchAll(pattern)) {
-        const [token, wikiTarget, wikiLabel] = match;
-        const index = match.index;
-        const display = wikiLabel ?? wikiTarget ?? token;
-        const choices = targets.get((wikiTarget ?? token).trim());
-        const href = choices?.size === 1 ? choices.values().next().value : undefined;
+      for (const { index, length, label: display, target: href } of matcher.tokens(value)) {
         if (index > start) parts.push({ type: "text", value: value.slice(start, index) });
         const label: Text = { type: "text", value: display };
         if (href && !linked.has(href)) {
@@ -44,7 +23,7 @@ function autoLinkMentions(mentions: ChapterMention[]) {
           parts.push(link);
           linked.add(href);
         } else parts.push(label);
-        start = index + token.length;
+        start = index + length;
       }
       if (!parts.length) return [text];
       if (start < value.length) parts.push({ type: "text", value: value.slice(start) });

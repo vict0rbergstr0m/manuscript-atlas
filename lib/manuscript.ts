@@ -18,6 +18,12 @@ export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
 const defaultFilename = "manuscript.json";
 const missingDirectory = "Set ATLAS_DATA_DIR in .env.local to the vault data folder.";
 
+const readingScore = z.object({
+  score: z.number().int().min(1).max(5),
+  reason: z.string().trim().min(1),
+  sceneIds: z.array(recordId).optional(),
+});
+
 const manuscriptSchema = z.object({
   title: z.string().trim().min(1),
   sample: z.boolean().optional(),
@@ -40,6 +46,7 @@ const manuscriptSchema = z.object({
     sourcePath: z.string().min(1).optional(),
     primaryLocationId: recordId.optional(),
     characterLocations: characterLocationsSchema.optional(),
+    readingExperience: z.object({ tension: readingScore.optional(), pace: readingScore.optional() }).optional(),
   })),
   scenes: z.array(z.object({
     id: recordId,
@@ -79,6 +86,7 @@ function isMasterFilename(filename: string) {
 function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, map, acts }: Manuscript) {
   const chapterOrder = new Map(chapters.map(({ id }, index) => [id, index]));
   const sceneIds = new Set(scenes.map(({ id }) => id));
+  const sceneChapters = new Map(scenes.map(({ id, chapterId }) => [id, chapterId]));
   const characterIds = new Set(characters.map(({ id }) => id));
 
   if (chapterOrder.size !== chapters.length || sceneIds.size !== scenes.length ||
@@ -91,6 +99,11 @@ function checkLinks({ chapters, scenes, characters, plotlines, plotConnections, 
   const locationIds = new Set(locations.map(({ id }) => id));
   if (locationIds.size !== locations.length) return "Map location IDs must be unique.";
   for (const chapter of chapters) {
+    for (const score of [chapter.readingExperience?.tension, chapter.readingExperience?.pace]) {
+      if (score?.sceneIds?.some((id) => sceneChapters.get(id) !== chapter.id)) {
+        return `A reading estimate for "${chapter.title}" references a scene outside the chapter.`;
+      }
+    }
     if (chapter.primaryLocationId && !locationIds.has(chapter.primaryLocationId)) {
       return `Chapter "${chapter.title}" references an unknown primary location.`;
     }

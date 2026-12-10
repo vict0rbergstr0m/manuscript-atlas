@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { readChapterSource } from "../../../lib/chapter-source";
-import { requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
+import { readManuscriptChapter } from "../../../lib/chapter-source";
+import { bundledDemo, requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
 import { buildPlaces, placeHref } from "../../../lib/places";
 import { ChapterProse } from "../../chapter-prose";
 import { NotesPanel } from "../../notes-panel";
@@ -40,7 +40,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
   const chapter = chapters[index];
   if (!chapter) notFound();
 
-  const source = await readChapterSource(sourcePath, chapter.sourcePath);
+  const source = await readManuscriptChapter(filename, sourcePath, chapter);
   const { places, scenes: scenePlaces } = buildPlaces(data);
   const previous = chapters[index - 1];
   const next = chapters[index + 1];
@@ -56,6 +56,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
       <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
       {source.markdown !== undefined ? (
         <>
+          {filename === bundledDemo.value && <p className="muted">Demo chapter excerpt</p>}
           <ChapterProse markdown={source.markdown} mentions={[
             ...characters.map((character) => ({
               names: [character.name, ...character.aliases ?? []], href: `/characters/${character.id}`,

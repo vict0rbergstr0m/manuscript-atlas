@@ -1,6 +1,8 @@
 import "server-only";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
+import demoProse from "../examples/lantern-archive.prose.json";
+import { bundledDemo } from "./manuscript";
 import { isMissingFile, readRegularFile } from "./vault";
 
 function isWithin(directory: string, file: string) {
@@ -39,6 +41,14 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
     return { message: isMissingFile(error) ? "The chapter source file was not found. Check its path in the master JSON."
       : "The chapter source could not be read. Check the file and source folder permissions." };
   }
+}
+
+export function readManuscriptChapter(filename: string, masterPath: string | undefined, chapter: { id: string; sourcePath?: string }) {
+  if (filename === bundledDemo.value) {
+    const markdown = Object.hasOwn(demoProse, chapter.id) ? demoProse[chapter.id as keyof typeof demoProse] : undefined;
+    return Promise.resolve(markdown ? { markdown } : { message: "No prose is included for this demo chapter." });
+  }
+  return readChapterSource(masterPath, chapter.sourcePath);
 }
 
 export function readerMarkdown(markdown: string) {

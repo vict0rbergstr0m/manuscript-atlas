@@ -1,6 +1,12 @@
 {
   "title": "The Lantern Archive",
   "sample": true,
+  "placeDetails": {
+    "map-harbor-office": {
+      "description": "Ships file their arrival and oil delivery receipts here. The register goes missing from the locked drawer.",
+      "visibleFromChapterId": "low-water"
+    }
+  },
   "acts": [
     {
       "id": "missing-register",
@@ -21,6 +27,10 @@
       "title": "Low Water",
       "summary": "A late delivery turns into a search for the missing harbor register.",
       "wordCount": 1120,
+      "readingExperience": {
+        "tension": { "score": 3, "reason": "The missing register and the wick turn a routine delivery into a concrete question.", "sceneIds": ["the-empty-drawer"] },
+        "pace": { "score": 3, "reason": "The discovery leads to a search, with a pause to consider the wick.", "sceneIds": ["the-empty-drawer", "across-the-flats"] }
+      },
       "primaryLocationId": "harbor-office"
     },
     {
@@ -28,6 +38,10 @@
       "title": "The North Light",
       "summary": "Mara learns what the blank register was meant to conceal.",
       "wordCount": 740,
+      "readingExperience": {
+        "tension": { "score": 5, "reason": "The hidden entry undermines Ivo’s account while Mara waits to see what he will admit.", "sceneIds": ["the-hidden-entry"] },
+        "pace": { "score": 2, "reason": "The chapter dwells on one discovery and the silence that follows.", "sceneIds": ["the-hidden-entry"] }
+      },
       "characterLocations": {
         "ivo": {
           "status": "unknown"
@@ -39,6 +53,10 @@
       "title": "The Pilots’ Hall",
       "summary": "A pilot names a witness, and Nell discovers that Ada never returned from the outer buoy.",
       "wordCount": 1360,
+      "readingExperience": {
+        "tension": { "score": 4, "reason": "The witness offers a lead while Ada’s absence gives Nell a more urgent question.", "sceneIds": ["pilots-witness", "pilot-signal"] },
+        "pace": { "score": 3, "reason": "The witness and the signal advance separate questions at a measured pace.", "sceneIds": ["pilots-witness", "pilot-signal"] }
+      },
       "characterLocations": {
         "ivo": {
           "status": "hidden"
@@ -50,6 +68,10 @@
       "title": "The Floodmark",
       "summary": "Ivo loses access to the register, while Nell finds the missing pilot’s berth untouched.",
       "wordCount": 1180,
+      "readingExperience": {
+        "tension": { "score": 4, "reason": "The gate closes off access to the register while the missing pilot’s whereabouts remain uncertain.", "sceneIds": ["locked-gate", "empty-mooring"] },
+        "pace": { "score": 4, "reason": "The closed gate and the empty berth shift the investigation in quick succession.", "sceneIds": ["locked-gate", "empty-mooring"] }
+      },
       "primaryLocationId": "harbor-gate",
       "characterLocations": {
         "mara": {
@@ -68,7 +90,11 @@
       "id": "inquiry",
       "title": "The Harbor Inquiry",
       "summary": "Ada’s log backs Ivo’s account. The council reopens the inquiry while Nell keeps searching.",
-      "wordCount": 1510
+      "wordCount": 1510,
+      "readingExperience": {
+        "tension": { "score": 2, "reason": "The log confirms Ivo’s story and the council reopens the case, easing the immediate pressure.", "sceneIds": ["outer-buoy-log", "inquiry-reopens"] },
+        "pace": { "score": 5, "reason": "The log lands, the chair reopens the hearing, and Nell leaves in quick succession.", "sceneIds": ["outer-buoy-log", "inquiry-reopens"] }
+      }
     }
   ],
   "scenes": [
@@ -239,6 +265,7 @@
     {
       "id": "mara",
       "name": "Mara Venn",
+      "aliases": ["Mara"],
       "role": "Harbor courier",
       "startingSituation": "Mara keeps to her delivery route and avoids harbor affairs.",
       "goal": "Find the missing register before the tide cuts off the lighthouse.",
@@ -258,6 +285,7 @@
     {
       "id": "ivo",
       "name": "Ivo Renn",
+      "aliases": ["Ivo"],
       "role": "Harbor clerk",
       "startingSituation": "Ivo maintains the harbor's records and keeps a spare key.",
       "goal": "Help Mara recover the register while protecting the people it names.",
@@ -277,6 +305,7 @@
     {
       "id": "nell",
       "name": "Nell Sorn",
+      "aliases": ["Nell"],
       "role": "Lighthouse keeper",
       "startingSituation": "Nell tends the shore lamp and records each pilot’s return signal.",
       "goal": "Find Ada after she misses her check-in at the outer buoy.",
@@ -298,6 +327,7 @@
     {
       "id": "investigation",
       "title": "Harbor investigation",
+      "characterIds": ["mara", "ivo"],
       "beats": [
         {
           "sceneId": "the-empty-drawer",
@@ -334,6 +364,7 @@
     {
       "id": "ivo-debt",
       "title": "Ivo’s debt",
+      "characterIds": ["ivo"],
       "beats": [
         {
           "sceneId": "the-hidden-entry",
@@ -355,6 +386,7 @@
     {
       "id": "missing-pilot",
       "title": "The missing pilot",
+      "characterIds": ["nell"],
       "beats": [
         {
           "sceneId": "pilot-signal",
