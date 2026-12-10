@@ -357,6 +357,12 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 }
 .manuscript-picker label { display: grid; gap: .25rem; font-size: .85rem; font-weight: 600; }
 .manuscript-picker-error { margin-top: .75rem; }
+.initialize-manuscript { margin-bottom: 1rem; }
+.initialize-manuscript summary { cursor: pointer; font-weight: 650; color: var(--accent); }
+.initialize-form { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; margin-top: .8rem; }
+.initialize-form label, .initialize-result label { display: grid; gap: .25rem; font-size: .88rem; font-weight: 600; }
+.initialize-result { margin-top: .8rem; overflow-wrap: anywhere; }
+.initialize-result textarea { font-weight: 400; }
 
 .overview-view-controls, .map-navigation, .map-board-tools {
   display: flex;

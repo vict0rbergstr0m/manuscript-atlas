@@ -2,6 +2,7 @@ import "server-only";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import demoProse from "../examples/lantern-archive.prose.json";
+import { rememberedProjectSource } from "./local-manuscripts";
 import { bundledDemo } from "./manuscript";
 import { isMissingFile, readRegularFile } from "./vault";
 
@@ -32,10 +33,14 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
       }
     }
 
+    const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
+    const roots = [sourceRoot];
+    if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
     const candidate = path.resolve(masterDirectory, sourcePath);
-    if (!isWithin(sourceRoot, candidate)) return outside;
+    const permitted = roots.filter((root) => isWithin(root, candidate));
+    if (!permitted.length) return outside;
     const file = await realpath(candidate);
-    if (!isWithin(sourceRoot, file) || path.extname(file).toLowerCase() !== ".md") return outside;
+    if (!permitted.some((root) => isWithin(root, file)) || path.extname(file).toLowerCase() !== ".md") return outside;
     return { markdown: await readRegularFile(file) };
   } catch (error) {
     return { message: isMissingFile(error) ? "The chapter source file was not found. Check its path in the master JSON."

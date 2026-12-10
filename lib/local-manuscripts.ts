@@ -11,15 +11,21 @@ export const localManuscriptPrefix = "local-file:";
 const registry = path.join(process.cwd(), ".local", "manuscripts");
 
 export async function chooseManuscriptFile(initialDirectory: string): Promise<string | null> {
+  return chooseLocalPath(initialDirectory, "json");
+}
+
+export async function chooseLocalPath(initialDirectory: string, kind: "json" | "source" | "parent"): Promise<string | null> {
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     throw new Error("The app has no desktop session for a file dialog.");
   }
   try {
+    const options = kind === "parent" ? ["--directory", "--title=Choose the parent folder for the Atlas project"]
+      : kind === "source" ? ["--title=Choose the reader-facing manuscript", "--file-filter=Markdown files | *.md *.MD"]
+        : ["--title=Open manuscript JSON", "--file-filter=JSON files | *.json *.JSON"];
     const { stdout } = await run("zenity", [
       "--file-selection",
-      "--title=Open manuscript JSON",
       `--filename=${path.join(initialDirectory, path.sep)}`,
-      "--file-filter=JSON files | *.json *.JSON",
+      ...options,
     ], { encoding: "utf8" });
     return stdout.replace(/\r?\n$/, "") || null;
   } catch (error) {
@@ -33,13 +39,33 @@ export function localManuscriptId(filePath: string) {
   return localManuscriptPrefix + createHash("sha256").update(filePath).digest("hex");
 }
 
+function registryFile(filePath: string) {
+  return path.join(registry, localManuscriptId(filePath).slice(localManuscriptPrefix.length));
+}
+
 export async function rememberManuscript(filePath: string) {
-  const name = localManuscriptId(filePath).slice(localManuscriptPrefix.length);
+  await writeRegistryFile(registryFile(filePath), filePath);
+}
+
+export async function rememberProjectSource(masterPath: string, directory: string) {
+  await writeRegistryFile(`${registryFile(masterPath)}.source`, directory);
+}
+
+export async function rememberedProjectSource(masterPath: string) {
+  try {
+    const directory = await readRegularFile(`${registryFile(masterPath)}.source`);
+    return path.isAbsolute(directory) ? directory : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeRegistryFile(destination: string, contents: string) {
   const temporary = path.join(registry, `.${randomUUID()}.tmp`);
   await mkdir(registry, { recursive: true, mode: 0o700 });
   try {
-    await writeFile(temporary, filePath, { flag: "wx", mode: 0o600 });
-    await rename(temporary, path.join(registry, name));
+    await writeFile(temporary, contents, { flag: "wx", mode: 0o600 });
+    await rename(temporary, destination);
   } finally {
     await rm(temporary, { force: true });
   }

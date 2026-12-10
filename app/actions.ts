@@ -5,7 +5,8 @@ import { homedir } from "node:os";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
-import { chooseManuscriptFile } from "../lib/local-manuscripts";
+import { chooseLocalPath, chooseManuscriptFile } from "../lib/local-manuscripts";
+import { initializeProject, type ProjectSetup } from "../lib/initialize-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
 import { vaultDataDirectory } from "../lib/vault";
 import { NoteConflict, saveNote } from "../lib/notes";
@@ -33,6 +34,26 @@ export async function browseManuscript(): Promise<string> {
   const manuscript = await openSelectedManuscript(selectedPath);
   if ("error" in manuscript) return manuscript.error;
   return selectManuscript(manuscript.filename);
+}
+
+export async function createManuscriptProject(_previous: ProjectSetup, form: FormData): Promise<ProjectSetup> {
+  const name = form.get("title");
+  const title = typeof name === "string" ? name.trim() : "";
+  if (!title || title.startsWith(".") || /[\\/\p{Cc}]/u.test(title) || Buffer.byteLength(title) > 160) {
+    return { message: "Enter a project name that can be used as a single folder name." };
+  }
+
+  let source: string | null;
+  let parent: string | null;
+  try {
+    source = await chooseLocalPath(homedir(), "source");
+    if (!source) return {};
+    parent = await chooseLocalPath(vaultDataDirectory() ?? homedir(), "parent");
+    if (!parent) return {};
+  } catch {
+    return { message: "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed." };
+  }
+  return initializeProject(title, source, parent);
 }
 
 async function selectManuscript(filename: string): Promise<never> {

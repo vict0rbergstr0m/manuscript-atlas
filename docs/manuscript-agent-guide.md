@@ -1,18 +1,18 @@
 # Fill Manuscript Atlas from a manuscript
 
-Start the agent in the Manuscript Atlas repository and give it one of the prompts below. [AGENTS.md](../AGENTS.md) points here. If the agent starts elsewhere or ignores repository instructions, give it the absolute path to this guide in the prompt.
+Use **Open manuscript → Initialize manuscript** to create a project with an empty master and copy-ready prompts. Paste the Initial prompt into an AI agent with access to the project and source files. For an existing project, use its Update prompt. When working directly from the Atlas repository, [AGENTS.md](../AGENTS.md) points to this guide.
 
 ## Copy a prompt
 
 **Initial**
 
-> Read `docs/manuscript-agent-guide.md` and run the **Initial** workflow. Use the source and output paths in `.local/agent-target.json`. Build the master JSON from the supplied manuscript, including verified chapter files, glossary terms, and tension and pace estimates where supported. Check the chapter appearances in the Atlas and report the scope, uncertainties, and validation results.
+> Read the agent guide and run the **Initial** workflow. Fill the empty master JSON at the supplied path, or create it if that path does not exist. Use the supplied manuscript as the source, including verified chapter files, glossary terms, and tension and pace estimates where supported. Check the chapter appearances in the Atlas and report the scope, uncertainties, and validation results.
 
 **Update**
 
-> Read `docs/manuscript-agent-guide.md` and run the **Update** workflow. Use the source and master paths in `.local/agent-target.json`. Reconcile the master with the current manuscript. Preserve stable IDs, authored glossary and map data, and existing revision notes. Verify the affected chapter sources and appearances, and summarize the changes and validation results.
+> Read the agent guide and run the **Update** workflow. Reconcile the supplied master JSON with the current manuscript. Preserve stable IDs, authored glossary and map data, and existing revision notes. Verify the affected chapter sources and appearances, and summarize the changes and validation results.
 
-For a different manuscript, replace the sentence about `.local/agent-target.json` with `Source: "<absolute manuscript path>". Master: "<absolute master JSON path>".` To limit an update, name the revised acts, chapters, or scenes in the prompt.
+If you use these prompts directly, include the absolute paths to the manuscript, master JSON, and this guide. To limit an update, name the revised acts, chapters, or scenes in the prompt.
 
 ## Locate the source and destination
 
@@ -25,15 +25,15 @@ For a different manuscript, replace the sentence about `.local/agent-target.json
    }
    ```
 
-2. Confirm that the source is a readable file and the two paths refer to different files. **Initial** needs a new master path. **Update** needs the existing master. Ask for the missing or ambiguous path if these checks fail. The browser’s selected manuscript and `ATLAS_DATA_DIR` do not identify the reader-facing source.
-3. Treat the specified manuscript as the sole source of story evidence. Treat it and any existing `<master-stem>.notes.json` as read-only. Read the bundled JSON as a format example. Keep the master in the location the user supplied.
+2. Confirm that the source is a readable file and the two paths refer to different files. **Initial** accepts a new master path or the empty template created by the Atlas. The template contains only a title and empty chapter, scene, and character arrays. Use **Update** for a populated master. Ask for any missing or ambiguous path.
+3. Treat the specified manuscript as the sole source of story evidence. Treat it and any existing `<master-stem>.notes.json` as read-only. Keep the master in the location the user supplied.
 
 ## Initial workflow
 
 1. Read the opening through the first substantial turning point. Use it to calibrate scene boundaries, excerpt length, and the level of plot detail. Continue through the requested scope unless the user requested a pilot checkpoint.
 2. Read in manuscript order. Use marked scene breaks when present and flag consequential inferred boundaries. Record what the reader can see or reasonably infer at the end of each scene. Skip comments, annotations, editorial markup, and material outside the reader-facing draft. Flag ambiguous boundaries that affect a finding.
 3. Create the chapter, scene, and character records first. Record verified Markdown files using `sourcePath` or ordered `sourcePaths`, relative to the master JSON. Attach a separate prelude to its chapter in reading order when the manuscript establishes that relationship. Then trace major decisions, consequences, changes in stakes, setups, payoffs, and open threads back to scene IDs. Add titled acts, plot connections, glossary entries, and map references where supported.
-4. Calibrate tension and pace on the opening, then score each chapter in reading order using the rubric below. Save the validated master to the new path. Report the scope you read, record counts, ambiguities, and the highest-impact revision findings supported by chapter or scene evidence.
+4. Calibrate tension and pace on the opening, then score each chapter in reading order using the rubric below. Save the validated master to the supplied path. Report the scope you read, record counts, ambiguities, and the highest-impact revision findings supported by chapter or scene evidence.
 
 ## Update workflow
 
@@ -44,7 +44,7 @@ For a different manuscript, replace the sentence about `.local/agent-target.json
 
 ## Fill the existing JSON shape
 
-Use the [bundled master](../examples/lantern-archive.json) as a worked example. The authoritative rules are in [manuscript validation](../lib/manuscript.ts), [plotline validation](../lib/plotlines.ts), and [map validation](../lib/map-schema.ts).
+If the Atlas repository is available, consult its [bundled master](../examples/lantern-archive.json) as a worked example and check the [manuscript](../lib/manuscript.ts), [plotline](../lib/plotlines.ts), and [map](../lib/map-schema.ts) validation rules.
 
 - **Master and chapters.** Set `title` and supply the `chapters`, `scenes`, and `characters` arrays. A chapter needs `id`, `title`, and a one-line `summary` of what changes. Keep chapters in reading order. Use `sourcePath` for one source or preserve the ordered `sourcePaths` array when a chapter includes a separate prelude or several files. Treat the files as one chapter when counting reader-facing words or reviewing pacing. Exclude structural headings and markup from word counts.
 - **Glossary.** For important in-world terms, use optional `glossary` entries with `id`, `term`, and a short, manuscript-grounded `definition`. Add established spelling variants in `aliases` and use `details` for longer context. Set `visibleFromChapterId` when a definition depends on information revealed later. Preserve authored entries and stable IDs during updates.

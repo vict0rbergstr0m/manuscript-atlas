@@ -1,5 +1,6 @@
 import { activeManuscript, bundledDemo, listManuscripts } from "../../lib/manuscript";
 import { ManuscriptPicker } from "./picker";
+import { InitializeManuscript } from "./initialize";
 
 export default async function ManuscriptsPage() {
   const [active, vault] = await Promise.all([activeManuscript(), listManuscripts()]);
@@ -8,8 +9,9 @@ export default async function ManuscriptsPage() {
     <>
       <header className="page-heading">
         <h1>Open manuscript</h1>
-        <p className="lede">Browse for a master JSON, open a vault file, or try the demo.</p>
+        <p className="lede">Start a project, open an existing master JSON, or try the demo.</p>
       </header>
+      <InitializeManuscript />
       <section className="panel" aria-labelledby="manuscript-files">
         <h2 id="manuscript-files">Manuscripts</h2>
         {"filename" in active && <p className="muted">Currently open <strong>{active.label}</strong></p>}
