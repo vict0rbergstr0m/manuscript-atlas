@@ -20,8 +20,22 @@ function mappedPlaceId(id: string) {
   return /^name-[a-f0-9]{20}$/.test(id) ? id : `map-${id}`;
 }
 
-export function placeHref(placeId: string, chapterId?: string) {
-  return `/places/${placeId}${chapterId ? `?chapter=${encodeURIComponent(chapterId)}` : ""}`;
+export function placeHref(placeId: string, chapterId?: string, through?: string) {
+  const query = new URLSearchParams();
+  if (chapterId) query.set("chapter", chapterId);
+  if (through) query.set("through", through);
+  return `/places/${placeId}${query.size ? `?${query}` : ""}`;
+}
+
+export function describePlace(data: Manuscript, place: Place) {
+  const chapters = data.chapters.flatMap(({ id, title }, index) => place.chapterIds.has(id) ? [{
+    id, title, number: index + 1,
+    scenes: place.scenes.filter(({ chapterId }) => chapterId === id).map(({ id, title }) => ({ id, title })),
+  }] : []);
+  const note = Object.hasOwn(data.placeDetails ?? {}, place.id) ? data.placeDetails?.[place.id] : undefined;
+  const releaseIndex = data.chapters.findIndex(({ id }) => id === note?.visibleFromChapterId);
+  return { id: place.id, name: place.name, href: placeHref(place.id), chapters, note,
+    visibleFrom: releaseIndex === -1 || !chapters.length ? undefined : Math.max(releaseIndex + 1, chapters[0].number) };
 }
 
 export function buildPlaces(data: Manuscript) {

@@ -10,6 +10,7 @@ export type ManuscriptChange =
   | { kind: "image"; bytes: Buffer; extension: string }
   | { kind: "location"; id: string; x: number; y: number }
   | { kind: "place"; id: string; x: number; y: number }
+  | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
   | { kind: "plot"; id: string; category: string; characterIds: string[] };
 
 export class ManuscriptEditError extends Error {}
@@ -58,6 +59,20 @@ function organizePlot(master: Manuscript, change: Extract<ManuscriptChange, { ki
   else delete plot.characterIds;
 }
 
+function updatePlaceDescription(master: Manuscript, change: Extract<ManuscriptChange, { kind: "place-description" }>) {
+  const { id, description, visibleFromChapterId } = change;
+  if (!buildPlaces(master).places.has(id)) throw new ManuscriptEditError("This place is no longer in the master JSON.");
+  if (visibleFromChapterId && !master.chapters.some((chapter) => chapter.id === visibleFromChapterId)) {
+    throw new ManuscriptEditError("The selected chapter is no longer in the master JSON.");
+  }
+  if (description) {
+    master.placeDetails = { ...master.placeDetails, [id]: { description, visibleFromChapterId } };
+  } else if (master.placeDetails) {
+    delete master.placeDetails[id];
+    if (Object.keys(master.placeDetails).length === 0) delete master.placeDetails;
+  }
+}
+
 export function saveManuscriptEdit(sourcePath: string, revision: string, change: ManuscriptChange): Promise<void> {
   const write = writeQueue.then(async () => {
     const source = await readRegularFile(sourcePath);
@@ -73,6 +88,8 @@ export function saveManuscriptEdit(sourcePath: string, revision: string, change:
     try {
       if (change.kind === "plot") {
         organizePlot(master, change);
+      } else if (change.kind === "place-description") {
+        updatePlaceDescription(master, change);
       } else if (change.kind === "image") {
         const stem = path.basename(sourcePath, path.extname(sourcePath))
           .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";

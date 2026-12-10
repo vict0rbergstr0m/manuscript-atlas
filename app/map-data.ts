@@ -1,22 +1,16 @@
-import { buildPlaces, placeHref } from "../lib/places";
+import { buildPlaces, describePlace } from "../lib/places";
 import { bundledDemo, scenesInChapter, type Manuscript } from "../lib/manuscript";
 
 export type Place = NonNullable<Manuscript["map"]>["locations"][number];
 export type FileEditor = { manuscript: string; revision: string };
-export type CatalogPlace = {
-  id: string;
-  name: string;
-  href: string;
-  pin?: Place;
-  scenes: { id: string; title: string }[];
-};
+export type PlaceDetails = ReturnType<typeof describePlace>;
+export type CatalogPlace = PlaceDetails & { pin?: Place };
 export type MapEditor = FileEditor & { locations: CatalogPlace[] };
 
 export function buildMapEditor(data: Manuscript, catalog: ReturnType<typeof buildPlaces>, file: FileEditor): MapEditor {
   const pins = new Map(data.map?.locations.map((pin) => [pin.id, pin]));
-  const locations = [...catalog.places.values()].map(({ id, name, mapLocationId, scenes }) => ({
-    id, name, href: placeHref(id), pin: mapLocationId ? pins.get(mapLocationId) : undefined,
-    scenes: scenes.map(({ id, title }) => ({ id, title })),
+  const locations = [...catalog.places.values()].map((place) => ({
+    ...describePlace(data, place), pin: place.mapLocationId ? pins.get(place.mapLocationId) : undefined,
   })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return { ...file, locations };
 }
@@ -99,7 +93,13 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
   });
 
   const demo = filename === bundledDemo.value;
-  return { frames, demo, configured: Boolean(data.map), image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
+  const placeDetails = Object.fromEntries([...catalog.places.values()].flatMap((place) => {
+    if (!place.mapLocationId) return [];
+    const details = describePlace(data, place);
+    // The reading map only needs descriptions that have a release chapter.
+    return [[place.mapLocationId, { ...details, note: details.visibleFrom ? details.note : undefined }]];
+  }));
+  return { frames, placeDetails, demo, configured: Boolean(data.map), image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
 }
 
 export type MapModel = ReturnType<typeof buildMap>;

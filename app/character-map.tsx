@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import type { CatalogPlace, CharacterPosition, MapEditor, MapModel, Place } from "./map-data";
-import { draftPoint, MapEditControls, PlaceCatalog, placeDragType, startPlaceDrag, type LocationDraft, type Point } from "./map-editor";
+import type { CatalogPlace, CharacterPosition, MapEditor, MapModel, Place, PlaceDetails } from "./map-data";
+import { draftPoint, MapEditControls, PlaceCatalog, PlaceCoordinates, PlaceDescriptionEditor, placeDragType, startPlaceDrag, type LocationDraft, type Point } from "./map-editor";
+import { PlaceAppearances, placeDescription } from "./place-details";
 import { useManuscriptEdit } from "./use-manuscript-edit";
 
 const homeCamera = { zoom: 1, x: 0, y: 0 };
@@ -51,7 +52,7 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
   highlightedPlace?: string;
   onPlace?: (point: Point) => void;
   authorPlaces?: Map<string, CatalogPlace>;
-  onSelectPlace?: (place: CatalogPlace) => void;
+  onSelectPlace: (id: string) => void;
   onDropPlace?: (id: string, point: Point) => void;
   focusPoint?: Point;
 }) {
@@ -183,18 +184,13 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
             const authorPlace = authorPlaces?.get(place.id);
             const highlighted = place.id === highlightedPlace;
             const style = { left: `${place.x}%`, top: `${place.y}%` };
-            if (authorPlace) {
-              return (
-                <button type="button" className="map-place map-place-button" key={place.id} style={style}
-                  data-current="true" data-highlighted={highlighted} aria-pressed={highlighted}
-                  draggable={Boolean(onDropPlace)} onDragStart={(event) => startPlaceDrag(event, authorPlace.id)}
-                  onClick={() => onSelectPlace?.(authorPlace)}>{place.name}</button>
-              );
-            }
             return (
-              <span className="map-place" key={place.id} style={style}
-                data-current={highlighted || activePlaces.has(place.id) || settings.includes(place.name)}
-                data-highlighted={highlighted}><span>{place.name}</span></span>
+              <button type="button" className="map-place map-place-button" key={place.id} style={style}
+                data-current={Boolean(authorPlace) || highlighted || activePlaces.has(place.id) || settings.includes(place.name)}
+                data-highlighted={highlighted} aria-pressed={highlighted} aria-controls="map-place-card"
+                draggable={Boolean(authorPlace && onDropPlace)}
+                onDragStart={authorPlace && onDropPlace ? (event) => startPlaceDrag(event, authorPlace.id) : undefined}
+                onClick={() => onSelectPlace(place.id)}><span>{place.name}</span></button>
             );
           })}
           {width > 0 && pin && (
@@ -239,6 +235,30 @@ function CharacterDetail({ character }: { character: CharacterPosition }) {
   );
 }
 
+function MapPlaceCard({ place, frame, children }: {
+  place: PlaceDetails;
+  frame?: MapModel["frames"][number];
+  children?: React.ReactNode;
+}) {
+  const chapters = frame ? place.chapters.filter(({ number }) => number <= frame.number) : place.chapters;
+  const description = placeDescription(place, frame?.number);
+  const first = chapters[0];
+  const href = frame ? `${place.href}?${new URLSearchParams({ through: frame.id })}` : place.href;
+  return (
+    <section className="panel map-place-card" id="map-place-card" aria-label="Selected location">
+      <header>
+        <h3>{place.name}</h3>
+        {first && <p className="muted">First appearance · Chapter {first.number} · {first.title}</p>}
+        {description && <p className="place-description">{description}</p>}
+      </header>
+      <h4>Chapters and scenes</h4>
+      <PlaceAppearances chapters={chapters} />
+      <Link href={href}>Open place page</Link>
+      {children}
+    </section>
+  );
+}
+
 export function CharacterMap({ model, editor, chapterId, onChapterChange, highlightedPlace }: {
   model: MapModel;
   editor?: MapEditor;
@@ -248,6 +268,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
 }) {
   const [filtered, setFiltered] = useState<string[]>([]);
   const [selectedId, select] = useState<string>();
+  const [selectedPinId, selectPin] = useState(highlightedPlace);
   const [draft, setDraft] = useState<LocationDraft | null>(null);
   const [editing, setEditing] = useState(false);
   const [focusPoint, setFocusPoint] = useState<Point>();
@@ -256,12 +277,25 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
   const frame = model.frames[index];
   const editingPlace = editor?.locations.find(({ id }) => id === draft?.id);
   const point = draft && draftPoint(draft);
+  const visiblePinId = frame?.places.find(({ id }) => id === selectedPinId)?.id;
+  const readingPlace = visiblePinId ? model.placeDetails[visiblePinId] : undefined;
+
+  useEffect(() => {
+    if (selectedPinId && !visiblePinId) selectPin(undefined);
+  }, [selectedPinId, visiblePinId]);
+
+  function chooseCharacter(id: string) {
+    selectPin(undefined);
+    select(id);
+  }
 
   function choosePlace(place: CatalogPlace) {
     const { pin } = place;
-    setDraft({ id: place.id, x: pin ? String(pin.x) : "", y: pin ? String(pin.y) : "" });
-    if (pin) setFocusPoint({ x: pin.x, y: pin.y });
-    edit.setNotice(undefined);
+    setDraft((current) => current?.id === place.id ? current : {
+      id: place.id, x: pin ? String(pin.x) : "", y: pin ? String(pin.y) : "",
+    });
+    setFocusPoint(pin && { x: pin.x, y: pin.y });
+    if (draft?.id !== place.id) edit.setNotice(undefined);
   }
 
   async function savePlace(id: string, point: Point) {
@@ -274,6 +308,16 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
     if (saved) setDraft({ id, x: String(point.x), y: String(point.y) });
   }
 
+  async function saveDescription(description: string, visibleFromChapterId?: string) {
+    if (!editor || !editingPlace || edit.busy) return false;
+    return edit.save("/place-description", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ manuscript: editor.manuscript, revision: editor.revision,
+        placeId: editingPlace.id, description, visibleFromChapterId }),
+    }, "Description saved.");
+  }
+
   function upload(file: File) {
     if (!editor) return;
     const form = new FormData();
@@ -284,9 +328,11 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
   }
 
   const controls = editor
-    ? <MapEditControls editor={editor} editing={editing} busy={edit.busy} notice={edit.notice} upload={upload} toggle={() => {
+    ? <MapEditControls editor={editor} editing={editing} busy={edit.busy}
+        notice={editingPlace && edit.notice?.conflict ? undefined : edit.notice} upload={upload} toggle={() => {
         setEditing(!editing);
         setDraft(null);
+        setFocusPoint(undefined);
         edit.setNotice(undefined);
       }} />
     : <p className="muted">Open a master JSON to upload a map or edit locations.</p>;
@@ -311,13 +357,34 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
   const unplaced = visible.filter(({ place }) => !place);
   const canvas = <MapCanvas key={model.image} model={model}
     places={authorPlaces ? [...authorPlaces.values()].flatMap((place) => place.pin ?? []) : frame?.places ?? []}
-    settings={frame?.settings ?? []} characters={editing ? [] : visible} selected={selected?.id} onSelect={select} pin={pin} onPlace={placeAt}
-    highlightedPlace={editing ? editingPlace?.pin?.id : highlightedPlace} authorPlaces={authorPlaces}
-    onSelectPlace={choosePlace} onDropPlace={editing && !edit.busy ? savePlace : undefined} focusPoint={focusPoint} />;
-  const catalog = editing && editor && <PlaceCatalog places={editor.locations} draft={draft} busy={edit.busy}
-    select={choosePlace} update={setDraft} save={savePlace} />;
+    settings={frame?.settings ?? []} characters={editing ? [] : visible} selected={selected?.id} onSelect={chooseCharacter} pin={pin} onPlace={placeAt}
+    highlightedPlace={editing ? editingPlace?.pin?.id : visiblePinId} authorPlaces={authorPlaces}
+    onSelectPlace={(id) => {
+      if (authorPlaces) {
+        const place = authorPlaces.get(id);
+        if (place && !edit.busy) choosePlace(place);
+      } else {
+        select(undefined);
+        selectPin(id);
+      }
+    }} onDropPlace={editing && !edit.busy ? savePlace : undefined} focusPoint={focusPoint} />;
+  const authorSidebar = editing && editor && (
+    <>
+      {editingPlace && draft && (
+        <MapPlaceCard key={editingPlace.id} place={editingPlace}>
+          <PlaceDescriptionEditor place={editingPlace} chapters={model.frames} busy={edit.busy} save={saveDescription} />
+          {edit.notice?.conflict && <>
+            <p className="error" role="alert">{edit.notice.text}</p>
+            <button type="button" className="map-control" disabled={edit.busy} onClick={edit.reload}>Refresh data</button>
+          </>}
+          <PlaceCoordinates draft={draft} busy={edit.busy} update={setDraft} save={savePlace} />
+        </MapPlaceCard>
+      )}
+      <PlaceCatalog places={editor.locations} activeId={draft?.id} busy={edit.busy} select={choosePlace} />
+    </>
+  );
   if (!frame) {
-    return <section className="map-view">{controls}<div className="map-layout">{canvas}{catalog}</div></section>;
+    return <section className="map-view">{controls}<div className="map-layout">{canvas}<aside className="map-sidebar">{authorSidebar}</aside></div></section>;
   }
 
   return (
@@ -346,10 +413,12 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
       <div className="map-layout">
         {canvas}
         <aside className="map-sidebar">
-          {catalog}
-          <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
-            {selected ? <CharacterDetail character={selected} /> : <p className="muted">Select a character to see their location and supporting scene.</p>}
-          </section>
+          {editing ? authorSidebar : <>
+          {readingPlace ? <MapPlaceCard key={readingPlace.id} place={readingPlace} frame={frame} /> : (
+            <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
+              {selected ? <CharacterDetail character={selected} /> : <p className="muted">Select a place or character on the map to see details.</p>}
+            </section>
+          )}
           <section className="panel map-character-list" aria-label="Characters in view">
             {placed.length > 0 && (
               <>
@@ -357,7 +426,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
                 <ul role="list">
                   {placed.map((character) => (
                     <li key={character.id}>
-                      <button type="button" className="map-list-button" onClick={() => select(character.id)} aria-pressed={selected?.id === character.id}>
+                      <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>
                         <span>{character.name}</span><small>{character.status === "last-known" && "Last known · "}{character.place?.name}</small>
                       </button>
                     </li>
@@ -371,7 +440,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
                 <ul role="list">
                   {unplaced.map((character) => (
                     <li key={character.id}>
-                      <button type="button" className="map-list-button" onClick={() => select(character.id)} aria-pressed={selected?.id === character.id}>{character.name}</button>
+                      <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>{character.name}</button>
                     </li>
                   ))}
                 </ul>
@@ -391,6 +460,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
               </details>
             )}
           </section>
+          </>}
         </aside>
       </div>
     </section>

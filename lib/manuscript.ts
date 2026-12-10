@@ -8,7 +8,7 @@ import { z } from "zod";
 import demoManuscript from "../examples/lantern-archive.json";
 import demoNotes from "../examples/lantern-archive.notes.json";
 import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, rememberManuscript } from "./local-manuscripts";
-import { characterLocationsSchema, mapSchema } from "./map-schema";
+import { characterLocationsSchema, mapSchema, placeDescriptionSchema } from "./map-schema";
 import type { NoteStore } from "./notes";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { fileRevision, isMissingFile, readRegularFile, vaultDataDirectory } from "./vault";
@@ -23,6 +23,7 @@ const manuscriptSchema = z.object({
   sample: z.boolean().optional(),
   map: mapSchema.optional(),
   placeAliases: z.record(z.string().trim().min(1), z.array(z.string().trim().min(1))).optional(),
+  placeDetails: z.record(recordId, placeDescriptionSchema.extend({ description: z.string().trim().min(1) })).optional(),
   plotlines: z.array(plotlineSchema).default([]),
   plotConnections: z.array(plotConnectionSchema).default([]),
   acts: z.array(z.object({

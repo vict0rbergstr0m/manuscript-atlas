@@ -11,6 +11,11 @@ export function mapImageContentType(name: string) {
 
 const coordinate = z.number().min(0).max(100);
 
+export const placeDescriptionSchema = z.object({
+  description: z.string().trim(),
+  visibleFromChapterId: recordId.optional(),
+});
+
 export const mapSchema = z.object({
   image: z.string().refine((name) => Boolean(mapImageContentType(name))).optional(),
   locations: z.array(z.object({

@@ -1,48 +1,48 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireManuscript } from "../../../lib/manuscript";
-import { buildPlaces } from "../../../lib/places";
+import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
+import { PlaceAppearances, placeDescription } from "../../place-details";
 
 export default async function PlacePage({ params, searchParams }: PageProps<"/places/[id]">) {
   const [manuscript, { id }, query] = await Promise.all([requireManuscript(), params, searchParams]);
   const { data } = manuscript;
   const { places } = buildPlaces(data);
+  const originId = typeof query.chapter === "string" ? query.chapter : undefined;
+  if (Array.isArray(query.through)) notFound();
+  const throughId = typeof query.through === "string" ? query.through : undefined;
   const oldId = id.startsWith("map-name-") ? id.slice(4) : undefined;
   if (oldId && places.get(oldId)?.mapLocationId === oldId) {
-    redirect(`/places/${oldId}${typeof query.chapter === "string" ? `?chapter=${encodeURIComponent(query.chapter)}` : ""}`);
+    redirect(placeHref(oldId, originId, throughId));
   }
   const place = places.get(id);
   if (!place) notFound();
 
-  const origin = data.chapters.find(({ id }) => id === query.chapter);
-  const chapters = data.chapters.filter(({ id }) => place.chapterIds.has(id));
-  const mapHref = place.mapLocationId && place.mapChapterId
-    ? `/?${new URLSearchParams({ view: "map", chapter: place.mapChapterId, place: place.mapLocationId })}`
+  const origin = data.chapters.find(({ id }) => id === originId);
+  const details = describePlace(data, place);
+  const through = throughId === undefined ? undefined : data.chapters.findIndex(({ id }) => id === throughId) + 1;
+  const chapters = through === undefined ? details.chapters : details.chapters.filter(({ number }) => number <= through);
+  if (through !== undefined && !chapters.length) notFound();
+  const description = placeDescription(details, through ?? data.chapters.length);
+  const mapChapter = throughId ?? place.mapChapterId;
+  const mapHref = place.mapLocationId && mapChapter
+    ? `/?${new URLSearchParams({ view: "map", chapter: mapChapter, place: place.mapLocationId })}`
     : undefined;
 
   return (
     <>
-      <Link className="back" href={origin ? `/chapters/${origin.id}` : "/"}>← {origin?.title ?? "Manuscript"}</Link>
+      <Link className="back" href={origin ? `/chapters/${origin.id}` : throughId && mapHref ? mapHref : "/"}>
+        ← {origin?.title ?? (throughId && mapHref ? "Map" : "Manuscript")}
+      </Link>
       <header className="page-heading">
         <p className="eyebrow">Place</p>
         <h1>{place.name}</h1>
+        {description && <p className="lede place-description">{description}</p>}
         {mapHref && <p className="lede"><Link href={mapHref}>Find on map</Link></p>}
       </header>
       <section className="panel" aria-labelledby="place-chapters">
         <h2 id="place-chapters">Chapters and scenes</h2>
-        {chapters.length === 0 && <p className="muted">This place has no chapter or scene links yet.</p>}
-        <ol className="entry-list">
-          {chapters.map((chapter) => (
-            <li key={chapter.id}>
-              <h3><Link href={`/chapters/${chapter.id}`}>{chapter.title}</Link></h3>
-              <ul className="scene-shortcuts" role="list">
-                {place.scenes.filter(({ chapterId }) => chapterId === chapter.id).map((scene) => (
-                  <li key={scene.id}><Link href={`/scenes/${scene.id}`}>{scene.title}</Link></li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
+        <PlaceAppearances chapters={chapters} />
       </section>
     </>
   );
