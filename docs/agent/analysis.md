@@ -13,7 +13,7 @@ Read [common.md](common.md) first.
   - `removed`: records the author hides. Keep yours as before; do not retire them for this reason, and do not bring them back under a new ID.
 - `categories`: the author's arc categories, each with what belongs in it.
 - `guidance`: see [common.md](common.md).
-- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`.
+- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`. Each shows its `type` and `parentId` as the author sees them now, and `authorSet` lists the ones the author chose. See "Place types and parents" below.
 - `dismissedFindings`: points the author has already rejected. Do not raise them again.
 
 ## Scope
@@ -118,6 +118,21 @@ Three whole-book lists in `out/book.json`:
 - **Objects** are things whose whereabouts matter. One event per scene where who holds it or its state is shown or changes, giving how the scene leaves it: `holderId`, `state`, or both.
 - These lists are optional keys; on an update, every record in `previous` must still be there or be retired.
 
+## Place types and parents
+
+For each location in `context.json` `locations`, propose a `type` and a `parentId` where the text says what the place is and what it lies inside ("the tavern in the northern slum"). Skip a field listed in the location's `authorSet`, and skip anything the text does not show. A location with no type may stay without one. Never add, rename, or merge locations for this: use only IDs from `locations`.
+
+Types, by `id`:
+
+- `realm` (kingdom, empire) and `region` (duchy, province, county): territories. Realms hold regions, regions hold settlements.
+- `city`, `town`, `village`, `port`, `castle`: settlements.
+- `district`, `inn`, `temple`, `building`, `room`: places inside another place (a quarter, a tavern, a chapel, a house, a chamber). Their parent is usually a settlement, or a district or building.
+- `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
+
+`parentId` is the location this one lies inside: an inn in a district, a district in a city, a city in a region or realm. Use it only when the text says so. A parent must be another location in the list, never the place itself, and parents must not form a loop (A inside B inside A). The validator rejects unknown types, unknown parents, and loops.
+
+Write the proposals as `locations` in `out/book.json` (below). On an update, list only places you are proposing for or changing; those you leave out keep their values.
+
 ### `out/book.json`
 
 ```json
@@ -137,11 +152,12 @@ Three whole-book lists in `out/book.json`:
   "acts": [],
   "glossary": [{ "id": "ledger", "term": "Salt ledger", "definition": "A book of debts.", "visibleFromChapterId": "arrival" }],
   "placeAliases": { "The quay": ["the dock"] },
+  "locations": [{ "id": "quay", "type": "port", "parentId": "vell" }],
   "retired": [{ "id": "old-id", "reason": "Why it is gone", "replacedBy": "new-id" }]
 }
 ```
 
-Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, and `objects` (above) may be left out only when there are none.
+Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, `objects` (above), and `locations` (place types and parents) may be left out when there are none.
 
 - **Book facts.** `genre`, `tense`, and `pov` are your reading of the text. The author does not supply them.
 - **Titles.** `title` holds the rank, honorific or order the book puts before a name ("Sir", "Reverend Guard"), and `name` is the name without it: `"title": "Sir", "name": "Davos"`. Leave `title` out when there is none, and keep descriptions of people who are not named whole in `name` ("The head nurse", "Tobi's father"). The app puts the two together and matches "Title Name", so `aliases` is for the other forms.

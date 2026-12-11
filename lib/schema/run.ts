@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { bookFactsSchema, manuscriptSchema } from "./manuscript";
+import { placeTypes } from "./place-types";
 import { plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { factSchema, objectSchema, threadSchema } from "./story";
 
@@ -48,7 +49,12 @@ export type RunRequest = z.infer<typeof requestSchema>;
 
 export const contextSchema = z.looseObject({
   categories: z.array(z.object({ id: recordId, name: z.string(), description: z.string() })),
-  locations: z.array(z.object({ id: recordId, name: z.string() })),
+  /** `type` and `parentId` are what the author sees now; `authorSet` names the ones the author chose, which the agent must not propose. */
+  locations: z.array(z.object({
+    id: recordId, name: z.string(),
+    type: z.enum(placeTypes).optional(), parentId: recordId.optional(),
+    authorSet: z.array(z.enum(["type", "parentId"])).optional(),
+  })),
   authorEdits: z.looseObject({
     added: z.looseObject({
       characters: z.array(z.looseObject({ id: recordId })),
@@ -80,6 +86,11 @@ export const chapterOutputSchema = z.strictObject({
 });
 export type ChapterOutput = z.infer<typeof chapterOutputSchema>;
 
+/** What the text says about where a place lies. Only these two fields of an existing location can be proposed. */
+const placeTypeOutput = z.enum(placeTypes, { error: (issue) => `Unknown place type ${JSON.stringify(issue.input)}. Use one of: ${placeTypes.join(", ")}.` });
+export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional() });
+export type PlaceProposal = z.infer<typeof placeProposalSchema>;
+
 export const bookOutputSchema = z.strictObject({
   ...bookFactsSchema.required().shape,
   characters: z.array(shape.characters.element.strict()),
@@ -91,6 +102,7 @@ export const bookOutputSchema = z.strictObject({
   threads: z.array(threadSchema.strict()).optional(),
   facts: z.array(factSchema.strict()).optional(),
   objects: z.array(objectSchema.strict()).optional(),
+  locations: z.array(placeProposalSchema).optional(),
   retired: z.array(z.strictObject({
     id: recordId,
     reason: z.string().trim().min(1),

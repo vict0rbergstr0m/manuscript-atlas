@@ -210,3 +210,82 @@ describe("applying a run", () => {
     expect(await listBackups(master)).toHaveLength(3);
   });
 });
+
+describe("place types and parents", () => {
+  const places = [{ id: "vell", name: "Vell" }, { id: "slum", name: "Northern slum" }, { id: "inn", name: "The Gull" }, { id: "a-yard", name: "Yard" }];
+
+  /** An analysed project whose master has locations, with chapter 2 changed so an update can run. */
+  async function withPlaces(extra: object = {}) {
+    await firstRun();
+    const raw = await read("manuscript.json");
+    await writeFile(path.join(folder, "manuscript.json"), JSON.stringify({ ...raw, map: { locations: places.filter(({ id }) => id !== "a-yard") } }));
+    if (Object.keys(extra).length) {
+      const author = await read("manuscript.author.json");
+      await writeFile(path.join(folder, "manuscript.author.json"), JSON.stringify({ ...author, ...extra }));
+    }
+    await writeFile(path.join(temporary, "Chapters", "02 Tide.md"), `${tide}\n\nHe ran.`);
+    return prepareRun(master, "update", at());
+  }
+  const propose = (id: string, locations: object[]) => answer(id, bookOutput({ locations } as never), [tideOutput()]);
+
+  it("rejects unknown places, types and parents, and loops", async () => {
+    const id = await withPlaces();
+    await propose(id, [
+      { id: "nowhere", type: "inn" }, { id: "inn", type: "city" }, { id: "slum", parentId: "nowhere" },
+      { id: "vell", parentId: "slum" }, { id: "slum", parentId: "vell" }, { id: "inn", parentId: "inn" }, { id: "vell" },
+    ]);
+    const found = (await problems(id)).join("\n");
+    expect(found).toContain('locations.0.id: "nowhere" is not a location');
+    expect(found).toContain('locations.2.parentId: "nowhere" is not a location');
+    expect(found).toContain('locations.3.parentId: "vell" inside "slum" makes a loop');
+    expect(found).toContain('locations.4.parentId: "slum" inside "vell" makes a loop');
+    expect(found).toContain('locations.5.parentId: "inn" cannot be inside itself');
+    expect(found).toContain('locations.6: Give a type or a parentId for "vell"');
+    expect(found).toContain('The location "slum" is listed twice');
+  });
+
+  it("rejects a type that is not on the list", async () => {
+    const id = await withPlaces();
+    await propose(id, [{ id: "inn", type: "tavern" }]);
+    expect((await problems(id)).join("\n")).toContain('locations.0.type: Unknown place type "tavern". Use one of: realm, region,');
+  });
+
+  it("applies good proposals and shows them in plain fields", async () => {
+    const id = await withPlaces();
+    await propose(id, [{ id: "vell", type: "city" }, { id: "slum", type: "district", parentId: "vell" }, { id: "inn", type: "inn", parentId: "slum" }]);
+    const { review, problems: found } = await loadRun(master, id);
+    expect(found).toEqual([]);
+    const section = review!.sections.find(({ title }) => title === "Place types and parents")!;
+    expect(section.changed.map(({ label, fields }) => [label, fields.map(({ field, before, after }) => `${field}: ${before} -> ${after}`)])).toEqual([
+      ["Vell", ["type: undefined -> city"]],
+      ["Northern slum", expect.arrayContaining(["type: undefined -> district", "parentId: undefined -> vell"])],
+      ["The Gull", expect.arrayContaining(["type: undefined -> inn", "parentId: undefined -> slum"])],
+    ]);
+    expect(review!.kept).toEqual([]);
+    await apply(id);
+    expect((await open()).data.map!.locations.find((location) => location.id === "inn")).toMatchObject({ type: "inn", parentId: "slum" });
+  });
+
+  it("never overrides what the author set: author type and parent beat the analysis", async () => {
+    const id = await withPlaces({ overrides: {
+      "location:inn": { type: { value: "building", aiWas: null } },
+      "location:slum": { parentId: { value: null, aiWas: null } },
+    } });
+    expect((await read(`runs/${id}/context.json`)).locations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "inn", authorSet: ["type"] }), expect.objectContaining({ id: "slum", authorSet: ["parentId"] }),
+    ]));
+    await propose(id, [{ id: "inn", type: "inn", parentId: "slum" }, { id: "slum", type: "district", parentId: "vell" }]);
+    const { review, problems: found } = await loadRun(master, id);
+    expect(found).toEqual([]);
+    expect(review!.kept.map(({ label, fields }) => [label, fields.map(({ field, mine, proposed }) => [field, mine, proposed])])).toEqual([
+      ["The Gull", [["type", "building", "inn"]]],
+      ["Northern slum", [["parentId", undefined, "vell"]]],
+    ]);
+    await apply(id);
+    const { data } = await open();
+    expect(data.map!.locations.find((location) => location.id === "inn")).toMatchObject({ type: "building", parentId: "slum" });
+    expect(data.map!.locations.find((location) => location.id === "slum")).toMatchObject({ type: "district" });
+    expect(data.map!.locations.find((location) => location.id === "slum")!.parentId).toBeUndefined();
+    expect(review!.conflicts).toEqual([]);
+  });
+});

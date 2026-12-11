@@ -163,6 +163,26 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
                   {!review.sections.length && <p className="muted">No record changes.</p>}
                   {review.sections.map((section) => <Records key={section.title} section={section} names={names} />)}
                 </section>
+                {review.kept.length > 0 && (
+                  <section className="panel" aria-labelledby="kept-heading">
+                    <h2 id="kept-heading">Kept as you set them ({review.kept.length})</h2>
+                    <p className="muted">The AI proposed other values for these places. Yours stay.</p>
+                    <ul className="prose-items" role="list">
+                      {review.kept.map(({ id, label, fields }) => (
+                        <li key={id}>{label}
+                          <dl className="run-fields">
+                            {fields.map(({ field, mine, proposed }) => (
+                              <div key={field}>
+                                <dt>{fieldLabel(field)}</dt>
+                                <dd>{showValue(mine, field, names)} <span className="muted">(not {showValue(proposed, field, names)})</span></dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {review.conflicts.length > 0 && <Conflicts conflicts={review.conflicts} names={names} />}
                 {review.orphans.length > 0 && (
                   <section className="panel" aria-labelledby="orphans-heading">

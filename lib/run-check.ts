@@ -9,6 +9,7 @@ import {
   findingsOutputSchema, findingTypes, isProseKind, proseContextSchema, wasDismissed,
   type FindingOutput, type ProseContext, type ProseKind,
 } from "./schema/findings";
+import { leadsTo } from "./schema/place-types";
 import { checkActs, scenesInChapter } from "./schema/manuscript";
 import { checkPlotlines, plotlineSchema } from "./schema/plotlines";
 import {
@@ -475,6 +476,8 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
     });
   }
 
+  checkPlaces(book, context, inBook);
+
   book.acts.forEach((act, index) => {
     for (const field of ["startChapterId", "endChapterId"] as const) {
       if (!listed.has(act[field])) inBook(["acts", index, field], `Unknown chapter "${act[field]}".`);
@@ -487,6 +490,35 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   book.glossary.forEach((entry, index) => {
     if (entry.visibleFromChapterId && !listed.has(entry.visibleFromChapterId)) {
       inBook(["glossary", index, "visibleFromChapterId"], `Unknown chapter "${entry.visibleFromChapterId}".`);
+    }
+  });
+}
+
+/** Proposed types and parents: known locations only, a parent that exists, and no place inside itself. */
+function checkPlaces(book: BookOutput, context: RunContext, report: (at: (string | number)[], message: string) => void) {
+  const known = new Map(context.locations.map((location) => [location.id, location]));
+  const parents = new Map(context.locations.map(({ id, parentId }) => [id, parentId]));
+  const seen = new Set<string>();
+  const proposals = book.locations ?? [];
+  proposals.forEach(({ id, type, parentId }, index) => {
+    const at = ["locations", index];
+    if (!known.has(id)) return report([...at, "id"], `"${id}" is not a location in context.json. You cannot add locations; leave it out.`);
+    if (seen.has(id)) report([...at, "id"], `The location "${id}" is listed twice.`);
+    seen.add(id);
+    if (type === undefined && parentId === undefined) report(at, `Give a type or a parentId for "${id}", or leave it out.`);
+    // What the author chose stays; the app shows the proposal as not applied, so it is not an error.
+    const set = new Set(known.get(id)!.authorSet);
+    if (parentId !== undefined && !set.has("parentId")) {
+      if (!known.has(parentId)) return report([...at, "parentId"], `"${parentId}" is not a location in context.json. Use the ID of an existing location, or leave the parent out.`);
+      parents.set(id, parentId);
+    }
+  });
+  // Walk the tree as it would be, so a loop through several places is found too.
+  proposals.forEach(({ id, parentId }, index) => {
+    if (parentId === undefined || !known.has(parentId) || new Set(known.get(id)?.authorSet).has("parentId")) return;
+    if (parentId === id) report(["locations", index, "parentId"], `"${id}" cannot be inside itself.`);
+    else if (leadsTo(parents, parentId, id)) {
+      report(["locations", index, "parentId"], `"${id}" inside "${parentId}" makes a loop: "${parentId}" already lies inside "${id}", directly or through other places.`);
     }
   });
 }

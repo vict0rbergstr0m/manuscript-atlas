@@ -2,6 +2,7 @@ import type { Author, Setup } from "./layers";
 import type { Manuscript } from "./manuscript";
 import { bookKey, connectionId, merge, sameValue, splitTitles } from "./merge";
 import type { BookOutput } from "./run";
+import { authorPlaceFields, placeFields } from "./run-apply";
 import { fullName } from "./titles";
 
 export type FieldChange = { field: string; before: unknown; after: unknown };
@@ -45,7 +46,8 @@ function canonical(value: unknown): unknown {
 }
 
 /** What applying a run changes in the AI's records, and where that meets the author's edits. */
-export function reviewRun(setup: Setup, author: Author, previous: Partial<Manuscript>, next: Partial<Manuscript>, retired: BookOutput["retired"]) {
+export function reviewRun(setup: Setup, author: Author, previous: Partial<Manuscript>, next: Partial<Manuscript>, retired: BookOutput["retired"],
+  proposals: BookOutput["locations"] = []) {
   // Both sides with titles apart, so that writing them apart is not shown as a change.
   const [old, fresh] = [splitTitles(previous), splitTitles(next)];
   const called = (record: Record_) => fullName(record as { name: string; title?: string });
@@ -67,6 +69,7 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
     section("Setups and payoffs", previous.threads ?? [], next.threads ?? [], title, gone),
     section("Who knows what", previous.facts ?? [], next.facts ?? [], (record) => record.fact, gone),
     section("Objects", previous.objects ?? [], next.objects ?? [], (record) => record.name, gone),
+    section("Place types and parents", previous.map?.locations ?? [], next.map?.locations ?? [], (record) => record.name, gone),
     section("Place aliases", aliases(previous), aliases(next), (record) => record.id, gone),
   ].filter(({ added, changed, removed }) => added.length || changed.length || removed.length);
 
@@ -90,7 +93,15 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
       key, field, label: names.get(key) ?? key, mine: author.overrides[key]?.[field]?.value, ai: aiValue,
       ...(raw === undefined ? {} : { raw }),
     })));
-  return { sections, conflicts, orphans: provenance.orphans };
+  // Proposed types and parents the author already chose are not applied; their own value stays.
+  const own = authorPlaceFields(author);
+  const kept = (proposals ?? []).flatMap(({ id, ...proposed }) => {
+    const mine = data.map?.locations.find((location) => location.id === id);
+    const fields = placeFields.filter((field) => proposed[field] !== undefined && own.get(id)?.has(field) && mine && !sameValue(proposed[field], mine[field]))
+      .map((field) => ({ field, mine: mine![field], proposed: proposed[field] }));
+    return mine && fields.length ? [{ id, label: mine.name, fields }] : [];
+  });
+  return { sections, conflicts, orphans: provenance.orphans, kept };
 }
 
 /**

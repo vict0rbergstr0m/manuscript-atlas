@@ -10,7 +10,7 @@ import { findingsFileSchema, findingsPath, isProseKind } from "./schema/findings
 import { analysisSchema, layerPaths } from "./schema/layers";
 import { readerMarkdown } from "./reader-text";
 import { merge, sameValue, splitTitles } from "./schema/merge";
-import { buildAnalysis } from "./schema/run-apply";
+import { authorPlaceFields, buildAnalysis } from "./schema/run-apply";
 import { conflictId, reviewRun, settleConflicts } from "./schema/run-diff";
 import { requestSchema, runGuides, runIdPattern, type RunKind, type RunRequest } from "./schema/run";
 import { diffParagraphs, formatDiff, readerLines } from "./text-diff";
@@ -313,7 +313,10 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
         categories: setup.categories,
         guidance: setup.guidance,
         dismissedFindings: author.findingStatus,
-        locations: (data.map?.locations ?? []).map(({ id, name, aliases }) => ({ id, name, aliases })),
+        locations: (data.map?.locations ?? []).map(({ id, name, aliases, type, parentId }) => {
+          const authorSet = [...authorPlaceFields(author).get(id) ?? []];
+          return { id, name, aliases, type, parentId, ...(authorSet.length ? { authorSet } : {}) };
+        }),
         authorEdits: { overrides: author.overrides, added: author.added, removed: author.removed, merged: author.merged,
           timeline: author.timeline },
         // Colours and portraits are the author's alone.
@@ -352,8 +355,8 @@ export async function loadRun(masterPath: string, id: string) {
   const check = await checkRun(directory);
   result.problems = check.problems;
   if (check.output) {
-    const next = analysisSchema.parse(buildAnalysis(raw, run.request, check.output, new Date().toISOString()));
-    result.review = reviewRun(setup, author, analysisSchema.parse(raw), next, check.output.book.retired);
+    const next = analysisSchema.parse(buildAnalysis(raw, run.request, check.output, new Date().toISOString(), authorPlaceFields(author)));
+    result.review = reviewRun(setup, author, analysisSchema.parse(raw), next, check.output.book.retired, check.output.book.locations);
   }
   return result;
 }
@@ -387,9 +390,9 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
         : "The output has problems, so it was not applied.");
     }
 
-    const next = buildAnalysis(raw, run.request, check.output, now.toISOString());
+    const next = buildAnalysis(raw, run.request, check.output, now.toISOString(), authorPlaceFields(author));
     const parsed = analysisSchema.parse(next);
-    const { conflicts } = reviewRun(setup, author, analysisSchema.parse(raw), parsed, check.output.book.retired);
+    const { conflicts } = reviewRun(setup, author, analysisSchema.parse(raw), parsed, check.output.book.retired, check.output.book.locations);
     const backup = await backUp(masterPath, "apply", now, [
       { name: path.basename(masterPath), contents: files.master },
       ...(files.author === null ? [] : [{ name: path.basename(files.paths.author), contents: files.author }]),
