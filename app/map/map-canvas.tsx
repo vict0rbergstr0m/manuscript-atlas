@@ -94,6 +94,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const [camera, setCamera] = useState(homeCamera);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [borders, setBorders] = useState(true);
+  // Whether characters stand on the map is remembered on this computer.
+  const [people, setPeople] = useState(true);
+  useEffect(() => { if (localStorage.getItem("atlas-map-characters") === "off") setPeople(false); }, []);
+  const showPeople = (on: boolean) => { setPeople(on); localStorage.setItem("atlas-map-characters", on ? "on" : "off"); };
   const [ghost, setGhost] = useState<Point & { id: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
@@ -283,6 +287,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     <div className="map-board">
       <div className="map-board-tools" aria-label="Map controls" role="group">
         {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
+        {standing.length > 0 && <button type="button" className="map-control" aria-pressed={people} onClick={() => showPeople(!people)}>Characters</button>}
         {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
@@ -361,7 +366,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               ? <GeneratedCity city={city} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
-          {width > 0 && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
+          {width > 0 && people && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
               data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}
               style={{ left: `calc(${x}% + ${offsetX}px)`, top: `calc(${y}% + ${offsetY}px)`, background: character.look.color, color: character.look.ink }}
