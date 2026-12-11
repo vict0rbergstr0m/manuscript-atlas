@@ -10,12 +10,16 @@ import { isLayered, parseLayers, projectRevision, readProjectFiles, type Project
 import { emptyAuthor } from "./schema/layers";
 import type { EditAction } from "./schema/edit-actions";
 import type { Dismissed } from "./schema/findings";
-import { merge } from "./schema/merge";
+import { merge, splitTitles } from "./schema/merge";
+import { titleTerms } from "./schema/titles";
 
 export { ManuscriptEditError };
 
 export type ManuscriptChange =
   | { kind: "image"; bytes: Buffer; extension: string }
+  | { kind: "portrait"; id: string; bytes: Buffer; extension: string }
+  /** A null colour or portrait goes back to having none of your own. */
+  | { kind: "look"; id: string; color?: string | null; portrait?: null }
   | { kind: "location"; id: string; x: number; y: number }
   | { kind: "place"; id: string; x: number; y: number }
   | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
@@ -84,10 +88,10 @@ function updatePlaceDescription(master: Manuscript, change: Extract<ManuscriptCh
 
 const conflict = "The project files changed. Refresh the atlas and try again.";
 
-async function writeImage(masterPath: string, change: Extract<ManuscriptChange, { kind: "image" }>) {
+async function writeImage(masterPath: string, change: Extract<ManuscriptChange, { kind: "image" | "portrait" }>) {
   const stem = path.basename(masterPath, path.extname(masterPath))
     .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";
-  const name = `${stem}-map-${randomUUID()}.${change.extension}`;
+  const name = `${stem}-${change.kind === "image" ? "map" : "portrait"}-${randomUUID()}.${change.extension}`;
   const destination = path.join(path.dirname(masterPath), name);
   const file = await open(destination, "wx");
   try {
@@ -106,6 +110,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
   if (change.kind === "words") throw new ManuscriptEditError("Upgrade the project to save word lists.");
   if (change.kind === "record") throw new ManuscriptEditError("Upgrade the project to edit it.");
   if (change.kind === "finding") throw new ManuscriptEditError("Upgrade the project to use AI findings.");
+  if (change.kind === "look" || change.kind === "portrait") throw new ManuscriptEditError("Upgrade the project to choose colours and portraits.");
   // Keep the original JSON object so fields outside the edit survive the write.
   const master: Manuscript = JSON.parse(files.master);
   let uploadedPath: string | undefined;
@@ -135,16 +140,19 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
   const setup = JSON.parse(files.setup!);
   const author = files.author === null ? emptyAuthor() : JSON.parse(files.author);
   const setupBefore = JSON.stringify(setup);
-  const layers = { view: merge(parsed.setup, parsed.analysis, parsed.author).data, analysis: parsed.analysis, setup, author };
+  // Edits are compared with the AI's records as the app shows them.
+  const analysis = splitTitles(parsed.analysis, titleTerms(parsed.analysis.glossary, parsed.author.added.glossary));
+  const layers = { view: merge(parsed.setup, parsed.analysis, parsed.author).data, analysis, setup, author };
   const mode = (await stat(sourcePath)).mode & 0o777;
   let uploadedPath: string | undefined;
   let saved = false;
   let result: string | undefined;
   try {
-    if (change.kind === "image") {
+    if (change.kind === "image" || change.kind === "portrait") {
       const image = await writeImage(sourcePath, change);
       uploadedPath = image.destination;
-      applyAuthorEdit(layers, { kind: "image-name", image: image.name });
+      applyAuthorEdit(layers, change.kind === "image" ? { kind: "image-name", image: image.name }
+        : { kind: "look", id: change.id, portrait: image.name });
     } else {
       result = applyAuthorEdit(layers, change);
     }

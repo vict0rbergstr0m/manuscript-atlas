@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { initials } from "../lib/character-colors";
 import type { CharacterNetworkData } from "../lib/character-network";
 import { chapterConnections, graphHeight, graphWidth, networkLayout, type NetworkEdge, type Point } from "./character-network-layout";
 
@@ -9,11 +10,6 @@ type Person = CharacterNetworkData["characters"][number];
 type Selection = { kind: "character" | "pair"; id: string };
 const home = { x: 0, y: 0, zoom: 1 };
 const nodeRadius = 15;
-
-function initials(name: string) {
-  const [first, second] = name.split(/\s+/);
-  return (second ? Array.from(first)[0] + Array.from(second)[0] : Array.from(first).slice(0, 2).join("")).toUpperCase();
-}
 
 function NetworkCanvas({ characters, edges, chapterCount, selection, select }: {
   characters: Person[];
@@ -165,7 +161,7 @@ function NetworkCanvas({ characters, edges, chapterCount, selection, select }: {
             return <circle key={id} data-network-hit={id} className="network-node-target" aria-hidden="true"
               cx={x} cy={y} r={32} onClick={() => toggleCharacter(id)} />;
           })}
-          {characters.map(({ id, name }) => {
+          {characters.map(({ id, name, given, look }) => {
             const { x, y } = position(id);
             const expanded = focused === id;
             const active = expanded || selectedPair?.a === id || selectedPair?.b === id;
@@ -179,8 +175,14 @@ function NetworkCanvas({ characters, edges, chapterCount, selection, select }: {
                 toggleCharacter(id);
               }}>
               <title>{name}</title>
-              <circle r={nodeRadius} className="network-node-dot" />
-              <text className="network-initials" aria-hidden="true" textAnchor="middle" dy=".35em">{initials(name)}</text>
+              {active && <circle r={nodeRadius + 4} className="network-node-selected" />}
+              <circle r={nodeRadius} className="network-node-dot" style={{ fill: look.color, stroke: look.portrait ? look.color : undefined }} />
+              {look.portrait && <image className="network-portrait" href={look.portrait} x={2 - nodeRadius} y={2 - nodeRadius}
+                width={2 * nodeRadius - 4} height={2 * nodeRadius - 4} preserveAspectRatio="xMidYMid slice" />}
+              {/* A portrait keeps the initials under it, so the colour and the face are not all there is. */}
+              {look.portrait
+                ? <text className="network-initials network-initials-under" aria-hidden="true" textAnchor="middle" y={nodeRadius + 14}>{initials(given)}</text>
+                : <text className="network-initials" aria-hidden="true" textAnchor="middle" dy=".35em" style={{ fill: look.ink }}>{initials(given)}</text>}
             </g>;
           })}
         </g>

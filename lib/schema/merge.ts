@@ -6,6 +6,8 @@ import { locationAliases, mappedPlaceId, uniqueNames } from "./place-names";
 import { connectionPlots, plotConnectionSchema, plotlineSchema, type PlotConnection } from "./plotlines";
 import { pruneReferences } from "./prune";
 import { factSchema, objectSchema, threadSchema } from "./story";
+import { dayShifts } from "./story-time";
+import { fullName, splitCharacter, splitName, titleTerms, withoutTitle } from "./titles";
 
 export type RecordProvenance = {
   /** "author" when the record was added by the author or protected as theirs. */
@@ -13,7 +15,8 @@ export type RecordProvenance = {
   /** The author's record stands in for one the analysis also has. */
   replaces?: boolean;
   /** Fields the author overrode. A conflict means the AI changed its value since the edit. */
-  fields: Record<string, { aiValue: unknown; conflict: boolean }>;
+  /** `raw` is the AI's value as it wrote it, where your timeline changes show it differently. */
+  fields: Record<string, { aiValue: unknown; conflict: boolean; raw?: unknown }>;
 };
 export type Provenance = {
   records: Record<string, RecordProvenance>;
@@ -211,9 +214,11 @@ function addRecords<T extends Entry>(base: T[], added: Entry[], kind: Kind, prov
   return result;
 }
 
-function applyAuthorData(data: Manuscript, author: Author, provenance: Provenance, warnings: string[]) {
+function applyAuthorData(data: Manuscript, author: Author, provenance: Provenance, warnings: string[], terms: Set<string>) {
   const { added } = author;
-  data.characters = addRecords(data.characters, added.characters, "character", provenance, warnings, characterDefaults);
+  if (Object.keys(author.looks).length) data.looks = structuredClone(author.looks);
+  data.characters = addRecords(data.characters, added.characters.map((record) => splitCharacter(record, terms)), "character",
+    provenance, warnings, characterDefaults);
   for (const [list, kind] of [["threads", "thread"], ["facts", "fact"], ["objects", "object"]] as const) {
     if (!added[list].length) continue;
     (data as Record<string, unknown>)[list] = addRecords<Entry>(data[list] ?? [], added[list], kind, provenance, warnings, recordDefaults[kind]);
@@ -252,7 +257,7 @@ function applyAuthorData(data: Manuscript, author: Author, provenance: Provenanc
 }
 
 function applyOverrides(data: Manuscript, analysis: Manuscript, author: Author, provenance: Provenance, warnings: string[],
-  include: (key: string) => boolean) {
+  include: (key: string) => boolean, terms: Set<string>, shown: Shown) {
   for (const [key, fields] of Object.entries(author.overrides)) {
     if (!include(key)) continue;
     if (key === bookKey) data.book ??= {};
@@ -275,10 +280,59 @@ function applyOverrides(data: Manuscript, analysis: Manuscript, author: Author, 
       }
       for (const name of Object.keys(record)) if (!(name in next)) delete record[name];
       Object.assign(record, next);
-      const aiValue = readField(original ?? before, field);
-      entry.fields[field] = { aiValue, conflict: Boolean(original) && !sameValue(aiValue, aiWas) && !sameValue(aiValue, value) };
+      const raw = readField(original ?? before, field);
+      const aiValue = shown(key, field, raw);
+      // A name noted with its title in it, from before titles were kept apart, is the same name.
+      const same = (other: unknown) => sameValue(aiValue, other) ||
+        (key.startsWith("character:") && field === "name" && typeof other === "string" && splitName(other, terms).name === aiValue);
+      entry.fields[field] = { aiValue, conflict: Boolean(original) && !sameValue(raw, aiWas) && !same(aiWas) && !same(value),
+        ...(aiValue === raw ? {} : { raw }) };
     }
+    if (key.startsWith("character:")) settleTitle(record as unknown as Manuscript["characters"][number], fields, terms);
   }
+}
+
+type Shown = (key: string, field: string, raw: unknown) => unknown;
+
+/**
+ * The author's Day 1, gaps and period names, put on the AI's days and periods before their own edits of
+ * single scenes. Returns how an AI value of a scene reads under them.
+ */
+function applyTimeline(data: Manuscript, analysis: Manuscript, author: Author): Shown {
+  const { timeline } = author;
+  const hidden = new Set(author.removed);
+  const { shifts } = dayShifts(analysis.scenes.filter(({ id }) => !hidden.has(`scene:${id}`)), timeline,
+    (id) => typeof author.overrides[`scene:${id}`]?.storyDay?.value === "number");
+  const shown: Shown = (key, field, raw) => {
+    if (field === "storyDay" && typeof raw === "number") return raw + (shifts.get(key.slice("scene:".length)) ?? 0);
+    if (field === "storyPeriod" && typeof raw === "string" && Object.hasOwn(timeline.periodNames, raw)) return timeline.periodNames[raw];
+    return raw;
+  };
+  for (const scene of data.scenes) {
+    if (scene.storyDay !== undefined) scene.storyDay = shown(`scene:${scene.id}`, "storyDay", scene.storyDay) as number;
+    if (scene.storyPeriod !== undefined) scene.storyPeriod = shown(`scene:${scene.id}`, "storyPeriod", scene.storyPeriod) as string;
+  }
+  if (timeline.periodOrder.length) data.periodOrder = [...timeline.periodOrder];
+  return shown;
+}
+
+/** A scene has a day or a period. Where the AI and the author disagree on which, the author's stays. */
+function oneOfDayOrPeriod(data: Manuscript, author: Author) {
+  for (const scene of data.scenes) {
+    if (scene.storyDay === undefined || scene.storyPeriod === undefined) continue;
+    const mine = author.overrides[`scene:${scene.id}`];
+    if (mine?.storyDay && !mine.storyPeriod) delete scene.storyPeriod;
+    else delete scene.storyDay;
+  }
+}
+
+/** A name the author wrote with a title in it is split like any other, unless they set the title themselves. */
+function settleTitle(character: Manuscript["characters"][number], edits: object, terms: Set<string>) {
+  if (Object.hasOwn(edits, "name") && !Object.hasOwn(edits, "title")) {
+    const written = splitName(character.name, terms);
+    if (written.title) Object.assign(character, written);
+  }
+  if (character.title) character.name = withoutTitle(character.name, character.title);
 }
 
 function replaceId(ids: string[], from: string, into: string) {
@@ -293,8 +347,11 @@ function repoint(data: Manuscript, kind: Kind, from: string, into: string) {
   if (kind === "character") {
     const source = data.characters.find(({ id }) => id === from)!;
     const target = data.characters.find(({ id }) => id === into)!;
-    const aliases = union(target.aliases, [source.name], source.aliases).filter((alias) => alias !== target.name);
+    const aliases = union(target.aliases, [fullName(source)], source.aliases)
+      .filter((alias) => alias !== target.name && alias !== fullName(target));
     if (aliases.length) target.aliases = aliases;
+    // The one that remains keeps its own colour and portrait, and takes what it lacks.
+    if (data.looks?.[from]) data.looks[into] = { ...data.looks[from], ...data.looks[into] };
     // One turning point per scene.
     const points = new Map(target.turningPoints.map((point) => [point.sceneId, point]));
     for (const point of source.turningPoints) {
@@ -444,8 +501,15 @@ function applyMerges(data: Manuscript, author: Author, warnings: string[]) {
   }
 }
 
+/** Stored data with every character's title apart. `terms` are the book's own titles. */
+export function splitTitles<T extends Partial<Manuscript>>(data: T, terms = titleTerms(data.glossary)): T {
+  return data.characters ? { ...data, characters: data.characters.map((record) => splitCharacter(record, terms)) } : data;
+}
+
 /** Combines the three project layers into the view the app shows. The author's values always win. */
-export function merge(setup: Setup, analysis: Manuscript, author: Author): MergeResult {
+export function merge(setup: Setup, stored: Manuscript, author: Author): MergeResult {
+  const terms = titleTerms(stored.glossary, author.added.glossary);
+  const analysis = splitTitles(stored, terms);
   const data = structuredClone(analysis);
   // The master's own bookkeeping is not part of the view.
   delete (data as { schemaVersion?: unknown }).schemaVersion;
@@ -455,12 +519,14 @@ export function merge(setup: Setup, analysis: Manuscript, author: Author): Merge
 
   data.title = setup.title;
   applyChapters(data, setup, warnings);
-  applyAuthorData(data, author, provenance, warnings);
+  applyAuthorData(data, author, provenance, warnings, terms);
   // Edits of a merged record come before the merge; edits of what remains come after it, on top.
   const merged = (key: string) => Object.hasOwn(author.merged, key);
-  applyOverrides(data, analysis, author, provenance, warnings, merged);
+  const shown = applyTimeline(data, analysis, author);
+  applyOverrides(data, analysis, author, provenance, warnings, merged, terms, shown);
   applyMerges(data, author, warnings);
-  applyOverrides(data, analysis, author, provenance, warnings, (key) => !merged(key));
+  applyOverrides(data, analysis, author, provenance, warnings, (key) => !merged(key), terms, shown);
+  oneOfDayOrPeriod(data, author);
   for (const key of author.removed) {
     const target = parseKey(key);
     if (target) remove(data, target.kind, target.id);

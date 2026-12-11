@@ -1,15 +1,17 @@
 import "server-only";
 import { readManuscriptChapter } from "./chapter-source";
+import { characterNames } from "./character-names";
+import { characterLooks } from "./character-colors";
 import type { Manuscript } from "./manuscript";
 import { nameMatcher } from "./name-matches";
 import { readerText } from "./reader-text";
+import { fullName } from "./schema/titles";
 
 export async function buildCharacterNetwork(data: Manuscript, filename: string, sourcePath?: string) {
-  const characters = data.characters.map(({ id, name }) => ({ id, name }));
-  const matcher = nameMatcher(data.characters.map(({ id, name, aliases }) => ({
-    target: id,
-    names: [name, ...aliases ?? []],
-  })));
+  const looks = characterLooks(data, filename);
+  const characters = data.characters.map((character) => (
+    { id: character.id, name: fullName(character), given: character.name, look: looks[character.id] }));
+  const matcher = nameMatcher([...characterNames(data)].map(([target, names]) => ({ target, names })));
   const chapters = await Promise.all(data.chapters.map(async (chapter, index) => {
     const { id, title } = chapter;
     const sources = await readManuscriptChapter(filename, sourcePath, chapter);

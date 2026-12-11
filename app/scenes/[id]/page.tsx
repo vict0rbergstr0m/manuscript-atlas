@@ -7,7 +7,11 @@ import { placeKey } from "../../../lib/schema/place-names";
 import { textFields } from "../../editing/fields";
 import { before, Mine, ReadOnlyHint, Suggestions } from "../../editing/parts";
 import { RecordForm } from "../../editing/record-form";
+import { SceneDayTools } from "../../editing/timeline-tools";
 import { NotesPanel } from "../../notes-panel";
+import { fullName } from "../../../lib/schema/titles";
+import { timeOfDayLabels, timesOfDay } from "../../../lib/schema/story";
+import { dayLabel, orderPeriods } from "../../../lib/schema/story-time";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +38,10 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
     ["outcome", "Outcome", scene.outcome],
     ["openingHook", "Opening hook", scene.openingHook],
     ["closingHook", "Closing hook", scene.closingHook],
+    ["storyDay", "Story day", scene.storyDay === undefined ? undefined : dayLabel(scene.storyDay)],
+    ["timeOfDay", "Time of day", scene.timeOfDay && timeOfDayLabels[scene.timeOfDay]],
+    ["storyPeriod", "Period before the story", scene.storyPeriod],
+    ["approximate", "How exact", scene.approximate === undefined ? undefined : scene.approximate ? "About" : "Exact"],
     ["storyOrder", "Story order", scene.storyOrder === undefined ? undefined : String(scene.storyOrder)],
     ["storyTime", "Story time", scene.storyTime],
     ["storyCertainty", "How sure the time is", scene.storyCertainty],
@@ -59,14 +67,14 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
         <div className="stack">
           <section className="panel" aria-labelledby="scene-heading">
             <h2 id="scene-heading">Scene record</h2>
-            <dl className="fields">
-              <div><dt>POV{mine("povId")}</dt><dd>{pov ? <Link href={`/characters/${pov.id}`}>{pov.name}</Link> : "Unspecified"}</dd></div>
+            <dl className="fields fields-two">
+              <div><dt>POV{mine("povId")}</dt><dd>{pov ? <Link href={`/characters/${pov.id}`}>{fullName(pov)}</Link> : "Unspecified"}</dd></div>
               <div><dt>Goal{mine("goal")}</dt><dd>{scene.goal}</dd></div>
               <div><dt>What changes{mine("change")}</dt><dd>{scene.change}</dd></div>
               <div><dt>First-read observation{mine("readerNote")}</dt><dd>{scene.readerNote}</dd></div>
             </dl>
             {storyDetails.length > 0 && (
-              <dl className="fields">
+              <dl className="fields fields-two">
                 {storyDetails.map(([field, label, value]) => <div key={field}><dt>{label}{mine(field)}</dt><dd>{value}</dd></div>)}
               </dl>
             )}
@@ -89,21 +97,34 @@ export default async function ScenePage({ params }: PageProps<"/scenes/[id]">) {
                     ["purpose", "Purpose", "area", scene.purpose], ["conflict", "Conflict", "area", scene.conflict],
                     ["outcome", "Outcome", "area", scene.outcome], ["openingHook", "Opening hook", "area", scene.openingHook],
                     ["closingHook", "Closing hook", "area", scene.closingHook],
-                    ["storyOrder", "Story order (a number; smaller happens earlier)", "text",
+                    ["storyDay", "Story day (a number; Day 1 starts the main story)", "text",
+                      scene.storyDay === undefined ? "" : String(scene.storyDay)]]),
+                  { type: "select", name: "timeOfDay", label: "Time of day", value: scene.timeOfDay ?? "",
+                    options: [{ value: "", label: "Not said" }, ...timesOfDay.map((value) => ({ value, label: timeOfDayLabels[value] }))],
+                    ...before(editing, record, "timeOfDay") },
+                  { type: "text", name: "storyPeriod", label: "Period before the story (instead of a day)", value: scene.storyPeriod ?? "",
+                    suggestions: orderPeriods(scenes, data.periodOrder), ...before(editing, record, "storyPeriod") },
+                  { type: "select", name: "approximate", label: "How exact the day or period is",
+                    value: scene.approximate === undefined ? "" : scene.approximate ? "yes" : "no",
+                    options: [{ value: "", label: "Not said" }, { value: "yes", label: "About" }, { value: "no", label: "Exact" }],
+                    ...before(editing, record, "approximate") },
+                  ...textFields(editing, record, [
+                    ["storyOrder", "Story order within the day (a number; smaller happens earlier)", "text",
                       scene.storyOrder === undefined ? "" : String(scene.storyOrder)],
-                    ["storyTime", "Story time", "text", scene.storyTime]]),
+                    ["storyTime", "Story time note", "text", scene.storyTime]]),
                   { type: "select", name: "storyCertainty", label: "How sure the time is", value: scene.storyCertainty ?? "",
                     options: [{ value: "", label: "Not said" }, { value: "stated", label: "Stated in the text" },
                       { value: "inferred", label: "Inferred" }, { value: "unclear", label: "Unclear" }],
                     ...before(editing, record, "storyCertainty") },
                 ]} />
             ) : <ReadOnlyHint editing={editing} />}
+            <SceneDayTools editing={editing} data={data} timeline={manuscript.layers?.timeline} sceneId={id} />
           </section>
           <section className="panel" aria-labelledby="cast-heading">
             <h2 id="cast-heading">Characters in this scene{mine("characterIds")}</h2>
             <ul className="scene-shortcuts">
               {characters.filter((character) => scene.characterIds.includes(character.id)).map((character) => (
-                <li key={character.id}><Link href={`/characters/${character.id}`}>{character.name}</Link></li>
+                <li key={character.id}><Link href={`/characters/${character.id}`}>{fullName(character)}</Link></li>
               ))}
             </ul>
           </section>

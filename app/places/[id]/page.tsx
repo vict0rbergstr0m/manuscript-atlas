@@ -37,11 +37,11 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const mapChapter = throughId ?? place.mapChapterId;
   const pin = data.map?.locations.find((location) => location.id === place.mapLocationId);
   const mapHref = place.mapLocationId && pin?.x !== undefined && mapChapter
-    ? `/?${new URLSearchParams({ view: "map", chapter: mapChapter, place: place.mapLocationId })}`
+    ? `/?${new URLSearchParams({ view: "map", chapter: mapChapter, place: place.mapLocationId })}#map`
     : undefined;
 
   return (
-    <>
+    <div className="wide">
       <Link className="back" href={origin ? `/chapters/${origin.id}` : throughId && mapHref ? mapHref : "/places"}>
         ← {origin?.title ?? (throughId && mapHref ? "Map" : "Locations")}
       </Link>
@@ -49,29 +49,41 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         <p className="eyebrow">Place</p>
         <h1>{place.name}</h1>
         {mine("name")}<Added editing={editing} record={record} />
-        {place.aliases.length > 0 && <p className="muted">Also called {place.aliases.join(", ")}{mine("aliases")}</p>}
         {description && <p className="lede place-description">{description}</p>}
         {description && !released && <p className="muted small">Only you see this description.</p>}
-        {mapHref && <p className="lede"><Link href={mapHref}>Find on map</Link></p>}
       </header>
-      <section className="panel" aria-labelledby="place-chapters">
-        <h2 id="place-chapters">Chapters and scenes</h2>
-        <PlaceAppearances chapters={chapters} />
-      </section>
-      {editing.editor ? (
-        <>
-          <RecordForm editor={editing.editor} target={{ key }} summary="Edit location"
-            fields={[
-              ...textFields(editing, record, [["name", "Name", "text", place.name], ["aliases", "Also called", "list", place.aliases]]),
-              ...textFields(editing, record, [["description", "Description", "area", details.note?.description]]),
-              { type: "select", name: "visibleFromChapterId", label: "Show description from chapter",
-                value: details.note?.visibleFromChapterId ?? "", options: chapterOptions(editing, "Only you") },
-            ]} />
-          <ManageRecord editing={editing} record={key} name={place.name} list="/places" page="/places/"
-            mergeOptions={[...places.values()].filter((other) => other.id !== place.id)
-              .sort((a, b) => a.name.localeCompare(b.name)).map((other) => ({ value: `place:${other.id}`, label: other.name }))} />
-        </>
-      ) : <ReadOnlyHint editing={editing} />}
-    </>
+      <div className="detail-columns">
+        <aside className="panel detail-side" aria-label="About this place">
+          <dl className="fields">
+            {place.aliases.length > 0 && <div><dt>Also called{mine("aliases")}</dt><dd>{place.aliases.join(", ")}</dd></div>}
+            <div>
+              <dt>Appears in</dt>
+              <dd>
+                {chapters.length} {chapters.length === 1 ? "chapter" : "chapters"} · {chapters.reduce((total, chapter) => total + chapter.scenes.length, 0)} scenes
+              </dd>
+            </div>
+          </dl>
+          {mapHref && <p><Link href={mapHref}>Find on map</Link></p>}
+          {editing.editor ? (
+            <>
+              <RecordForm editor={editing.editor} target={{ key }} summary="Edit location"
+                fields={[
+                  ...textFields(editing, record, [["name", "Name", "text", place.name], ["aliases", "Also called", "list", place.aliases]]),
+                  ...textFields(editing, record, [["description", "Description", "area", details.note?.description]]),
+                  { type: "select", name: "visibleFromChapterId", label: "Show description from chapter",
+                    value: details.note?.visibleFromChapterId ?? "", options: chapterOptions(editing, "Only you") },
+                ]} />
+              <ManageRecord editing={editing} record={key} name={place.name} list="/places" page="/places/"
+                mergeOptions={[...places.values()].filter((other) => other.id !== place.id)
+                  .sort((a, b) => a.name.localeCompare(b.name)).map((other) => ({ value: `place:${other.id}`, label: other.name }))} />
+            </>
+          ) : <ReadOnlyHint editing={editing} />}
+        </aside>
+        <section className="panel place-chapters" aria-labelledby="place-chapters">
+          <h2 id="place-chapters">Chapters and scenes</h2>
+          <PlaceAppearances chapters={chapters} />
+        </section>
+      </div>
+    </div>
   );
 }

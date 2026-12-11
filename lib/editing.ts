@@ -2,6 +2,7 @@ import "server-only";
 import type { requireManuscript } from "./manuscript";
 import { buildPlaces } from "./places";
 import type { ValueNames } from "./edit-labels";
+import { fullName } from "./schema/titles";
 
 type Opened = Awaited<ReturnType<typeof requireManuscript>>;
 
@@ -10,7 +11,7 @@ export function editing({ data, filename, revision, sourcePath, layers }: Opened
   const editor = layers && revision ? { manuscript: filename, revision } : undefined;
   const entries = <T>(list: T[], pair: (entry: T) => [string, string]) => Object.fromEntries(list.map(pair));
   const names: ValueNames = {
-    characters: entries(data.characters, ({ id, name }) => [id, name]),
+    characters: entries(data.characters, (character) => [character.id, fullName(character)]),
     locations: entries(data.map?.locations ?? [], ({ id, name }) => [id, name]),
     chapters: entries(data.chapters, ({ id, title }) => [id, title]),
     scenes: entries(data.scenes, ({ id, title }) => [id, title]),

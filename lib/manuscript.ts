@@ -10,8 +10,9 @@ import { localManuscriptId, localManuscriptPrefix, rememberedManuscript, remembe
 import type { NoteStore } from "./notes";
 import { isLayered, LayerError, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
 import { layerSuffixes, type Category } from "./schema/layers";
+import type { AuthorTimeline } from "./schema/story";
 import { scenesInChapter, validateManuscript, type Manuscript } from "./schema/manuscript";
-import { merge, type MergeResult } from "./schema/merge";
+import { merge, splitTitles, type MergeResult } from "./schema/merge";
 import { isMissingFile, stateDirectory, vaultDataDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
@@ -26,7 +27,7 @@ type ManuscriptResult = {
   sourcePath?: string;
   revision?: string;
   /** Set for layered (version 2) projects. */
-  layers?: Omit<MergeResult, "data"> & { categories: Category[] };
+  layers?: Omit<MergeResult, "data"> & { categories: Category[]; timeline: AuthorTimeline };
 } | { error: string };
 
 function isMasterFilename(filename: string) {
@@ -110,7 +111,7 @@ async function readManuscriptFile(filePath: string, identifier: string): Promise
   try {
     const { setup, analysis, author } = parseLayers(files, parsed);
     const { data, ...layers } = merge(setup, analysis, author);
-    return { data, layers: { ...layers, categories: setup.categories }, filename: identifier, label, notes, sourcePath: filePath, revision };
+    return { data, layers: { ...layers, categories: setup.categories, timeline: author.timeline }, filename: identifier, label, notes, sourcePath: filePath, revision };
   } catch (error) {
     if (!(error instanceof LayerError)) throw error;
     const name = path.basename(error.layer === "master" ? filePath : files.paths[error.layer]);
@@ -130,7 +131,7 @@ function parseManuscript(parsed: unknown, filename: string, label: string, notes
   }
 
   return {
-    data: result.data,
+    data: splitTitles(result.data),
     filename,
     label,
     notes,

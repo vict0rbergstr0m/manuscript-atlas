@@ -278,36 +278,38 @@ export function SetupForm({ filename, project }: { filename?: string; project?: 
             Plotlines are sorted into your categories. Say what belongs in each.
             {settings && " Removing a category leaves its plots Uncategorized."}
           </p>
-          {categories.map((category, index) => {
-            const change = (value: Partial<Category>) => {
-              const next = categories.map((entry, at) => at === index ? { ...entry, ...value } : entry);
-              // Typing a description must not rewrite it under the author's cursor.
-              setCategories("description" in value ? next : fitPlotDescription(next));
-            };
-            const label = category.name || `Category ${index + 1}`;
-            return (
-              <fieldset key={category.key} className="setup-category" aria-label={label}>
-                {settings ? <legend className="small">Category {index + 1}</legend> : (
-                  <label className="setup-pick">
-                    <input type="checkbox" checked={category.included} onChange={(event) => change({ included: event.currentTarget.checked })} />
-                    {label}
-                  </label>
-                )}
-                {category.included ? (
-                  <>
-                    <label>Name<input value={category.name} maxLength={80} onChange={(event) => change({ name: event.currentTarget.value })} /></label>
-                    <label>What belongs in it
-                      <textarea rows={3} value={category.description} maxLength={2000} onChange={(event) => change({ description: event.currentTarget.value })} />
+          <div className="setup-categories">
+            {categories.map((category, index) => {
+              const change = (value: Partial<Category>) => {
+                const next = categories.map((entry, at) => at === index ? { ...entry, ...value } : entry);
+                // Typing a description must not rewrite it under the author's cursor.
+                setCategories("description" in value ? next : fitPlotDescription(next));
+              };
+              const label = category.name || `Category ${index + 1}`;
+              return (
+                <fieldset key={category.key} className="setup-category" aria-label={label}>
+                  {settings ? <legend className="small">Category {index + 1}</legend> : (
+                    <label className="setup-pick">
+                      <input type="checkbox" checked={category.included} onChange={(event) => change({ included: event.currentTarget.checked })} />
+                      {label}
                     </label>
-                  </>
-                ) : <p className="muted small">{category.description}</p>}
-                {!category.suggested && (
-                  <button type="button" className="manuscript-secondary" aria-label={`Remove category ${category.name || index + 1}`}
-                    onClick={() => setCategories(fitPlotDescription(categories.filter((_, at) => at !== index)))}>Remove</button>
-                )}
-              </fieldset>
-            );
-          })}
+                  )}
+                  {category.included ? (
+                    <>
+                      <label>Name<input value={category.name} maxLength={80} onChange={(event) => change({ name: event.currentTarget.value })} /></label>
+                      <label>What belongs in it
+                        <textarea rows={3} value={category.description} maxLength={2000} onChange={(event) => change({ description: event.currentTarget.value })} />
+                      </label>
+                    </>
+                  ) : <p className="muted small">{category.description}</p>}
+                  {!category.suggested && (
+                    <button type="button" className="manuscript-secondary" aria-label={`Remove category ${category.name || index + 1}`}
+                      onClick={() => setCategories(fitPlotDescription(categories.filter((_, at) => at !== index)))}>Remove</button>
+                  )}
+                </fieldset>
+              );
+            })}
+          </div>
           <button type="button" className="manuscript-secondary setup-add" onClick={() => {
             setCategories([...categories, { key: `new-category-${nextKey.current++}`, name: "", description: "", included: true }]);
           }}>Add category</button>
@@ -334,21 +336,23 @@ export function SetupForm({ filename, project }: { filename?: string; project?: 
         <section className="panel">
           <h2>Guidance</h2>
           <p className="muted">All optional. Genre, tense, and point of view are left for the first analysis to work out.</p>
-          {([
-            ["premise", "Premise"],
-            ["intentionalStyle", "Deliberate style choices"],
-            ["doNotInfer", "What the AI must not infer"],
-          ] as const).map(([field, label]) => (
-            <label key={field}>{label}
-              <textarea rows={3} value={guidance[field]} onChange={(event) => {
-                const value = event.currentTarget.value;
-                setGuidance((previous) => ({ ...previous, [field]: value }));
-              }} />
+          <div className="setup-guidance">
+            {([
+              ["premise", "Premise"],
+              ["intentionalStyle", "Deliberate style choices"],
+              ["doNotInfer", "What the AI must not infer"],
+            ] as const).map(([field, label]) => (
+              <label key={field}>{label}
+                <textarea rows={3} value={guidance[field]} onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setGuidance((previous) => ({ ...previous, [field]: value }));
+                }} />
+              </label>
+            ))}
+            <label>Watch words, one per line
+              <textarea rows={4} value={watchWords} onChange={(event) => setWatchWords(event.currentTarget.value)} />
             </label>
-          ))}
-          <label>Watch words, one per line
-            <textarea rows={4} value={watchWords} onChange={(event) => setWatchWords(event.currentTarget.value)} />
-          </label>
+          </div>
           <details>
             <summary>Voice reference chapters ({included.filter((row) => guidance.voiceReferenceKeys.includes(row.key)).length})</summary>
             <p className="muted">Chapters that sound the way you want the book to sound.</p>

@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { z } from "zod";
 import { containsQuote, squeeze, visibleText } from "./quote-match";
+import { splitCharacter, titleTerms } from "./schema/titles";
 import {
   findingsOutputSchema, findingTypes, isProseKind, proseContextSchema, wasDismissed,
   type FindingOutput, type ProseContext, type ProseKind,
@@ -238,6 +239,43 @@ export async function checkRun(runDirectory: string): Promise<RunCheck> {
   return { problems, request, context, output: { book, chapters } };
 }
 
+/**
+ * A scene has a day or a period, and both follow storyOrder: periods come before every day, and a later
+ * day never has an earlier number. Scenes carried from before are only compared against what is written now.
+ */
+function checkStoryTime(chapters: Map<string, ChapterOutput>, scenes: { id: string }[], previous: RunContext["previous"],
+  report: (file: string, at: (string | number)[], message: string) => void) {
+  const written = new Map([...chapters].flatMap(([chapterId, chapter]) => chapter.scenes.map((scene, index) =>
+    [scene.id, { scene, file: `out/chapters/${chapterId}.json`, index }] as const)));
+  const carried = new Map((previous.scenes ?? []).map((scene) => [scene.id, scene]));
+  for (const { scene, file, index } of written.values()) {
+    const at = (field: string) => ["scenes", index, field];
+    if (scene.storyPeriod && scene.storyDay !== undefined) report(file, at("storyDay"), "Give a storyDay or a storyPeriod, not both.");
+    if (scene.storyOrder === undefined && (scene.storyPeriod || scene.storyDay !== undefined)) {
+      report(file, at("storyOrder"), "A scene with a day or a period needs a storyOrder too.");
+    }
+  }
+  const timed = scenes.flatMap(({ id }) => {
+    const scene = written.get(id)?.scene ?? carried.get(id);
+    const day = scene?.storyPeriod ? -Infinity : scene?.storyDay;
+    return scene?.storyOrder === undefined || day === undefined ? [] : [{ id, order: scene.storyOrder, day }];
+  }).sort((a, b) => a.order - b.order || a.day - b.day);
+  const said = ({ id, order, day }: (typeof timed)[number]) =>
+    `"${id}" (storyOrder ${order}, ${day === -Infinity ? "a period before the story" : `storyDay ${day}`})`;
+  let latest: (typeof timed)[number] | undefined;
+  let before: (typeof timed)[number] | undefined;
+  for (const entry of timed) {
+    const clash = latest && entry.day < latest.day ? latest
+      : before && before.order === entry.order && before.day !== entry.day ? before : undefined;
+    const mine = written.get(entry.id) ?? (clash && written.get(clash.id));
+    if (clash && mine) {
+      report(mine.file, ["scenes", mine.index, "storyOrder"], `Days must follow storyOrder, with periods before every day: ${said(clash)} and ${said(entry)} disagree.`);
+    }
+    if (!latest || entry.day > latest.day) latest = entry;
+    before = entry;
+  }
+}
+
 function checkRecords(request: RunRequest, context: RunContext, book: BookOutput, chapters: Map<string, ChapterOutput>,
   texts: Map<string, string>, problems: Problem[]) {
   const previous = context.previous;
@@ -334,6 +372,17 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   }
   // A new record with the name of one the author added would show up twice.
   const same = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  // The same character with or without the title written.
+  const terms = titleTerms(book.glossary, added.glossary);
+  const person = (record: unknown) => {
+    const { name, title } = splitCharacter(record as { name?: string; title?: string }, terms);
+    return { name: same(name), title: same(title) };
+  };
+  const alike = (list: string, mine: Record<string, unknown>, theirs: Record<string, unknown>, name: string) => {
+    if (list !== "characters") return same(mine[name]) === same(theirs[name]);
+    const [a, b] = [person(mine), person(theirs)];
+    return a.name === b.name && (!a.title || !b.title || a.title === b.title);
+  };
   const named = [
     { list: "characters" as const, records: book.characters, mine: added.characters, name: "name" },
     { list: "glossary" as const, records: book.glossary, mine: added.glossary, name: "term" },
@@ -345,7 +394,7 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   for (const { list, records, mine, name } of named) {
     const earlier = new Set((previous[list] ?? []).map(({ id }) => id));
     records.forEach((record, index) => {
-      const twin = mine.find((entry) => entry.id.startsWith("a-") && same(entry[name]) === same((record as Record<string, unknown>)[name]));
+      const twin = mine.find((entry) => entry.id.startsWith("a-") && alike(list, entry, record as Record<string, unknown>, name));
       if (twin && !earlier.has(record.id)) {
         inBook([list, index], `The author already added "${(record as Record<string, unknown>)[name]}" as "${twin.id}". Leave this record out and refer to "${twin.id}".`);
       }
@@ -376,6 +425,9 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   });
 
   book.characters.forEach((character, index) => {
+    if (character.title && (character.name === character.title || character.name.startsWith(`${character.title} `))) {
+      inBook(["characters", index, "name"], `Leave the title "${character.title}" out of the name: the app puts them together.`);
+    }
     character.turningPoints.forEach(({ sceneId }, position) => {
       if (!order.has(sceneId)) inBook(["characters", index, "turningPoints", position, "sceneId"], `Unknown scene "${sceneId}".`);
     });
@@ -406,6 +458,7 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   }
 
   checkStory(book, order, characters, inBook);
+  checkStoryTime(chapters, scenes, previous, report);
   // A chapter read again for its story details has to come back with them.
   for (const { id, backfill } of request.chapters) {
     if (!backfill) continue;
@@ -414,6 +467,10 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
         if (scene[field] === undefined || scene[field] === "") {
           report(`out/chapters/${id}.json`, ["scenes", index, field], `This run adds story details: give every scene a ${field}.`);
         }
+      }
+      if (scene.storyDay === undefined && !scene.storyPeriod) {
+        report(`out/chapters/${id}.json`, ["scenes", index, "storyDay"],
+          "This run adds story details: give every scene a storyDay, or a storyPeriod if it is backstory.");
       }
     });
   }

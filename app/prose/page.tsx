@@ -48,6 +48,7 @@ export default async function ProsePage() {
   for (const finding of ai?.findings ?? []) {
     if (!finding.dismissed && finding.verdict !== "intentional") open.set(finding.chapterId, (open.get(finding.chapterId) ?? 0) + 1);
   }
+  const raised = new Set(ai?.findings.map(({ chapterId }) => chapterId));
   const noted = Boolean(ai?.findings.length);
   const spikes = chapters.flatMap((chapter) => {
     const overused = stats.get(chapter.id)?.overused;
@@ -55,7 +56,7 @@ export default async function ProsePage() {
   });
 
   return (
-    <>
+    <div className="wide">
       <header className="page-heading">
         <h1>Prose</h1>
         <p className="lede">Counted from your text on this computer, without AI. These are things to look at, not faults, and there is no score.</p>
@@ -117,7 +118,7 @@ export default async function ProsePage() {
                             ))}
                           </>
                         ) : <td colSpan={metrics.length + 3} className="muted">Text not readable</td>}
-                        {noted && <td>{open.get(chapter.id) ? <Link href={`/prose/${chapter.id}#ai`}>{open.get(chapter.id)}</Link> : ""}</td>}
+                        {noted && <td>{raised.has(chapter.id) ? <Link href={`/prose/${chapter.id}#ai`}>{open.get(chapter.id) ?? 0}</Link> : ""}</td>}
                       </tr>
                     );
                   })}
@@ -155,68 +156,70 @@ export default async function ProsePage() {
             </ol>
           </section>
 
-          <section className="panel" aria-labelledby="consistency-heading">
-            <h2 id="consistency-heading">Consistency</h2>
-            {!book.inconsistencies.length && <p className="muted">No mixed spellings, hyphenation, capitals or name variants found.</p>}
-            {kinds.map(({ type, label }) => {
-              const items = book.inconsistencies.filter((item) => item.type === type);
-              return items.length > 0 && (
-                <details key={type} className="prose-group">
-                  <summary>{label} ({items.length})</summary>
-                  <ul className="prose-items" role="list">
-                    {items.map((item) => {
-                      const found = sentencesFor(item, flags);
-                      const word = (type === "name" ? item.forms.at(-1)! : item.forms[0]).form.toLowerCase();
-                      return (
-                        <li key={item.forms.map(({ form }) => form).join("|")}>
-                          <WordButton editing={editing} list="ignored" word={word}>
-                            <strong>{item.forms.map(({ form, count }) => `${form} (${count})`).join(" · ")}</strong>
-                          </WordButton>
-                          {item.note && <p className="muted small">{item.note}</p>}
-                          {found.length > 0 && (
-                            <details>
-                              <summary>{found.length === 1 ? "1 sentence" : `${found.length} sentences`}</summary>
-                              <Sentences flags={found.slice(0, 8)} titles={titles} />
-                              {found.length > 8 && <p className="muted small">The first 8 are shown.</p>}
-                            </details>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </details>
-              );
-            })}
-          </section>
+          <div className="pair">
+            <section className="panel" aria-labelledby="consistency-heading">
+              <h2 id="consistency-heading">Consistency</h2>
+              {!book.inconsistencies.length && <p className="muted">No mixed spellings, hyphenation, capitals or name variants found.</p>}
+              {kinds.map(({ type, label }) => {
+                const items = book.inconsistencies.filter((item) => item.type === type);
+                return items.length > 0 && (
+                  <details key={type} className="prose-group">
+                    <summary>{label} ({items.length})</summary>
+                    <ul className="prose-items" role="list">
+                      {items.map((item) => {
+                        const found = sentencesFor(item, flags);
+                        const word = (type === "name" ? item.forms.at(-1)! : item.forms[0]).form.toLowerCase();
+                        return (
+                          <li key={item.forms.map(({ form }) => form).join("|")}>
+                            <WordButton editing={editing} list="ignored" word={word}>
+                              <strong>{item.forms.map(({ form, count }) => `${form} (${count})`).join(" · ")}</strong>
+                            </WordButton>
+                            {item.note && <p className="muted small">{item.note}</p>}
+                            {found.length > 0 && (
+                              <details>
+                                <summary>{found.length === 1 ? "1 sentence" : `${found.length} sentences`}</summary>
+                                <Sentences flags={found.slice(0, 8)} titles={titles} />
+                                {found.length > 8 && <p className="muted small">The first 8 are shown.</p>}
+                              </details>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
+                );
+              })}
+            </section>
 
-          <section className="panel" aria-labelledby="repeats-heading">
-            <h2 id="repeats-heading">Repetition</h2>
-            <details className="prose-group">
-              <summary>Phrases used five times or more ({book.phrases.length})</summary>
-              {book.phrases.length ? (
-                <p className="prose-terms">{book.phrases.map(({ phrase, count }) => (
-                  <WordButton key={phrase} editing={editing} list="ignored" word={phrase}>{phrase} <b>{count}</b></WordButton>
-                ))}</p>
-              ) : <p className="muted">No phrase is repeated that often.</p>}
-            </details>
-            <details className="prose-group">
-              <summary>Words a chapter leans on more than the rest of the book ({spikes.length} chapters)</summary>
-              {spikes.length ? (
-                <ul className="prose-items" role="list">
-                  {spikes.map((chapter) => (
-                    <li key={chapter.id}>
-                      <Link href={`/prose/${chapter.id}?show=overused#detail`}>{titles.get(chapter.id)}</Link>
-                      <p className="muted small">{chapter.overused.map(({ word, count }) => `${word} (${count})`).join(", ")}</p>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="muted">Nothing stands out.</p>}
-            </details>
-          </section>
+            <section className="panel" aria-labelledby="repeats-heading">
+              <h2 id="repeats-heading">Repetition</h2>
+              <details className="prose-group">
+                <summary>Phrases used five times or more ({book.phrases.length})</summary>
+                {book.phrases.length ? (
+                  <p className="prose-terms">{book.phrases.map(({ phrase, count }) => (
+                    <WordButton key={phrase} editing={editing} list="ignored" word={phrase}>{phrase} <b>{count}</b></WordButton>
+                  ))}</p>
+                ) : <p className="muted">No phrase is repeated that often.</p>}
+              </details>
+              <details className="prose-group">
+                <summary>Words a chapter leans on more than the rest of the book ({spikes.length} chapters)</summary>
+                {spikes.length ? (
+                  <ul className="prose-items" role="list">
+                    {spikes.map((chapter) => (
+                      <li key={chapter.id}>
+                        <Link href={`/prose/${chapter.id}?show=overused#detail`}>{titles.get(chapter.id)}</Link>
+                        <p className="muted small">{chapter.overused.map(({ word, count }) => `${word} (${count})`).join(", ")}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="muted">Nothing stands out.</p>}
+              </details>
+            </section>
+          </div>
 
           <WatchList editing={editing} watch={watch} ignored={ignored} />
         </div>
       )}
-    </>
+    </div>
   );
 }

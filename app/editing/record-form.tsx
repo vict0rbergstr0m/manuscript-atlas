@@ -354,3 +354,32 @@ export function PickForm({ editor, type, source, label, submit, options, confirm
     </form>
   );
 }
+
+/** One value that is an action of its own: the gap before a scene, or a period's name. */
+export function ValueForm({ editor, change, label, submit, value }: {
+  editor: FileEditor;
+  change: { type: "gap"; sceneId: string } | { type: "renamePeriod"; from: string };
+  label: string;
+  submit: string;
+  value: string;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const edit = useAction(editor);
+  const current = (draft ?? value).trim();
+  const number = change.type === "gap";
+  return (
+    <form className="pick-form" onSubmit={async (event) => {
+      event.preventDefault();
+      if (!current || current === value) return;
+      const done = await edit.run(change.type === "gap" ? { ...change, days: Number(current) } : { ...change, to: current }, "Saved.");
+      if (done) setDraft(undefined);
+    }}>
+      <label>{label}
+        <input type={number ? "number" : "text"} min={number ? 0 : undefined} step={number ? 1 : undefined} value={draft ?? value}
+          disabled={edit.busy} onChange={(event) => setDraft(event.currentTarget.value)} />
+      </label>
+      <button type="submit" className="map-control" disabled={edit.busy || !current || current === value}>{submit}</button>
+      <Notice edit={edit} />
+    </form>
+  );
+}

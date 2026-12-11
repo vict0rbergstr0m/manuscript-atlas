@@ -49,7 +49,7 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
     width += chapterWidth;
 
     const pov = [...new Set(chapterScenes.map((scene) => scene.povId))]
-      .flatMap((id) => characters.find((character) => character.id === id)?.name ?? []);
+      .flatMap((id) => characters.filter((character) => character.id === id).map(fullName));
     const chapterNotes = notes.chapter.get(chapter.id) ?? 0;
     return {
       id: chapter.id, title: chapter.title, summary: chapter.summary, wordCount: chapter.wordCount,
@@ -91,10 +91,11 @@ export function buildTimeline(data: Manuscript, notes: ReturnType<typeof unresol
 
   return {
     chapters: chapterNodes, acts, lanes: trackLanes, connections, width, laneHeight,
-    characters: characters.map(({ id, name }) => ({ id, name })),
+    characters: characters.map((character) => ({ id: character.id, name: fullName(character) })),
   };
 }
 
 export type TimelineModel = ReturnType<typeof buildTimeline>;
 import { chapterAppearances } from "../lib/chapter-appearances";
 import type { buildPlaces } from "../lib/places";
+import { fullName } from "../lib/schema/titles";

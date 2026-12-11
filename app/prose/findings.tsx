@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { FindingView } from "../../lib/prose/findings-view";
 import { triageTypes } from "../../lib/prose/triage";
 import type { Verdict } from "../../lib/schema/findings";
+import { openFindings } from "../../lib/story";
 import { CopyRewrite, DismissButton } from "./finding-buttons";
 import type { Editing } from "./words";
 
@@ -46,8 +47,11 @@ export function FindingCard({ finding, editing, names }: { finding: FindingView;
   const { context, rewrite, otherQuote, otherChapterId, needs } = finding;
   const story = finding.kind === "continuity" || finding.kind === "plot-logic";
   const about = finding.quote.length > 60 ? `${finding.quote.slice(0, 60)}…` : finding.quote;
+  const passage = context
+    ? <p className="finding-text">{context.before}<mark>{context.quote}</mark>{context.after}</p>
+    : <blockquote className="finding-text">{finding.quote}</blockquote>;
   return (
-    <li className="finding" id={finding.id}>
+    <li className={story ? "finding finding-story" : "finding"} id={finding.id}>
       <p className="finding-head small">
         {names.chapters && <Link href={story ? `/chapters/${finding.chapterId}` : `/prose/${finding.chapterId}#${finding.id}`}>{names.chapters.get(finding.chapterId) ?? finding.chapterId}</Link>}
         <b>{labels[finding.type] ?? finding.type}</b>
@@ -55,13 +59,40 @@ export function FindingCard({ finding, editing, names }: { finding: FindingView;
         {finding.verdict && <VerdictChip verdict={finding.verdict} />}
         {finding.stale && <span className="status">Text changed</span>}
       </p>
-      {context
-        ? <p className="finding-text">{context.before}<mark>{context.quote}</mark>{context.after}</p>
-        : <blockquote className="finding-text">{finding.quote}</blockquote>}
-      <p className="finding-comment">{finding.comment}</p>
-      {needs && <p className="small">To answer it, the book would need: {needs}</p>}
-      {otherQuote && (
-        <p className="small muted">{finding.kind === "continuity" ? "Disagrees with" : "Compare"}{otherChapterId && names.chapters?.get(otherChapterId) ? ` (${names.chapters.get(otherChapterId)})` : ""}: “{otherQuote}”</p>
+      {story ? (
+        <>
+          <p className="finding-comment">{finding.comment}</p>
+          <div className="finding-pair">
+            <figure>
+              <figcaption className="small muted">{names.chapters?.get(finding.chapterId) ?? "The passage"}</figcaption>
+              {passage}
+            </figure>
+            {otherQuote && (
+              <figure>
+                <figcaption className="small muted">
+                  {finding.kind === "continuity" ? "Disagrees with" : "Compare"}
+                  {otherChapterId && names.chapters?.get(otherChapterId) ? ` (${names.chapters.get(otherChapterId)})` : ""}
+                </figcaption>
+                <blockquote className="finding-text">{otherQuote}</blockquote>
+              </figure>
+            )}
+            {needs && (
+              <div>
+                <p className="small muted">To answer it, the book would need</p>
+                <p className="small">{needs}</p>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          {passage}
+          <p className="finding-comment">{finding.comment}</p>
+          {needs && <p className="small">To answer it, the book would need: {needs}</p>}
+          {otherQuote && (
+            <p className="small muted">Compare{otherChapterId && names.chapters?.get(otherChapterId) ? ` (${names.chapters.get(otherChapterId)})` : ""}: “{otherQuote}”</p>
+          )}
+        </>
       )}
       {rewrite && (
         <div className="finding-rewrite">
@@ -81,7 +112,7 @@ function List({ findings, ...rest }: { findings: FindingView[]; editing?: Editin
 
 /** Open findings first; those judged intentional and those dismissed are folded away. */
 export function FindingGroups({ findings, ...rest }: { findings: FindingView[]; editing?: Editing; names: Names }) {
-  const open = findings.filter((finding) => !finding.dismissed && finding.verdict !== "intentional");
+  const open = openFindings(findings);
   const intentional = findings.filter((finding) => !finding.dismissed && finding.verdict === "intentional");
   const dismissed = findings.filter((finding) => finding.dismissed);
   return (

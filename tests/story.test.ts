@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import demo from "../examples/lantern-archive.json";
-import { storyBible } from "../lib/bible";
+import { bibleModel, storyBible } from "../lib/bible";
 import { saveManuscriptEdit } from "../lib/manuscript-edits";
 import { applyProseRun, loadProseRun, prepareProseRun } from "../lib/prose-runs";
 import { viewFindings } from "../lib/prose/findings-view";
@@ -11,7 +11,11 @@ import { dismissedRecord, type Finding } from "../lib/schema/findings";
 import { editActionSchema, type EditAction } from "../lib/schema/edit-actions";
 import { validateManuscript, type Manuscript } from "../lib/schema/manuscript";
 import type { BookOutput, ChapterOutput } from "../lib/schema/run";
-import { absences, chronology, knowledge, objectTracking, threads } from "../lib/story";
+import {
+  absenceOrders, absences, chapterRange, characterOverview, chronology, knowledge, knowledgeColumns, objectStretches, objectTracking, openFindings,
+  threads, threadSpan, timeline,
+} from "../lib/story";
+import { gapLabel } from "../lib/schema/story-time";
 import {
   answer, apply, arrivalOutput, at, bookOutput, firstRun, master, open, problems, read, request, runDirectory, scene, tideOutput, useRunProject,
 } from "./run-project";
@@ -28,8 +32,8 @@ const book = (extra: Partial<BookOutput> = {}) => bookOutput({
 const detailed = (): ChapterOutput[] => {
   const [first, second] = [arrivalOutput(), tideOutput()];
   first.scenes[0] = { ...first.scenes[0], purpose: "Opens.", conflict: "None yet.", outcome: "Loss.", openingHook: "Quay.",
-    closingHook: "Gone.", storyOrder: 20, storyTime: "Dusk", storyCertainty: "stated" };
-  second.scenes[0] = { ...second.scenes[0], purpose: "Turns.", storyOrder: 10 };
+    closingHook: "Gone.", storyOrder: 20, storyDay: 1, storyTime: "Dusk", storyCertainty: "stated" };
+  second.scenes[0] = { ...second.scenes[0], purpose: "Turns.", storyOrder: 10, storyPeriod: "Childhood" };
   return [first, second];
 };
 
@@ -105,6 +109,7 @@ describe("story details in analysis runs", () => {
     expect(await readFile(path.join(runDirectory(id), "prompt.md"), "utf8")).toContain("add the story details");
     await answer(id, bookOutput(), [arrivalOutput(), tideOutput()]);
     expect((await problems(id)).join("\n")).toContain("give every scene a storyOrder");
+    expect((await problems(id)).join("\n")).toContain("give every scene a storyDay");
     await answer(id, book(), detailed());
     expect(await problems(id)).toEqual([]);
     await apply(id);
@@ -229,6 +234,64 @@ describe("derived views", () => {
     expect(unplaced.map(({ scene }) => scene.id)).toEqual(["d"]);
   });
 
+  it("lays out undated scenes by story order and chapter, without labels", () => {
+    const manuscript = data();
+    manuscript.acts = [{ id: "act", title: "Act", startChapterId: "two", endChapterId: "four" }];
+    manuscript.scenes = manuscript.scenes.map((scene) => ({ ...scene,
+      storyTime: { a: "Monday", b: "Friday", c: "Tuesday" }[scene.id] }));
+    manuscript.scenes.push({ ...manuscript.scenes[0], id: "e", storyOrder: 30, storyTime: "Friday" });
+    const result = timeline(manuscript);
+    expect(result.points.map(({ id, order, back }) => [id, order, back]))
+      .toEqual([["a", 0, false], ["e", 2, false], ["b", 2, false], ["c", 1, true]]);
+    expect(result.rows.map(({ kind, label }) => [kind, label])).toEqual(Array(3).fill(["undated", undefined]));
+    expect(result.undated).toBe(4);
+    // Two scenes need more room than one; points sit inside their own chapter's column.
+    expect(result.width).toBe(36 + 28 + 28);
+    expect(result.points[0].x).toBeCloseTo(9 / 92 * 100);
+    expect(result.columns.map(({ number }) => number)).toEqual([1, 2, 3]);
+    expect(result.acts[0].x).toBeCloseTo(36 / 92 * 100);
+    expect(result.acts[0].width).toBeCloseTo(56 / 92 * 100);
+    expect(result.reading[0].when).toBe("Monday – Friday");
+    expect(result.story.map(({ number, scenes }) => [number, scenes.map(({ id }) => id)]))
+      .toEqual([[1, ["a"]], [3, ["c"]], [1, ["e"]], [2, ["b"]]]);
+    expect(result.unplaced.map(({ id }) => id)).toEqual(["d"]);
+  });
+
+  it("lays out days with breaks, times of day, periods below and undated scenes last", () => {
+    const manuscript = data();
+    const base = manuscript.scenes[0];
+    const scene = (id: string, chapterId: string, extra: Partial<typeof base>) =>
+      ({ ...base, id, chapterId, storyOrder: undefined, ...extra });
+    manuscript.scenes = [
+      scene("late", "one", { storyDay: 25, storyOrder: 60 }),
+      scene("night", "one", { storyDay: 1, timeOfDay: "night", storyOrder: 40 }),
+      scene("morning", "two", { storyDay: 1, timeOfDay: "morning", storyOrder: 30, approximate: true }),
+      scene("youth", "two", { storyPeriod: "Youth", storyOrder: 5 }),
+      scene("war", "three", { storyPeriod: "The war", storyOrder: 10 }),
+      scene("next", "three", { storyDay: 2, storyOrder: 50 }),
+      scene("loose", "four", { storyOrder: 45 }),
+    ];
+    const result = timeline(manuscript);
+    expect(result.rows.map(({ kind, label }) => [kind, label])).toEqual([
+      ["day", "Day 25"], ["gap", "about 3 weeks"], ["day", "Day 2"], ["day", "Day 1"],
+      ["heading", "Before the story"], ["period", "The war"], ["period", "Youth"],
+      ["heading", "No day yet"], ["undated", undefined],
+    ]);
+    const y = Object.fromEntries(result.points.map((point) => [point.id, point.y]));
+    expect(y.night).toBeLessThan(y.morning);
+    expect(y.next).toBeLessThan(y.night);
+    expect(y.war).toBeLessThan(y.youth);
+    expect(result.points.map(({ id, back }) => [id, back])).toEqual([["late", false], ["night", true], ["morning", true],
+      ["youth", true], ["war", true], ["next", true], ["loose", true]]);
+    expect(result.reading.map(({ when }) => when)).toEqual(["Days 1–25", "Youth, Day 1", "The war, Day 2", undefined]);
+    expect(result.points[2].when).toBe("about Day 1, morning");
+    // The author's order of periods wins over story order.
+    expect(timeline({ ...manuscript, periodOrder: ["The war", "Youth"] }).rows.filter(({ kind }) => kind === "period")
+      .map(({ label }) => label)).toEqual(["Youth", "The war"]);
+    expect([gapLabel(3), gapLabel(21), gapLabel(100), gapLabel(800)]).toEqual(["3 days", "about 3 weeks", "about 3 months", "about 2 years"]);
+    expect(storyBible(manuscript)).toContain("**two** (Youth, Day 1)");
+  });
+
   it("groups threads and follows knowledge and objects as of a chapter", () => {
     expect(threads(data()).paid[0].chaptersBetween).toBe(2);
     expect(threads(data()).abandoned.map(({ id }) => id)).toEqual(["u"]);
@@ -249,6 +312,40 @@ describe("derived views", () => {
     expect(absences(partial)[0].gaps).toEqual([{ from: 3, to: 3, length: 1 }]);
   });
 
+  it("places setups on the chapter axis", () => {
+    const { paid, abandoned } = threads(data());
+    expect(threadSpan(paid[0], 4)).toEqual({ from: 1, to: 3 });
+    expect(threadSpan(abandoned[0], 4)).toEqual({ from: 2, to: 2 });
+    expect(threadSpan({ ...paid[0], status: "open" }, 4)).toEqual({ from: 1, to: 4 });
+    // A payoff the author moved before the setup still draws between the two.
+    expect(threadSpan({ ...paid[0], opened: paid[0].closed, closed: paid[0].opened }, 4)).toEqual({ from: 1, to: 3 });
+    expect(threadSpan({ ...paid[0], opened: undefined }, 4)).toBeUndefined();
+    expect([chapterRange({ from: 2, to: 2 }), chapterRange({ from: 2, to: 5 })]).toEqual(["2", "2–5"]);
+  });
+
+  it("lists the characters of the facts, the chosen one first", () => {
+    expect(knowledgeColumns(data()).map(({ id }) => id)).toEqual(["x", "y"]);
+    expect(knowledgeColumns(data(), "y").map(({ id }) => id)).toEqual(["y", "x"]);
+    expect(knowledgeColumns(data(), "z").map(({ id }) => id)).toEqual(["z", "x", "y"]);
+  });
+
+  it("stretches an object from each appearance to the next or the cutoff", () => {
+    const [cup] = objectTracking(data());
+    expect(objectStretches(cup.events, 4).map(({ from, to, holderId, state }) => [from, to, holderId, state]))
+      .toEqual([[1, 2, undefined, "full"], [3, 4, "y", undefined]]);
+    const twice = objectTracking({ ...data(), objects: [{ id: "o", name: "Cup",
+      events: [{ sceneId: "a", state: "full" }, { sceneId: "a", holderId: "x" }] }] });
+    expect(twice[0].events).toHaveLength(2);
+    expect(objectStretches(twice[0].events, 2)).toMatchObject([{ from: 1, to: 2, holderId: "x", events: [{}, {}] }]);
+    expect(objectStretches([], 4)).toEqual([]);
+  });
+
+  it("orders absences both ways and counts findings still open", () => {
+    expect(absenceOrders(absences(data()))).toEqual({ gap: ["x", "y"], appearances: ["y", "x"] });
+    const findings = [{ dismissed: false }, { dismissed: true }, { dismissed: false, verdict: "intentional" }, { dismissed: false, verdict: "unsure" }];
+    expect(openFindings(findings)).toEqual([findings[0], findings[3]]);
+  });
+
   it("writes a bible without later chapters", () => {
     const early = storyBible(data(), "two");
     expect(early).toContain("through chapter 2 of 4");
@@ -257,6 +354,29 @@ describe("derived views", () => {
     const whole = storyBible(data());
     expect(whole).toContain("Latest state: Xan at the end");
     expect(whole).toContain("paid off in Ch. 3, Sc. 1: It was Zed.");
+  });
+
+  it("filters the bible page and its Markdown in one place", () => {
+    const late = /About three|wants|at the end|The secret|It was Zed|"name":"Zed"|The end\./;
+    const early = bibleModel(data(), "two");
+    expect(JSON.stringify(early)).not.toMatch(late);
+    expect(early.characters.every((character) => !("goal" in character))).toBe(true);
+    // Everything the page can list is in the export, and the export is written from nothing else.
+    for (const through of [undefined, ...data().chapters.map(({ id }) => id)]) {
+      const model = bibleModel(data(), through);
+      const headings = [...storyBible(data(), through).matchAll(/^### (.*)$/gm)].map((match) => match[1]);
+      expect(headings).toEqual([...model.characters.map(({ name }) => name), ...model.places.map(({ name }) => name),
+        ...model.plots.map(({ title }) => title), ...model.objects.map(({ name }) => name)]);
+      expect(model.chapters).toHaveLength(through ? data().chapters.findIndex(({ id }) => id === through) + 1 : data().chapters.length);
+    }
+    expect(JSON.stringify(bibleModel(data()))).toMatch(late);
+  });
+
+  it("derives what a character’s page shows", () => {
+    const overview = characterOverview(data(), "y");
+    expect(overview.scenes.length).toBe(overview.chapters.flatMap(({ scenes }) => scenes).length);
+    expect(overview.chapters).toHaveLength(data().chapters.length);
+    expect(overview.holds).toEqual([{ id: expect.any(String), name: "Cup", chapters: [3], now: true }]);
   });
 
   it("has a valid demo with the new data", () => {

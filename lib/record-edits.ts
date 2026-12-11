@@ -7,7 +7,9 @@ import {
   bookKey, findRecord, recordDefaults, parseKey, readField, recordSchema, records, sameValue, schemas, writeField, type Kind,
 } from "./schema/merge";
 import { mappedPlaceId, placeKey, uniqueNames } from "./schema/place-names";
-import { sceneStoryShape } from "./schema/story";
+import { authorTimelineSchema, sceneStoryShape, type AuthorTimeline } from "./schema/story";
+import { dayShifts, inDayOrder, orderPeriods } from "./schema/story-time";
+import { splitName, titleTerms } from "./schema/titles";
 
 export class ManuscriptEditError extends Error {}
 
@@ -28,7 +30,7 @@ const editable: Record<Kind | "book", string[]> = {
   chapter: ["summary", "mentionedPlaces", "primaryLocationId", "readingExperience.tension", "readingExperience.pace"],
   scene: ["title", "povId", "characterIds", "time", "place", "locationId", "goal", "change", "readerNote", "excerpt",
     ...Object.keys(sceneStoryShape)],
-  character: ["name", "aliases", "role", "startingSituation", "goal", "pressure", "latestState"],
+  character: ["title", "name", "aliases", "role", "startingSituation", "goal", "pressure", "latestState"],
   location: ["name", "aliases"],
   glossary: ["term", "definition", "aliases", "details", "visibleFromChapterId"],
   plot: ["title", "category", "characterIds"],
@@ -57,6 +59,7 @@ function prepare(author: Author) {
   author.removed ??= [];
   author.merged ??= {};
   author.placeDetails ??= {};
+  author.timeline = authorTimelineSchema.parse(author.timeline ?? {});
 }
 
 function text(input: unknown) {
@@ -77,12 +80,19 @@ function normalize(kind: Kind | "book", field: string, input: unknown): unknown 
     return Object.fromEntries(field.startsWith("knows.") || field.startsWith("events.") ? entries.filter(([, value]) => value !== "") : entries);
   }
   const value = text(input);
+  if (field === "storyDay" && value !== "") {
+    const day = Number(value);
+    if (!Number.isInteger(day)) throw new ManuscriptEditError("Story day is a whole number.");
+    return day;
+  }
+  if (field === "approximate" && value !== "") return value === true || value === "yes";
   if (field === "storyOrder" && value !== "") {
     const order = Number(value);
     if (!Number.isFinite(order)) throw new ManuscriptEditError("Story order is a number.");
     return order;
   }
-  return value === "" && clearable.has(field) ? null : value;
+  // A plot's or thread's title is its name; a character's is optional.
+  return value === "" && (clearable.has(field) || (kind === "character" && field === "title")) ? null : value;
 }
 
 function checkReferences({ view, setup }: Layers, field: string, value: unknown) {
@@ -184,6 +194,25 @@ function dropOverride({ author }: Layers, key: string, field: string) {
   if (!Object.keys(fields).length) delete author.overrides[key];
 }
 
+/**
+ * Before a character's title changes: a title still sitting in the stored name is taken out of it, so that
+ * a cleared or corrected title stays as the author left it.
+ */
+function separateTitle(layers: Layers, key: string, field: string, changed: Values) {
+  const terms = titleTerms(layers.view.glossary);
+  const own = ownRecord(layers, key);
+  if (own) {
+    if ((field === "title" || field === "name") && !Object.hasOwn(own, "title")) Object.assign(own, splitName(String(own.name), terms));
+    return;
+  }
+  const edit = layers.author.overrides[key]?.name;
+  if (field !== "title" || Object.hasOwn(changed, "name") || typeof edit?.value !== "string") return;
+  const written = splitName(edit.value, terms);
+  if (!written.title) return;
+  if (written.name === findRecord(layers.analysis, key)?.name) dropOverride(layers, key, "name");
+  else edit.value = written.name;
+}
+
 function setValues(layers: Layers, requested: string, values: Values) {
   const { view, analysis, author } = layers;
   let key = requested;
@@ -207,6 +236,10 @@ function setValues(layers: Layers, requested: string, values: Values) {
   const schema = recordSchema(key);
   if (!record || !schema) throw new ManuscriptEditError(gone);
   const kind = key === bookKey ? "book" : parseKey(key)!.kind;
+
+  if (kind === "scene" && fields.storyDay && fields.storyPeriod) {
+    throw new ManuscriptEditError("Give a story day or a period before the story, not both.");
+  }
 
   for (const [field, input] of Object.entries(fields)) {
     const items = itemFields[kind];
@@ -235,6 +268,7 @@ function setValues(layers: Layers, requested: string, values: Values) {
       stored.formerNames = uniqueNames([...(stored.formerNames as string[] | undefined) ?? [], String(record.name)]);
     }
 
+    if (kind === "character") separateTitle(layers, key, field, fields);
     const own = ownRecord(layers, key);
     if (own) {
       replace(own, writeField(own, field, value));
@@ -242,11 +276,18 @@ function setValues(layers: Layers, requested: string, values: Values) {
     } else {
       const base = kind === "location" ? storedLocation(layers, parseKey(key)!.id) : findRecord(analysis, key);
       const aiWas = readField(base, field);
+      const shown = kind === "scene" ? underTimeline(layers, parseKey(key)!.id, field, aiWas) : aiWas;
       // Setting the AI's own value back is a revert, unless a merge would then add to it again.
-      if (sameValue(value, aiWas) && !Object.values(author.merged).includes(key)) dropOverride(layers, key, field);
+      if (sameValue(value, shown) && !Object.values(author.merged).includes(key)) dropOverride(layers, key, field);
       else author.overrides[key] = { ...author.overrides[key], [field]: { value, aiWas: aiWas ?? null } };
     }
     replace(record, next);
+    // A day takes the place of a period and the other way round.
+    const other = field === "storyDay" ? "storyPeriod" : field === "storyPeriod" ? "storyDay" : undefined;
+    if (kind === "scene" && other && value !== null) {
+      dropOverride(layers, key, other);
+      delete record[other];
+    }
   }
 }
 
@@ -345,6 +386,104 @@ function discard({ author }: Layers, key: string) {
   }
 }
 
+function shiftsFor({ analysis, author }: Layers) {
+  const hidden = new Set(author.removed);
+  return dayShifts(analysis.scenes.filter(({ id }) => !hidden.has(`scene:${id}`)), author.timeline ?? {},
+    (id) => typeof author.overrides[`scene:${id}`]?.storyDay?.value === "number");
+}
+
+/** An AI value of a scene as the author's Day 1, gaps and period names show it. */
+function underTimeline(layers: Layers, sceneId: string, field: string, raw: unknown) {
+  if (field === "storyDay" && typeof raw === "number") return raw + (shiftsFor(layers).shifts.get(sceneId) ?? 0);
+  const names = layers.author.timeline?.periodNames ?? {};
+  return field === "storyPeriod" && typeof raw === "string" && Object.hasOwn(names, raw) ? names[raw] : raw;
+}
+
+/** Moves the days the author gave to single scenes along with the rest. */
+function movePins({ author }: Layers, by: number, includes: (sceneId: string) => boolean = () => true) {
+  if (!by) return;
+  for (const [key, fields] of Object.entries(author.overrides)) {
+    const day = fields.storyDay;
+    if (!key.startsWith("scene:") || typeof day?.value !== "number" || !includes(key.slice("scene:".length))) continue;
+    day.value += by;
+  }
+}
+
+function setDayOne(layers: Layers, sceneId: string | null) {
+  const timeline = layers.author.timeline;
+  const { base } = shiftsFor(layers);
+  if (sceneId === null) {
+    movePins(layers, base);
+    delete timeline.dayOne;
+    return;
+  }
+  const day = layers.view.scenes.find(({ id }) => id === sceneId)?.storyDay;
+  if (day === undefined) throw new ManuscriptEditError("Give the scene a story day first.");
+  movePins(layers, 1 - day);
+  timeline.dayOne = { sceneId, base: base + day - 1 };
+}
+
+/** The scenes with a day as the author sees them, earliest first. */
+function viewDays({ view }: Layers) {
+  return inDayOrder(view.chapters.flatMap(({ id }) => view.scenes.filter((scene) => scene.chapterId === id)));
+}
+
+function setGap(layers: Layers, sceneId: string, days: number | null) {
+  const timeline: AuthorTimeline = layers.author.timeline;
+  const seen = viewDays(layers);
+  const at = seen.findIndex(({ id }) => id === sceneId);
+  const stored = Object.hasOwn(timeline.gaps, sceneId) ? timeline.gaps[sceneId] : undefined;
+  if (at < 1 && (days !== null || !stored)) throw new ManuscriptEditError("There is no earlier day to count from.");
+  const { shifts, days: ai } = shiftsFor(layers);
+  const position = ai.findIndex(({ id }) => id === sceneId);
+  const earlier = ai.slice(0, Math.max(0, position));
+  const from = earlier.find(({ id }) => id === stored?.after) ?? earlier.at(-1);
+  const own = ai[position];
+  // What the AI has between the two, and what shows now.
+  const natural = own && from ? own.storyDay! - from.storyDay! : undefined;
+  const now = own && from ? natural! + shifts.get(own.id)! - shifts.get(from.id)! : undefined;
+  const by = days !== null ? days - (seen[at].storyDay! - seen[at - 1].storyDay!)
+    : natural !== undefined && now !== undefined ? natural - now : 0;
+  if (days === null || (from && natural !== undefined && now! + by === natural)) delete timeline.gaps[sceneId];
+  else if (from) timeline.gaps[sceneId] = { after: from.id, days: now! + by };
+  const later = new Set(seen.slice(Math.max(0, at)).map(({ id }) => id));
+  // A scene only you dated has nothing of the AI's to move: its own day does.
+  if (!own && at >= 0 && days !== null && !layers.author.overrides[`scene:${sceneId}`]?.storyDay) {
+    throw new ManuscriptEditError("Give the scene a story day first.");
+  }
+  if (at < 0) return;
+  // When Day 1 is on or after this scene it stays Day 1, so the earlier scenes are the ones that move.
+  const anchor = timeline.dayOne?.sceneId;
+  const holds = anchor && later.has(anchor) && ai.some(({ id }) => id === anchor)
+    && typeof layers.author.overrides[`scene:${anchor}`]?.storyDay?.value !== "number";
+  if (holds) movePins(layers, -by, (id) => !later.has(id));
+  else movePins(layers, by, (id) => later.has(id));
+}
+
+function renamePeriod(layers: Layers, from: string, to: string) {
+  const { analysis, author } = layers;
+  const timeline: AuthorTimeline = author.timeline;
+  if (!layers.view.scenes.some((scene) => scene.storyPeriod === from)) throw new ManuscriptEditError("That period is no longer in the project.");
+  const names = timeline.periodNames;
+  const sources = Object.keys(names).filter((name) => names[name] === from);
+  if (!Object.hasOwn(names, from) && analysis.scenes.some((scene) => scene.storyPeriod === from)) sources.push(from);
+  for (const source of sources) {
+    if (source === to) delete names[source];
+    else names[source] = to;
+  }
+  for (const fields of Object.values(author.overrides)) if (fields.storyPeriod?.value === from) fields.storyPeriod.value = to;
+  timeline.periodOrder = [...new Set(timeline.periodOrder.map((name) => name === from ? to : name))];
+}
+
+function movePeriod({ view, author }: Layers, name: string, earlier: boolean) {
+  const order = orderPeriods(view.scenes, author.timeline.periodOrder);
+  const at = order.indexOf(name);
+  const to = at + (earlier ? -1 : 1);
+  if (at < 0 || to < 0 || to >= order.length) throw new ManuscriptEditError("That period cannot move further.");
+  [order[at], order[to]] = [order[to], order[at]];
+  author.timeline.periodOrder = order;
+}
+
 /** Records one editing action in the author file. Returns the ID of the page to show, if it changed. */
 export function applyRecordEdit(layers: Layers, action: EditAction): string | undefined {
   prepare(layers.author);
@@ -375,6 +514,10 @@ export function applyRecordEdit(layers: Layers, action: EditAction): string | un
     author.added[list] = author.added[list].filter(({ id }) => id !== target.id);
     delete author.overrides[action.key];
   } else if (action.type === "reassign") reassign(layers, action.key, action.to);
+  else if (action.type === "dayOne") setDayOne(layers, action.sceneId);
+  else if (action.type === "gap") setGap(layers, action.sceneId, action.days);
+  else if (action.type === "renamePeriod") renamePeriod(layers, action.from, action.to);
+  else if (action.type === "movePeriod") movePeriod(layers, action.name, action.earlier);
   else discard(layers, action.key);
 }
 

@@ -1,7 +1,8 @@
 import type { Author, Setup } from "./layers";
 import type { Manuscript } from "./manuscript";
-import { bookKey, connectionId, merge, sameValue } from "./merge";
+import { bookKey, connectionId, merge, sameValue, splitTitles } from "./merge";
 import type { BookOutput } from "./run";
+import { fullName } from "./titles";
 
 export type FieldChange = { field: string; before: unknown; after: unknown };
 export type Section = {
@@ -10,7 +11,7 @@ export type Section = {
   changed: { id: string; label: string; fields: FieldChange[] }[];
   removed: { id: string; label: string; reason?: string; replacedBy?: string }[];
 };
-export type Conflict = { key: string; field: string; label: string; mine: unknown; ai: unknown };
+export type Conflict = { key: string; field: string; label: string; mine: unknown; ai: unknown; raw?: unknown };
 type Record_ = Record<string, unknown>;
 
 function section(title: string, before: object[], after: object[], label: (record: Record_) => unknown,
@@ -45,6 +46,9 @@ function canonical(value: unknown): unknown {
 
 /** What applying a run changes in the AI's records, and where that meets the author's edits. */
 export function reviewRun(setup: Setup, author: Author, previous: Partial<Manuscript>, next: Partial<Manuscript>, retired: BookOutput["retired"]) {
+  // Both sides with titles apart, so that writing them apart is not shown as a change.
+  const [old, fresh] = [splitTitles(previous), splitTitles(next)];
+  const called = (record: Record_) => fullName(record as { name: string; title?: string });
   const gone = new Map(retired.map((entry) => [entry.id, entry]));
   const titles = new Map(setup.chapters.map(({ id, title }) => [id, title]));
   const facts = (data: Partial<Manuscript>) => data.book ? [{ id: "book", ...data.book }] : [];
@@ -55,7 +59,7 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
     section("Book", facts(previous), facts(next), () => "The book", gone),
     section("Chapters", previous.chapters ?? [], next.chapters ?? [], (record) => titles.get(String(record.id)) ?? record.title, gone),
     section("Scenes", previous.scenes ?? [], next.scenes ?? [], title, gone),
-    section("Characters", previous.characters ?? [], next.characters ?? [], (record) => record.name, gone),
+    section("Characters", old.characters ?? [], fresh.characters ?? [], called, gone),
     section("Plotlines", previous.plotlines ?? [], next.plotlines ?? [], title, gone),
     section("Plot connections", previous.plotConnections ?? [], next.plotConnections ?? [], (record) => record.summary, gone, connection),
     section("Acts", previous.acts ?? [], next.acts ?? [], title, gone),
@@ -71,7 +75,7 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
   const names = new Map<string, string>([
     ...data.chapters.map((record) => [`chapter:${record.id}`, record.title] as const),
     ...data.scenes.map((record) => [`scene:${record.id}`, record.title] as const),
-    ...data.characters.map((record) => [`character:${record.id}`, record.name] as const),
+    ...data.characters.map((record) => [`character:${record.id}`, fullName(record)] as const),
     ...data.plotlines.map((record) => [`plot:${record.id}`, record.title] as const),
     ...(data.glossary ?? []).map((record) => [`glossary:${record.id}`, record.term] as const),
     ...data.acts.map((record) => [`act:${record.id}`, record.title] as const),
@@ -82,8 +86,9 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
     [bookKey, "The book"],
   ]);
   const conflicts: Conflict[] = Object.entries(provenance.records).flatMap(([key, { fields }]) =>
-    Object.entries(fields).filter(([, { conflict }]) => conflict).map(([field, { aiValue }]) => ({
+    Object.entries(fields).filter(([, { conflict }]) => conflict).map(([field, { aiValue, raw }]) => ({
       key, field, label: names.get(key) ?? key, mine: author.overrides[key]?.[field]?.value, ai: aiValue,
+      ...(raw === undefined ? {} : { raw }),
     })));
   return { sections, conflicts, orphans: provenance.orphans };
 }
@@ -93,14 +98,14 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
  * it is not asked again; using the AI's removes your edit.
  */
 export function settleConflicts(author: { overrides?: Author["overrides"] }, conflicts: Conflict[], useAi: Set<string>) {
-  for (const { key, field, ai } of conflicts) {
+  for (const { key, field, ai, raw } of conflicts) {
     const fields = author.overrides?.[key];
     if (!fields?.[field]) continue;
     if (useAi.has(conflictId({ key, field }))) {
       delete fields[field];
       if (!Object.keys(fields).length) delete author.overrides![key];
     } else {
-      fields[field] = { ...fields[field], aiWas: ai ?? null };
+      fields[field] = { ...fields[field], aiWas: raw ?? ai ?? null };
     }
   }
 }

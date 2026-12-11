@@ -5,6 +5,7 @@ import { scenesInChapter, type Manuscript } from "./manuscript";
 import { nameMatcher } from "./name-matches";
 import { placeHref, type buildPlaces } from "./places";
 import { readerText } from "./reader-text";
+import { fullName } from "./schema/titles";
 
 export function chapterAppearances(data: Manuscript, chapter: Manuscript["chapters"][number], catalog: ReturnType<typeof buildPlaces>) {
   const scenes = scenesInChapter(data.scenes, chapter.id);
@@ -18,7 +19,8 @@ export function chapterAppearances(data: Manuscript, chapter: Manuscript["chapte
   }
   return {
     characters: data.characters.filter(({ id }) => cast.has(id))
-      .map(({ id, name }) => ({ name, href: `/characters/${id}` })).sort((a, b) => a.name.localeCompare(b.name)),
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((character) => ({ name: fullName(character), href: `/characters/${character.id}` })),
     locations: [...locations.values()],
     plots: data.plotlines.flatMap(({ id, title, beats }) => {
       const beatScenes = new Set(beats.map(({ sceneId }) => sceneId));

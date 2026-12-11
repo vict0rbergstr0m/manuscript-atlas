@@ -146,7 +146,7 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
       </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Character map. Use the arrow keys to pan." tabIndex={0}
-        data-editing={Boolean(authorPlaces)}
+        data-editing={Boolean(authorPlaces)} data-zoomed={camera.zoom > 1 || undefined}
         onDragOver={(event) => {
           if (!onDropPlace || !event.dataTransfer.types.includes(placeDragType)) return;
           event.preventDefault();
@@ -199,12 +199,18 @@ function MapCanvas({ model, places, settings, characters, selected, onSelect, pi
           )}
           {width > 0 && placeMarkers(characters).map(({ character, place, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
-              data-status={character.status} style={{ left: `calc(${place.x}% + ${offsetX}px)`, top: `calc(${place.y}% + ${offsetY}px)` }}
+              data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}
+              style={{
+                left: `calc(${place.x}% + ${offsetX}px)`, top: `calc(${place.y}% + ${offsetY}px)`,
+                background: character.look.color, color: character.look.ink,
+              }}
               aria-pressed={selected === character.id} aria-controls="map-character-card"
               aria-label={`${character.name} · ${place.name} · ${statusLabel(character)}`}
               title={`${character.name} · ${statusLabel(character)}`}
               onClick={() => onSelect(character.id)}>
-              {character.name.split(/\s+/)[0]}
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
+              {character.look.portrait && <img src={character.look.portrait} alt="" draggable={false} />}
+              <span>{character.short}</span>
             </button>
           ))}
         </div>
@@ -349,7 +355,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
     : undefined;
 
   if (!model.configured && !editing) {
-    return <section className="map-view">{controls}<p className="panel muted">Upload a map image to get started.</p></section>;
+    return <div className="panel map-empty"><p className="muted">No map yet. Upload a map image to see who is where.</p>{controls}</div>;
   }
 
   const visible = (frame?.characters ?? []).filter(({ id }) => !filtered.includes(id));
@@ -385,16 +391,16 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
     </>
   );
   if (!frame) {
-    return <section className="map-view">{controls}<div className="map-layout">{canvas}<aside className="map-sidebar">{authorSidebar}</aside></div></section>;
+    return <div className="map-view">{controls}<div className="map-layout">{canvas}<aside className="map-sidebar">{authorSidebar}</aside></div></div>;
   }
 
   return (
-    <section className="map-view" aria-labelledby="map-heading">
+    <div className="map-view">
       {controls}
       <div className="map-view-heading">
         <div>
           <p className="eyebrow">Chapter {frame.number} of {model.frames.length}</p>
-          <h2 id="map-heading">{frame.title}</h2>
+          <h3>{frame.title}</h3>
           {frame.settings.length > 0 && <p className="muted">{frame.settings.join(" · ")}</p>}
         </div>
         <div className="map-navigation">
@@ -428,7 +434,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
                   {placed.map((character) => (
                     <li key={character.id}>
                       <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>
-                        <span>{character.name}</span><small>{character.status === "last-known" && "Last known · "}{character.place?.name}</small>
+                        <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span><small>{character.status === "last-known" && "Last known · "}{character.place?.name}</small>
                       </button>
                     </li>
                   ))}
@@ -442,7 +448,7 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
                   {unplaced.map((character) => (
                     <li key={character.id}>
                       <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>
-                        <span>{character.name}</span><small>{character.placeName ?? "Location unknown"}</small>
+                        <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span><small>{character.placeName ?? "Location unknown"}</small>
                       </button>
                     </li>
                   ))}
@@ -466,6 +472,6 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
           </>}
         </aside>
       </div>
-    </section>
+    </div>
   );
 }

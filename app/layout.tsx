@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { activeManuscript } from "../lib/manuscript";
 import { RememberProject } from "./manuscripts/remember-project";
+import { ReadButton } from "./reading";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,10 +27,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <a className="skip-link" href="#content">Skip to content</a>
         <header className="site-header">
           <div className="shell header-inner">
-            <Link href="/" className="brand" aria-label="Manuscript Atlas home">
-              <span className="brand-icon" aria-hidden="true">MA</span>
-              <span>Manuscript Atlas</span>
-            </Link>
+            <div className="header-start">
+              <Link href="/" className="brand" aria-label="Manuscript Atlas home">
+                <span className="brand-icon" aria-hidden="true">MA</span>
+                <span>Manuscript Atlas</span>
+              </Link>
+              {"data" in manuscript && manuscript.data.chapters.length > 0 && (
+                <ReadButton key={manuscript.filename} project={manuscript.filename} chapterIds={manuscript.data.chapters.map(({ id }) => id)} />
+              )}
+            </div>
             <nav className="site-nav" aria-label="Main navigation">
               {navigation.map(([group, links]) => (
                 <ul key={group} aria-label={group}>

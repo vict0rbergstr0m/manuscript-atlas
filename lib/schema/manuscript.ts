@@ -81,7 +81,9 @@ export const manuscriptSchema = z.object({
   })),
   characters: z.array(z.object({
     id: recordId,
+    /** Without the title. */
     name: z.string().trim().min(1),
+    title: z.string().trim().min(1).optional(),
     aliases: z.array(z.string().trim().min(1)).optional(),
     role: z.string(),
     startingSituation: z.string(),
@@ -95,7 +97,11 @@ export const manuscriptSchema = z.object({
   objects: z.array(objectSchema).optional(),
 });
 
-export type Manuscript = z.infer<typeof manuscriptSchema>;
+/**
+ * `looks` and `periodOrder` come only from the author's file, so they are not part of what the AI or a
+ * master can write.
+ */
+export type Manuscript = z.infer<typeof manuscriptSchema> & { looks?: Record<string, { color?: string; portrait?: string }>; periodOrder?: string[] };
 export type ManuscriptIssue = { path?: string; message: string };
 export type ManuscriptValidation =
   | { data: Manuscript; issues?: undefined }

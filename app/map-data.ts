@@ -1,5 +1,7 @@
+import { characterLooks, type Look } from "../lib/character-colors";
 import { buildPlaces, describePlace } from "../lib/places";
 import { bundledDemo, scenesInChapter, type Manuscript } from "../lib/manuscript";
+import { fullName } from "../lib/schema/titles";
 
 type Location = NonNullable<Manuscript["map"]>["locations"][number];
 /** A location with a pin. */
@@ -22,6 +24,9 @@ type KnownPlace = { locationId: string; source: Source };
 export type CharacterPosition = {
   id: string;
   name: string;
+  /** The first word of the name, without the title, for the marker. */
+  short: string;
+  look: Look;
   status: "known" | "last-known" | "unplaced";
   /** Set when the location has a pin. */
   place?: Place;
@@ -32,6 +37,7 @@ export type CharacterPosition = {
 
 export function buildMap(data: Manuscript, filename: string, catalog: ReturnType<typeof buildPlaces>) {
   const map = data.map ?? { locations: [] };
+  const looks = characterLooks(data, filename);
   const places = new Map(map.locations.map((place) => [place.id, place]));
   const pins = map.locations.filter(pinned);
   const pinsById = new Map(pins.map((pin) => [pin.id, pin]));
@@ -77,12 +83,13 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
     }
 
     const characters: CharacterPosition[] = [];
-    for (const { id, name } of data.characters) {
+    for (const character of data.characters) {
+      const { id } = character;
       const appearance = appearances.get(id);
       if (!appearance || hidden.has(id)) continue;
       const confirmed = lastKnown.get(id);
       characters.push({
-        id, name,
+        id, name: fullName(character), short: character.name.split(/\s+/)[0], look: looks[id],
         status: latest.get(id) ? "known" : confirmed ? "last-known" : "unplaced",
         place: confirmed && pinsById.get(confirmed.locationId),
         placeName: confirmed && places.get(confirmed.locationId)?.name,

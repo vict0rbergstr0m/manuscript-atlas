@@ -17,8 +17,9 @@ export default async function GlossaryEntry({ params, searchParams }: PageProps<
   const editing = editingFor(manuscript);
   const record = `glossary:${id}`;
   const mine = (field: string) => <Mine editing={editing} record={record} field={field} />;
+  const from = data.chapters.findIndex(({ id }) => id === entry.visibleFromChapterId) + 1;
   return (
-    <>
+    <div className="wide">
       <Link className="back" href={glossaryHref(undefined, chapter)}>← Glossary</Link>
       <header className="page-heading">
         <h1>{entry.term}</h1>
@@ -26,25 +27,34 @@ export default async function GlossaryEntry({ params, searchParams }: PageProps<
         <p className="lede">{entry.definition}{mine("definition")}</p>
       </header>
       <Suggestions editing={editing} record={record} />
-      {((entry.aliases?.length ?? 0) > 0 || entry.details) && <section className="panel">
-        {entry.aliases?.length ? <p className="muted">Also written as {entry.aliases.join(", ")}{mine("aliases")}</p> : null}
-        {entry.details && <p className="glossary-notes">{entry.details}{mine("details")}</p>}
-      </section>}
-      {editing.editor ? (
-        <>
-          <RecordForm editor={editing.editor} target={{ key: record }} summary="Edit entry"
-            fields={[
-              ...textFields(editing, record, [["term", "Term", "text", entry.term], ["definition", "Definition", "area", entry.definition],
-                ["aliases", "Also written as", "list", entry.aliases], ["details", "Details", "area", entry.details]]),
-              { type: "select", name: "visibleFromChapterId", label: "Show from chapter", value: entry.visibleFromChapterId ?? "",
-                options: chapterOptions(editing, "From the start"), ...before(editing, record, "visibleFromChapterId") },
-            ]} />
-          <ManageRecord editing={editing} record={record} name={entry.term} list="/glossary" page="/glossary/"
-            mergeOptions={(data.glossary ?? []).filter((other) => other.id !== id)
-              .map((other) => ({ value: `glossary:${other.id}`, label: other.term }))} />
-        </>
-      ) : <ReadOnlyHint editing={editing} />}
-      {origin && <p><Link href={`/chapters/${origin.id}`}>Return to {origin.title}</Link></p>}
-    </>
+      <div className="detail-columns">
+        <aside className="panel detail-side" aria-label="About this term">
+          <dl className="fields">
+            {entry.aliases?.length ? <div><dt>Also written as{mine("aliases")}</dt><dd>{entry.aliases.join(", ")}</dd></div> : null}
+            <div><dt>Shown from{mine("visibleFromChapterId")}</dt><dd>{from ? `Chapter ${from}` : "The start"}</dd></div>
+          </dl>
+          {origin && <p><Link href={`/chapters/${origin.id}`}>Return to {origin.title}</Link></p>}
+        </aside>
+        <div className="stack">
+          {entry.details && <section className="panel"><p className="glossary-notes">{entry.details}{mine("details")}</p></section>}
+          <section className="panel" aria-label="Edit this term">
+            {editing.editor ? (
+              <>
+                <RecordForm editor={editing.editor} target={{ key: record }} summary="Edit entry"
+                  fields={[
+                    ...textFields(editing, record, [["term", "Term", "text", entry.term], ["definition", "Definition", "area", entry.definition],
+                      ["aliases", "Also written as", "list", entry.aliases], ["details", "Details", "area", entry.details]]),
+                    { type: "select", name: "visibleFromChapterId", label: "Show from chapter", value: entry.visibleFromChapterId ?? "",
+                      options: chapterOptions(editing, "From the start"), ...before(editing, record, "visibleFromChapterId") },
+                  ]} />
+                <ManageRecord editing={editing} record={record} name={entry.term} list="/glossary" page="/glossary/"
+                  mergeOptions={(data.glossary ?? []).filter((other) => other.id !== id)
+                    .map((other) => ({ value: `glossary:${other.id}`, label: other.term }))} />
+              </>
+            ) : <ReadOnlyHint editing={editing} />}
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { manuscriptSchema } from "./manuscript";
-import { characterLocationsSchema, mapSchema, placeDescriptionSchema } from "./map";
+import { characterLocationsSchema, mapImageContentType, mapSchema, placeDescriptionSchema } from "./map";
 import { recordId } from "./plotlines";
+import { authorTimelineSchema } from "./story";
 
 /** File layouts of schema v2. All file paths in them are relative to the master JSON's folder. */
 
@@ -51,6 +52,12 @@ export const authorSchema = z.object({
   watchWords: z.array(z.string()).default([]),
   ignoredWords: z.array(z.string()).default([]),
   findingStatus: z.record(z.string(), z.unknown()).default({}),
+  timeline: authorTimelineSchema.default({ gaps: {}, periodNames: {}, periodOrder: [] }),
+  /** A character's chosen colour and portrait file. They are yours alone: the AI never sees them. */
+  looks: z.record(recordId, z.object({
+    color: z.string().regex(/^#[0-9a-f]{6}$/).optional().catch(undefined),
+    portrait: z.string().refine((name) => Boolean(mapImageContentType(name))).optional().catch(undefined),
+  })).default({}),
 });
 
 /** The AI-owned master: today's manuscript shape plus bookkeeping about the analysis. */

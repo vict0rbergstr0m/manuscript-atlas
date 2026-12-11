@@ -23,7 +23,7 @@ Read [common.md](common.md) first.
 
 `out/book.json` always holds the **complete** whole-book lists, including records you did not change.
 
-**Update with story details added.** The prompt may name chapters whose text is unchanged (`backfill` in `request.json`). Write each of them again: keep what its records in `previous` say and add the story details below, including `purpose` and `storyOrder` for every scene. `previous` is not in the output format: leave out the fields the app owns (a chapter's `title`, `sourcePath`, `sourcePaths`, and `wordCount`, a scene's `chapterId`), and add `startQuote` to scenes from an older analysis that have none. Then complete `threads`, `facts`, and `objects` from the whole book.
+**Update with story details added.** The prompt may name chapters whose text is unchanged (`backfill` in `request.json`). Write each of them again: keep what its records in `previous` say and add the story details below, including `purpose`, `storyOrder`, and `storyDay` or `storyPeriod` for every scene. `previous` is not in the output format: leave out the fields the app owns (a chapter's `title`, `sourcePath`, `sourcePaths`, and `wordCount`, a scene's `chapterId`), and add `startQuote` to scenes from an older analysis that have none. Then complete `threads`, `facts`, and `objects` from the whole book.
 
 You find the characters yourself. The author supplies chapters and categories, not a cast.
 
@@ -78,13 +78,21 @@ Scene elements (in each scene of a chapter file):
   "openingHook": "What pulls the reader in at the start",
   "closingHook": "What carries the reader on from the end",
   "storyOrder": 40,
+  "storyDay": 4,
+  "timeOfDay": "before-dawn",
   "storyTime": "Two days later, before dawn",
-  "storyCertainty": "inferred"
+  "storyCertainty": "inferred",
+  "approximate": false
 }
 ```
 
 - `storyOrder` places the scene in story time: a smaller number happens earlier, equal numbers at the same time. Only the order matters. Leave gaps (10, 20, 30) so later scenes fit between; on an update, keep the numbers of other chapters in `previous` and fit yours among them. A flashback gets the number of when it happens, not of where it is read. A scene that is mostly memory is placed by its present.
-- `storyTime` is a short label as the book would put it. `storyCertainty` is `stated` (the text says), `inferred` (you worked it out), or `unclear`.
+- `storyDay` is the calendar day the scene happens on, as a whole number: Day 1 is the first scene of the main story, scenes on the same day share the number, and days with no scene are skipped over (a scene three weeks after Day 4 is about Day 25). Count from what the text says; where it only suggests, estimate and set `approximate` to `true`. Something earlier that still belongs to the main story may be Day 0 or negative.
+- `storyPeriod` is for backstory that does not sit on those days: a short name such as "The king's childhood", spelled the same on every scene of the period. A scene has `storyDay` or `storyPeriod`, never both.
+- Days follow `storyOrder`: a later day never has a smaller number, and every period scene has a smaller number than every scene with a day. Periods are ordered by their `storyOrder`.
+- `timeOfDay`, where the text shows it: `before-dawn`, `dawn`, `morning`, `midday`, `afternoon`, `evening`, or `night`. A day runs from midnight to midnight.
+- Give every scene a `storyDay` or a `storyPeriod`. On an update, keep the days and period names of other chapters in `previous`. `current` and `authorEdits.timeline` may show the author's own Day 1, gaps, or period names: do not copy them.
+- `storyTime` is a short note as the book would put it. `storyCertainty` is `stated` (the text says), `inferred` (you worked it out), or `unclear`.
 
 Three whole-book lists in `out/book.json`:
 
@@ -118,7 +126,7 @@ Three whole-book lists in `out/book.json`:
   "tense": "Past",
   "pov": "Third person limited, alternating",
   "characters": [
-    { "id": "ada", "name": "Ada Vell", "aliases": ["Ada"], "role": "", "startingSituation": "", "goal": "", "pressure": "",
+    { "id": "ada", "title": "Dr.", "name": "Ada Vell", "aliases": ["Ada"], "role": "", "startingSituation": "", "goal": "", "pressure": "",
       "latestState": "", "turningPoints": [{ "sceneId": "arrival-quay", "description": "" }] }
   ],
   "plotlines": [
@@ -136,7 +144,8 @@ Three whole-book lists in `out/book.json`:
 Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, and `objects` (above) may be left out only when there are none.
 
 - **Book facts.** `genre`, `tense`, and `pov` are your reading of the text. The author does not supply them.
-- **Characters.** Use empty strings where the text gives no reliable answer. Record established short names in `aliases`, with their spelling in the prose.
+- **Titles.** `title` holds the rank, honorific or order the book puts before a name ("Sir", "Reverend Guard"), and `name` is the name without it: `"title": "Sir", "name": "Davos"`. Leave `title` out when there is none, and keep descriptions of people who are not named whole in `name` ("The head nurse", "Tobi's father"). The app puts the two together and matches "Title Name", so `aliases` is for the other forms.
+- **Characters.** Use empty strings where the text gives no reliable answer. Record in `aliases` every form the prose uses to name the character, spelled as in the text: bare first names and surnames, nicknames, title-and-name forms, and false or former names. Check each chapter for forms you have not listed. Name matching in the app relies on them.
 - **Plotlines.** `category` is the `id` of an entry in `context.json` `categories`, chosen by its name and description; leave it out if none fits and say so in the report. One beat per scene, one `start` at the first, and a `resolution` only where the draft shows an ending, as the last beat. Beat kinds: `start`, `development`, `turn`, `resolution`.
 - **Connections.** `{"kind":"crossover","sceneId","plotIds","summary"}` or `{"kind":"merge","sceneId","sourcePlotId","targetPlotId","summary"}`. Each plot involved needs a beat at that scene. A merged plot has no later beats; its target continues.
 - **Acts.** `{"id","title","startChapterId","endChapterId"}`, only for divisions the manuscript or the author states. Acts do not overlap.

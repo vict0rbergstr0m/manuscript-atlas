@@ -9,7 +9,7 @@ import { checkRun, sha256, type Problem } from "./run-check";
 import { findingsFileSchema, findingsPath, isProseKind } from "./schema/findings";
 import { analysisSchema, layerPaths } from "./schema/layers";
 import { readerMarkdown } from "./reader-text";
-import { merge, sameValue } from "./schema/merge";
+import { merge, sameValue, splitTitles } from "./schema/merge";
 import { buildAnalysis } from "./schema/run-apply";
 import { conflictId, reviewRun, settleConflicts } from "./schema/run-diff";
 import { requestSchema, runGuides, runIdPattern, type RunKind, type RunRequest } from "./schema/run";
@@ -102,7 +102,8 @@ export async function updateStatus(masterPath: string) {
     unrecorded: chapters.filter(({ state }) => state === "unrecorded"),
     /** Analyzed chapters with unchanged text whose scenes lack the story details. */
     lackingStory: chapters.filter(({ id, state }) => (state === "current" || state === "unrecorded")
-      && analysis.scenes.some((scene) => scene.chapterId === id && (!scene.purpose || scene.storyOrder === undefined))),
+      && analysis.scenes.some((scene) => scene.chapterId === id && (!scene.purpose || scene.storyOrder === undefined
+        || (scene.storyDay === undefined && !scene.storyPeriod)))),
     categoriesChanged: analysed && recorded !== undefined && recorded !== categoriesHash(setup.categories),
   };
 }
@@ -153,7 +154,7 @@ function prompt(request: RunRequest, runDirectory: string, appDirectory: string)
       ? `3. Write these ${required.length} chapters from the copies named under "read" in request.json: ${required.map(({ id }) => id).join(", ")}.`
       : "3. No chapter text changed. Do not write chapter files unless a scene must change; refit the whole-book records to the categories.",
     ...(backfill.length ? [
-      `   The text of these is unchanged: ${backfill.map(({ id }) => id).join(", ")}. Keep their records from context.json \"previous\" and add the story details (see \"Story details\" in the guide). Then complete threads, facts, and objects from the whole book.`,
+      `   The text of these is unchanged: ${backfill.map(({ id }) => id).join(", ")}. Keep their records from context.json \"previous\" and add the story details, with a storyDay or storyPeriod for every scene (see \"Story details\" in the guide). Then complete threads, facts, and objects from the whole book.`,
     ] : []),
     "4. Write only inside the out/ folder of the run. Change nothing else anywhere.",
     "5. Check your work, fix every problem, and repeat until it prints OK:",
@@ -293,6 +294,8 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
     delete previous.analysis;
     delete previous.schemaVersion;
     delete previous.lastUpdate;
+    // The agent sees titles apart, as it is asked to write them. The master is not rewritten.
+    previous.characters &&= splitTitles(analysis).characters;
     return createRun(masterPath, kind, now, status, {
       covers: (chapter, index) => {
         const readable = setup.chapters[index].files.length > 0;
@@ -311,8 +314,10 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
         guidance: setup.guidance,
         dismissedFindings: author.findingStatus,
         locations: (data.map?.locations ?? []).map(({ id, name, aliases }) => ({ id, name, aliases })),
-        authorEdits: { overrides: author.overrides, added: author.added, removed: author.removed, merged: author.merged },
-        current: data,
+        authorEdits: { overrides: author.overrides, added: author.added, removed: author.removed, merged: author.merged,
+          timeline: author.timeline },
+        // Colours and portraits are the author's alone.
+        current: { ...data, looks: undefined, periodOrder: undefined },
         previous,
       },
     });

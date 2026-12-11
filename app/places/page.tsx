@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { editing as editingFor } from "../../lib/editing";
 import { requireManuscript } from "../../lib/manuscript";
@@ -5,40 +6,59 @@ import { buildPlaces, placeHref } from "../../lib/places";
 import { chapterOptions, textFields } from "../editing/fields";
 import { Added, Mine, ReadOnlyHint } from "../editing/parts";
 import { RecordForm } from "../editing/record-form";
+import { Listing, type ListingItem } from "../ui/listing";
+import { Strip } from "../ui/strip";
+import { Tips } from "../ui/tips";
 
-export default async function LocationsPage({ searchParams }: PageProps<"/places">) {
-  const [manuscript, query] = await Promise.all([requireManuscript(), searchParams]);
+export const metadata: Metadata = { title: "Locations" };
+
+export default async function LocationsPage() {
+  const manuscript = await requireManuscript();
   const { data } = manuscript;
   const editing = editingFor(manuscript);
-  const search = typeof query.q === "string" ? query.q : "";
-  const normalize = (value: string) => value.normalize("NFC").trim().toLowerCase();
-  const filter = normalize(search);
-  const entries = [...buildPlaces(data).places.values()]
-    .filter(({ name, aliases }) => [name, ...aliases].some((value) => normalize(value).includes(filter)))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const analysed = new Set(data.scenes.map(({ chapterId }) => chapterId));
+  const entries = [...buildPlaces(data).places.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+
+  const items: ListingItem[] = entries.map(({ id, name, aliases, mapLocationId, scenes, chapterIds }) => {
+    const description = data.placeDetails?.[id]?.description;
+    const on = new Map<string, number>();
+    for (const { chapterId } of scenes) on.set(chapterId, (on.get(chapterId) ?? 0) + 1);
+    const first = data.chapters.findIndex((chapter) => chapterIds.has(chapter.id));
+    return {
+      key: id,
+      words: [name, ...aliases],
+      order: { scenes: scenes.length, chapters: chapterIds.size, first: first < 0 ? data.chapters.length : first },
+      node: (
+        <>
+          <div className="card-head">
+            <div>
+              <h2><Link href={placeHref(id)} prefetch={false}>{name}</Link></h2>
+              {aliases.length > 0 && <p className="row-meta">Also {aliases.join(", ")}</p>}
+            </div>
+            <p className="card-count"><b>{scenes.length}</b> {scenes.length === 1 ? "scene" : "scenes"}</p>
+          </div>
+          <Strip name={name} chapters={data.chapters} analysed={analysed} on={on} mentioned={chapterIds} />
+          {description && <p className="card-text clamp">{description}</p>}
+          {mapLocationId && <><Added editing={editing} record={`location:${mapLocationId}`} />
+            <Mine editing={editing} record={`location:${mapLocationId}`} /></>}
+        </>
+      ),
+    };
+  });
 
   return (
-    <>
+    <div className="wide">
       <header className="page-heading"><h1>Locations</h1></header>
+      <Tips />
       <section className="panel">
-        <form className="glossary-search" action="/places">
-          <label>Search locations<input type="search" name="q" defaultValue={search} /></label>
-          <button type="submit">Search</button>
-        </form>
-        {entries.length === 0 ? <p className="muted">{filter ? "No matching locations." : "No locations available."}</p> :
-          <ul className="entry-list" role="list">
-            {entries.map(({ id, name, mapLocationId }) => {
-              const description = data.placeDetails?.[id]?.description;
-              return (
-                <li key={id}>
-                  <h2><Link href={placeHref(id)}>{name}</Link></h2>
-                  {description && <p>{description}</p>}
-                  {mapLocationId && <><Added editing={editing} record={`location:${mapLocationId}`} />
-                    <Mine editing={editing} record={`location:${mapLocationId}`} /></>}
-                </li>
-              );
-            })}
+        <Listing items={items} search="Search locations" empty="No locations available." noMatch="No matching locations."
+          orders={[{ key: "", label: "Name" }, { key: "scenes", label: "Most scenes", descending: true },
+            { key: "chapters", label: "Most chapters", descending: true }, { key: "first", label: "First seen" }]}
+          aside={<ul className="story-key" aria-label="Key">
+            <li><i className="cell" data-here="yes" />Scene there</li>
+            <li><i className="cell" data-here="mention" />Mentioned</li>
           </ul>}
+          className="cards" />
       </section>
       <section className="panel add-record" aria-label="Add a location">
         {editing.editor ? (
@@ -51,6 +71,6 @@ export default async function LocationsPage({ searchParams }: PageProps<"/places
             ]} />
         ) : <ReadOnlyHint editing={editing} />}
       </section>
-    </>
+    </div>
   );
 }

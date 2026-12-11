@@ -98,14 +98,14 @@ In a new or upgraded project, every text the AI wrote can be changed where you r
 
 | What | Where to edit |
 |---|---|
-| Character sheet, aliases, turning points | the character's page |
+| Character title, name, sheet, aliases, turning points | the character's page |
 | Chapter summary, tension and pace (score and reason), main setting, places mentioned | the chapter's page |
 | Scene title, point of view, cast, time, place, goal, change, observation, excerpt | the scene's page |
 | Plotline title, category, characters, beats; connection summaries | the plotline's page (**All plotlines** above the timeline) |
 | Glossary entries | the entry's page |
 | Location name, aliases, description | the location's page |
 | Genre, tense, point of view, act titles | **Edit book facts** on the overview |
-| Scene purpose, conflict, outcome, hooks, story order and time | the scene's page |
+| Scene purpose, conflict, outcome, hooks, story day or period, time of day, story order and time note | the scene's page |
 | Setups and payoffs, facts and who knows them, objects | the **Story** page |
 
 - Only the fields you change become yours, marked **Edited by you**. Each shows what it was before, with **Revert**. Typing the AI's value back does the same.
@@ -118,31 +118,53 @@ Everything is saved in `manuscript.author.json`; the analysis is not rewritten. 
 
 ## Story page and story bible
 
-**Story** shows, from the analysis and your edits:
+**Story** shows, from the analysis and your edits, one tab at a time. A link such as `/story#knowledge`, or one to a single setup, fact, or object, opens the right tab and item.
 
-| Section | What it shows | Comes from |
+| Tab | What it shows | Comes from |
 |---|---|---|
-| Story time and reading order | scenes in story order, with time label and certainty; scenes that go back in time are marked | analysis run |
-| Setups and payoffs | open, abandoned, and paid off, with the scenes | analysis run |
-| Who knows what | who learns each fact, where and how, and when the reader does; filter by character and "through chapter" | analysis run |
-| Objects | holder and state by scene | analysis run |
-| Absences | the chapters each character is on the page, and the gaps | scene casts, no new data needed |
-| Contradictions | pairs of passages that disagree | continuity run |
-| Plot logic | questions a sceptical reader would ask: plot holes | plot logic run |
+| Timeline | a chart of chapters (across, in reading order) against story time (up): one row per story day, labelled breaks where days are skipped, and backstory periods below under **Before the story**; scenes that go back are marked. Hover, focus, or tap a dot for its scene and click to open it. Below, one row per chapter with its days or periods, expandable to its scenes, in reading or story order | analysis run |
+| Setups | one bar per setup across the chapters, from setup to payoff; open ones first and striped, abandoned ones marked. Open a row for the text, scenes, and editing | analysis run |
+| Knowledge | facts against the reader and each character involved, with the chapter where it is learned; hover for how, open a row for scenes and editing. Filter by character and "through chapter" | analysis run |
+| Objects | each object across the chapters, with who holds it or its state; "through chapter" applies here too | analysis run |
+| Characters | one grid of who is on the page in which chapter, with the gaps; sort by longest gap or appearances | scene casts, no new data needed |
+| Problems | **Contradictions** (pairs of passages that disagree) and **Plot logic** (questions a sceptical reader would ask), with the number still open | continuity and plot logic runs |
 
 Scenes also have a purpose, conflict, outcome, and opening and closing hook, shown and edited on the scene's page. Setups, facts, and objects are edited, added, and removed on the Story page; your changes win over later runs like any other edit.
 
-**Adding these to a book analyzed earlier.** Older masters stay valid. A normal update only reads changed chapters. On **Updates**, tick **Also add story details to unchanged chapters** (or **Add story details** when nothing changed) to have those chapters read again. This costs about as much as a full analysis. The check then requires a purpose and story order for every scene of those chapters.
+**Story days and periods.** Each scene has a story day (Day 1 is the first scene of the main story; earlier days are 0, −1, and so on) or, for backstory, a named period such as “The king’s childhood”, and optionally a time of day and “about”. Story order places scenes within a day, and the story time note is kept as free text. The app never reads days out of that note: scenes without a day or period are shown by story order alone, with a note saying so.
 
-**Continuity run.** Prepare it under **Story → Contradictions**. It needs an upgraded or new project. Every readable chapter is copied; you choose which ones to look for trouble in. Each note must quote both passages exactly. Notes are reviewed, applied, dismissed, backed up, and restored like the prose notes, and are marked **Text changed** when either passage is gone. A rerun replaces earlier continuity notes on the same chapters.
+- On a scene's page, edit these like any other field (a day replaces a period and the other way round).
+- **Move Day 1 here** renumbers the whole timeline from that scene.
+- **Change gap** sets how many days after the scene before it a scene happens; it and all later scenes move. If Day 1 is on or after that scene, Day 1 stays put and the earlier scenes move instead.
+- Under the timeline you can rename and reorder periods (by default they follow story order), and undo your Day 1 and gaps.
 
-**Plot logic run.** Prepare it under **Story → Plot logic**, for holes that are not two passages clashing: an obvious solution nobody tries, a decision without a believable motive, a rule, power, or object forgotten when it would help, something important without a cause, or a question raised and dropped. It needs an upgraded or new project but no analysis. The AI reads every readable chapter, so that a later answer counts; the chapters you tick are the ones whose questions it reports. Each note, marked **AI opinion**, quotes the passage that raises the question and says what the book would need to answer it. There are no rewrites.
+These are saved in your author file as intentions, not as numbers copied onto scenes: which scene is Day 1, and “this scene is N days after that one”. So scenes a later run adds or renumbers follow them, a run that now counts the same gap does not add it twice, and a new scene the AI puts inside a gap does not use it up. Days you typed on single scenes stay yours and are moved along when you move Day 1 or a gap. If the AI renames a period, your new name no longer applies to it.
+
+**Adding these to a book analyzed earlier.** Older masters stay valid. A normal update only reads changed chapters. On **Updates**, tick **Also add story details to unchanged chapters** (or **Add story details** when nothing changed) to have those chapters read again. This costs about as much as a full analysis. The check then requires a purpose, a story order, and a story day or period for every scene of those chapters. It also refuses a scene with both, and days that do not follow the story order.
+
+**Continuity run.** Prepare it under **Story → Problems → Contradictions**. It needs an upgraded or new project. Every readable chapter is copied; you choose which ones to look for trouble in. Each note must quote both passages exactly. Notes are reviewed, applied, dismissed, backed up, and restored like the prose notes, and are marked **Text changed** when either passage is gone. A rerun replaces earlier continuity notes on the same chapters.
+
+**Plot logic run.** Prepare it under **Story → Problems → Plot logic**, for holes that are not two passages clashing: an obvious solution nobody tries, a decision without a believable motive, a rule, power, or object forgotten when it would help, something important without a cause, or a question raised and dropped. It needs an upgraded or new project but no analysis. The AI reads every readable chapter, so that a later answer counts; the chapters you tick are the ones whose questions it reports. Each note, marked **AI opinion**, quotes the passage that raises the question and says what the book would need to answer it. There are no rewrites.
 
 For a series, say what is paid off later: for every run in the guidance in **Project settings**, or for one run in its **Note for this run** (kept only with that run). Setups you list as open are sent too. Dismissing, restoring, **Text changed**, backups, and reruns work as for continuity; the two kinds never replace each other's notes.
 
-**Bible** gathers chapters, characters, places, glossary, plotlines, objects, knowledge, and setups into one page you can copy or download as Markdown. Choose **Through chapter** to leave later events out; each character's goal, pressure, and latest state are then left out too, since they describe the whole book. Names, aliases, roles, and descriptions are shown as written, so check them before sharing with someone who must not be spoiled.
+**Bible** gathers chapters (with their story days or periods), characters, places, glossary, plotlines, objects, knowledge, and setups into one page with a contents list, links to each record, and Markdown you can copy or download. The page and the Markdown are filtered by the same code. Choose **Through chapter** to leave later events out; each character's goal, pressure, and latest state are then left out too, since they describe the whole book. Names, aliases, roles, and descriptions are shown as written, so check them before sharing with someone who must not be spoiled.
+
+## Lists
+
+The **Plotlines**, **Characters**, **Locations**, and **Glossary** lists search as you type and can be sorted; the choice is kept in the address, so a reload or a link keeps it. Plotlines show each plot's beats along the chapters, with crossovers, merges, and plots still open, and filter by category. Characters and locations show a strip of the chapters they are in (for locations, mentions are lighter).
+
+## Character pages and titles
+
+A character's page shows the sheet side by side, counts (scenes, point-of-view scenes, chapters, plotlines, facts known, objects held), a strip of the chapters they are in with point of view marked (the scene list folds open under it), turning points, and revision notes.
+
+A character may have a **title** kept apart from the name: “Sir” and “Davos”. Where a full label is natural, the app writes both, and the **Characters** list can be filtered by title. Characters saved before titles existed are split when they are read (no file is rewritten), using common ranks and honorifics and the titles in your glossary, and only when a real name remains: “The King”, “Tobi's father”, and “The head nurse” stay whole. Correct either field on the character's page; your value wins, and a title you clear stays cleared.
+
+Every character has a **colour**, picked automatically and used in the character graph, the character list and sheet, the map, and the absences grid, always beside a name or initials. Under **Colour and portrait** on the sheet you can choose another (or go back to the automatic one) and add a PNG, JPEG, or WebP portrait up to 5 MB. Both are saved in your author file, survive AI updates and merges, and are never sent to the AI. The portrait is copied beside the project under a name the app chooses; removing or replacing it leaves the file in the folder. With more than twelve characters colours repeat. The demo and version 1 projects show automatic colours only.
 
 ## Read chapter text
+
+**Read** in the header opens the chapter you were last in, at the place where you stopped (the first chapter if there is none). The browser remembers this for each project. Previous and next chapter links are above and below the text. **Hide analysis** on a chapter leaves only the text and those links: no summary, scores, scene list, notes, comments, or name links. The choice is remembered.
 
 Set a chapter’s optional `sourcePath` to the path to its Markdown file relative to the master JSON. New projects take chapter files from the setup file and read only the chapter folder chosen in the app. Older manually opened projects can still use an explicitly configured `ATLAS_SOURCE_DIR` for chapters outside the master’s folder. Open any chapter in the Atlas to read the text and move to the previous or next chapter.
 
@@ -152,7 +174,7 @@ Your `%%comments%%` show beside the text, level with a numbered mark where you w
 
 Use an ordered `sourcePaths` array for a chapter with several files, including a separate prelude. The reader and character network treat those files as one chapter. Add in-world terms under `glossary` in the master JSON. Their first eligible occurrence in a chapter opens a short definition and links to the full entry.
 
-The reader links the first unambiguous exact mention of each character or place. Give characters optional `aliases` arrays. For places, use the optional top-level `placeAliases` object keyed by canonical name. Place pages draw from mapped locations and the location labels on scenes.
+The reader links the first unambiguous exact mention of each character or place. Give characters optional `aliases` arrays. A character’s first name (“Ada” for “Ada Vell”, “Rolf” for “Sir Rolf”) also counts without being listed, when only that character could mean it. So do “Title Name”, “Title First”, and “Title Surname” for a character with a title. A title alone, descriptions such as “The burned man”, and possessive names never do. This applies to chapter links, the character network, and the prose statistics, and is not written to any file. For places, use the optional top-level `placeAliases` object keyed by canonical name. Place pages draw from mapped locations and the location labels on scenes.
 
 ## Prose statistics
 
@@ -290,11 +312,11 @@ Use scene IDs defined in the same manuscript.
 
 ## Map characters by chapter
 
-Switch between **Timeline** and **Map** to follow the same chapter in both views. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
+The overview shows the timeline, then the map, then the character network, and all three follow the same chapter. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
 
-Open your master JSON, switch to **Map**, and use **Upload map** to pick a PNG, JPEG, or WebP. The atlas copies the image beside that master and updates its `map.image` reference. Image replacement keeps the previous file available. You can also set `map.image` directly to a filename beside the master. Labels drawn into a background image are visible at every chapter cutoff.
+Open your master JSON, and under **Map** use **Upload map** to pick a PNG, JPEG, or WebP. The atlas copies the image beside that master and updates its `map.image` reference. Image replacement keeps the previous file available. You can also set `map.image` directly to a filename beside the master. Labels drawn into a background image are visible at every chapter cutoff.
 
-Use **Edit locations** to see a single list of placed and unplaced locations. Drag a location onto the map to place or move its pin. You can also select a place, click its position or enter coordinates, and choose **Save location**. Clicking a placed location centers it on the map. This list includes places from existing scene labels, even when no pins have been added.
+Use **Edit locations** to see a single list of placed and unplaced locations. Drag a location onto the map to place or move its pin. You can also select a place, click its position or enter coordinates, and choose **Save location**. Clicking a placed location centers it on the map. On a touch screen, swiping up or down over the map scrolls the page until you zoom in. This list includes places from existing scene labels, even when no pins have been added.
 
 Saved pins live in `map.locations` with an `id`, `name`, and `x` and `y` percentages measured from the top left. Placing a known location also links matching scenes that have no pin assigned. The reading map still shows only places established through the selected chapter.
 

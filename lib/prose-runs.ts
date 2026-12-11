@@ -164,7 +164,7 @@ export function prepareProseRun(masterPath: string, input: ProseRunInput, now = 
       kind: input.kind,
       scope,
       guidance: setup.guidance,
-      characters: data.characters.map(({ id, name, aliases, role }) => ({ id, name, aliases, role })),
+      characters: data.characters.map(({ id, name, title, aliases, role }) => ({ id, name, title, aliases, role })),
       dismissed: [...dismissedFindings(author.findingStatus).values()]
         .filter(({ kind, chapterId }) => kind === input.kind && chapterIds.includes(chapterId)),
       flags,
@@ -176,7 +176,8 @@ export function prepareProseRun(masterPath: string, input: ProseRunInput, now = 
       ...(isStoryKind(input.kind) ? { story: {
         chapters: data.chapters.map(({ id, title, summary }) => ({ id, title, summary })),
         scenes: data.scenes.map(({ id, chapterId, title, characterIds, time, place, storyOrder, storyTime, storyCertainty,
-          goal, conflict, outcome }) => ({ id, chapterId, title, characterIds, time, place, storyOrder, storyTime, storyCertainty,
+          storyDay, timeOfDay, storyPeriod, approximate, goal, conflict, outcome }) => ({ id, chapterId, title, characterIds, time, place,
+          storyOrder, storyTime, storyCertainty, storyDay, timeOfDay, storyPeriod, approximate,
           // What people want and what comes of it, for questions of motive and cause.
           ...(input.kind === "plot-logic" ? { goal, conflict, outcome } : {}) })),
         facts: data.facts ?? [],

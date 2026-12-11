@@ -1,11 +1,8 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import { activeManuscript } from "../../lib/manuscript";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import { imageExtension } from "../../lib/manuscript-edits";
-import { mapImageContentType } from "../../lib/schema/map";
+import { serveImage } from "../../lib/serve-image";
 
 export async function GET(request: Request) {
   const manuscript = await activeManuscript();
@@ -18,29 +15,8 @@ export async function GET(request: Request) {
   const image = manuscript.data.map.image;
   const requestedImage = parameters.get("image");
   if (requestedImage && requestedImage !== image) return new Response(null, { status: 404 });
-  const contentType = mapImageContentType(image);
-  if (!contentType) return new Response(null, { status: 404 });
-
-  const filename = path.join(path.dirname(manuscript.sourcePath), image);
-  try {
-    const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      if (!(await file.stat()).isFile()) return new Response(null, { status: 404 });
-      return new Response(await file.readFile(), {
-        headers: {
-          "Content-Type": contentType,
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
-    } finally {
-      await file.close();
-    }
-  } catch {
-    return new Response(null, { status: 404 });
-  }
+  return serveImage(manuscript.sourcePath, image);
 }
-
 
 const maxImageSize = 20 * 1024 * 1024;
 const pointSchema = selectionSchema.extend({

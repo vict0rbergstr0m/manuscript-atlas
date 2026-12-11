@@ -12,6 +12,7 @@ import { merge } from "../../../../lib/schema/merge";
 import { AiLabel, FindingCard } from "../../../prose/findings";
 import { ApplyForm, CopyPrompt } from "../../forms";
 import { kindLabels, runDate, runState } from "../../run-labels";
+import { fullName } from "../../../../lib/schema/titles";
 
 async function load(masterPath: string, id: string) {
   try {
@@ -20,7 +21,7 @@ async function load(masterPath: string, id: string) {
     return {
       run,
       names: {
-        characters: new Map(data.characters.map((character) => [character.id, character.name])),
+        characters: new Map(data.characters.map((character) => [character.id, fullName(character)])),
         chapters: new Map(data.chapters.map((chapter) => [chapter.id, chapter.title])),
       },
     };

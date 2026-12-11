@@ -48,23 +48,28 @@ export function ChapterStatus({ filename, project }: { filename: string; project
       {renameError && <p className="error" role="alert">{renameError}</p>}
       <details open={attention > 0}>
         <summary>{attention ? `${attention} of ${chapters.length} chapters need attention` : `All ${chapters.length} chapters are unchanged since analysis`}</summary>
-        <ul className="setup-state-list">
-          {chapters.map(({ id, title, words, hash, state }) => (
-            <li key={id}>
-              <Link href={`/chapters/${id}`}>{title}</Link>
-              <span className="muted">{words === undefined ? "" : `${number.format(words)} words`}</span>
-              <span className={state === "current" ? "muted" : "status"}>{labels[state]}</span>
-              {(state === "changed" || state === "unrecorded") && (
-                <form action={mark}>
-                  {hidden}
-                  <input type="hidden" name="chapter" value={`${id}:${hash}`} />
-                  <button type="submit" className="manuscript-secondary" disabled={marking}
-                    aria-label={`Treat current text of ${title} as analyzed`}>Treat as analyzed</button>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
+        <table className="data-table">
+          <thead><tr><th scope="col">Chapter</th><th scope="col" className="number">Words</th><th scope="col">State</th><th scope="col"><span className="visually-hidden">Action</span></th></tr></thead>
+          <tbody>
+            {chapters.map(({ id, title, words, hash, state }) => (
+              <tr key={id}>
+                <th scope="row"><Link href={`/chapters/${id}`}>{title}</Link></th>
+                <td className="number">{words === undefined ? "" : number.format(words)}</td>
+                <td><span className={state === "current" ? "muted" : "status"}>{labels[state]}</span></td>
+                <td className="number">
+                  {(state === "changed" || state === "unrecorded") && (
+                    <form action={mark}>
+                      {hidden}
+                      <input type="hidden" name="chapter" value={`${id}:${hash}`} />
+                      <button type="submit" className="manuscript-secondary" disabled={marking}
+                        aria-label={`Treat current text of ${title} as analyzed`}>Treat as analyzed</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </details>
       {unrecorded.length > 0 && (
         <form action={mark} className="setup-mark-all">

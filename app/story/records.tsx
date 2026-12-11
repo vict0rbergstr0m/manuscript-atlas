@@ -12,7 +12,13 @@ const select = (editing: StoryEditing, record: string, name: string, label: stri
   options: { value: string; label: string }[]): Field => ({ type: "select", name, label, value, options, ...before(editing, record, name) });
 
 export function Marks({ editing, record }: { editing: Editing; record: string }) {
-  return <><Added editing={editing} record={record} /><Mine editing={editing} record={record} /></>;
+  const suggested = editing.editor && Object.values(editing.records[record]?.fields ?? {}).some(({ conflict }) => conflict);
+  return (
+    <>
+      <Added editing={editing} record={record} /><Mine editing={editing} record={record} />
+      {suggested && <> <span className="mine">AI suggests a change</span></>}
+    </>
+  );
 }
 
 function threadFields(editing: StoryEditing, record: string, thread?: Thread): Field[] {

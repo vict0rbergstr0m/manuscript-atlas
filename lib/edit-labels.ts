@@ -1,4 +1,5 @@
 /** How record fields and their values are written out for the author. */
+import { timeOfDayLabels } from "./schema/story";
 
 export type ValueNames = {
   characters: Record<string, string>;
@@ -16,7 +17,8 @@ const labels: Record<string, string> = {
   excerpt: "Excerpt", term: "Term", definition: "Definition", details: "Details", visibleFromChapterId: "Show from chapter",
   category: "Category", description: "Description", turningPoints: "Turning points", beats: "Beats",
   purpose: "Purpose", conflict: "Conflict", outcome: "Outcome", openingHook: "Opening hook", closingHook: "Closing hook",
-  storyOrder: "Story order", storyTime: "Story time", storyCertainty: "How sure the time is", setup: "Setup", payoff: "Payoff",
+  storyOrder: "Story order", storyTime: "Story time", storyCertainty: "How sure the time is", storyDay: "Story day",
+  timeOfDay: "Time of day", storyPeriod: "Period before the story", approximate: "About", setup: "Setup", payoff: "Payoff",
   status: "Status", openedSceneId: "Set up in", closedSceneId: "Paid off in", readerSceneId: "Reader learns it in", fact: "Fact",
   knows: "Who knows", events: "Whereabouts", characterId: "Character", sceneId: "Scene", how: "How", holderId: "Held by", state: "State",
   "readingExperience.tension": "Tension", "readingExperience.pace": "Pace", readingExperience: "Tension and pace",
@@ -44,6 +46,8 @@ export function showValue(value: unknown, field: string, names: ValueNames): str
     return value.map((entry) => typeof entry === "object" ? showValue(entry, field, names) : lookup?.[String(entry)] ?? String(entry))
       .join(", ") || "(none)";
   }
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (field === "timeOfDay") return timeOfDayLabels[value as keyof typeof timeOfDayLabels] ?? String(value);
   if (typeof value === "object") {
     const { score, reason, kind, summary, description } = value as Record<string, unknown>;
     if (score !== undefined) return `${score}/5. ${reason}`;

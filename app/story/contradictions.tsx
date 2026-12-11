@@ -1,13 +1,18 @@
 /** Continuity findings, and the run that looks for them. */
 import Link from "next/link";
 import type { requireManuscript } from "../../lib/manuscript";
-import { loadStoryFindings } from "../../lib/prose/story-findings";
+import type { loadStoryFindings } from "../../lib/prose/story-findings";
 import { AiLabel, FindingGroups } from "../prose/findings";
 import { ContinuityForm } from "./run-forms";
+import { fullName } from "../../lib/schema/titles";
 
-export async function Contradictions({ manuscript }: { manuscript: Awaited<ReturnType<typeof requireManuscript>> }) {
-  const { data, layers, sourcePath, filename, revision } = manuscript;
-  if (!layers || !sourcePath || !revision) {
+export function Contradictions({ manuscript, loaded }: {
+  manuscript: Awaited<ReturnType<typeof requireManuscript>>;
+  /** Absent unless this is your own project in the current layout. */
+  loaded?: Awaited<ReturnType<typeof loadStoryFindings>>;
+}) {
+  const { data, sourcePath, filename, revision } = manuscript;
+  if (!loaded || !revision) {
     return (
       <p className="muted">
         A continuity run looks for places where the story contradicts itself, quoting both. It needs your own project
@@ -15,14 +20,14 @@ export async function Contradictions({ manuscript }: { manuscript: Awaited<Retur
       </p>
     );
   }
-  const { findings, chapters, unreadable } = await loadStoryFindings(manuscript, "continuity");
+  const { findings, chapters, unreadable } = loaded;
   return (
     <>
       <p className="muted small"><AiLabel /> Each note quotes the two passages that disagree. Dismiss one and later runs leave it alone.</p>
       {unreadable && <p className="error">The findings file could not be read.</p>}
       {findings.length ? (
         <FindingGroups findings={findings} editing={{ manuscript: filename, revision }} names={{
-          characters: new Map(data.characters.map(({ id, name }) => [id, name])),
+          characters: new Map(data.characters.map((character) => [character.id, fullName(character)])),
           chapters: new Map(data.chapters.map(({ id, title }) => [id, title])),
         }} />
       ) : <p className="muted">No contradictions are listed. A continuity run fills this in.</p>}

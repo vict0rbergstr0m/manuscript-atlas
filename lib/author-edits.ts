@@ -88,9 +88,26 @@ function updateWords({ author }: Layers, { list, word, remove }: Extract<Manuscr
   author[field] = remove ? others : [...others, word];
 }
 
+/** Colour and portrait. A removed portrait's file stays in the folder. */
+function updateLook({ view, author }: Layers, change: { id: string; color?: string | null; portrait?: string | null }) {
+  if (!view.characters.some(({ id }) => id === change.id)) throw new ManuscriptEditError("This character is no longer in the project.");
+  const look = { ...author.looks?.[change.id] };
+  for (const field of ["color", "portrait"] as const) {
+    const value = change[field];
+    if (value) look[field] = value;
+    else if (value === null) delete look[field];
+  }
+  author.looks = { ...author.looks, [change.id]: look };
+  if (!Object.keys(look).length) delete author.looks[change.id];
+}
+
 /** Records a UI edit in the author's own files. */
-export function applyAuthorEdit(layers: Layers, change: Exclude<ManuscriptChange, { kind: "image" }> | { kind: "image-name"; image: string }) {
+export function applyAuthorEdit(layers: Layers, change:
+  Exclude<ManuscriptChange, { kind: "image" | "portrait" | "look" }>
+  | { kind: "image-name"; image: string }
+  | { kind: "look"; id: string; color?: string | null; portrait?: string | null }) {
   if (change.kind === "words") updateWords(layers, change);
+  else if (change.kind === "look") updateLook(layers, change);
   else if (change.kind === "finding") {
     const status = { ...layers.author.findingStatus };
     if (change.record) status[change.id] = change.record;

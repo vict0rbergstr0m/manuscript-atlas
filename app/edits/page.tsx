@@ -11,6 +11,7 @@ import { mappedPlaceId } from "../../lib/schema/place-names";
 import type { Manuscript } from "../../lib/schema/manuscript";
 import { ReadOnlyHint, Suggestions } from "../editing/parts";
 import { ActionButton, PickForm } from "../editing/record-form";
+import { fullName } from "../../lib/schema/titles";
 
 export const metadata: Metadata = { title: "Your changes" };
 export const dynamic = "force-dynamic";
@@ -33,6 +34,10 @@ function namer(view: Manuscript, { analysis, author }: Awaited<ReturnType<typeof
       ?? author.map?.locations.find(({ id }) => id === target.id);
     const renamed = author.overrides[key]?.name?.value ?? author.overrides[key]?.title?.value ?? author.overrides[key]?.term?.value;
     const entry = record as Record<string, unknown> | undefined;
+    if (target.kind === "character") {
+      const shown = view.characters.find(({ id }) => id === target.id);
+      return shown ? fullName(shown) : String(author.overrides[key]?.name?.value ?? entry?.name ?? target.id);
+    }
     return String(renamed ?? author.overrides[key]?.fact?.value ?? entry?.name ?? entry?.title ?? entry?.term ?? entry?.fact ?? target.id);
   };
 }

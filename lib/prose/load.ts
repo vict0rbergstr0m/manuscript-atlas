@@ -8,6 +8,7 @@ import { projectBook } from "./book-input";
 import { viewFindings } from "./findings-view";
 import { measureStyle, type StyleNumbers } from "./style";
 import { chapterSections, hashText } from "./text";
+import { fullName } from "../schema/titles";
 
 const styles = new Map<string, StyleNumbers>();
 
@@ -70,6 +71,6 @@ export async function loadProse() {
         .filter(({ kind }) => !isStoryKind(kind)),
       unreadable: findingsError,
     } : undefined,
-    characterNames: new Map(data.characters.map(({ id, name }) => [id, name])),
+    characterNames: new Map(data.characters.map((character) => [character.id, fullName(character)])),
   };
 }

@@ -13,6 +13,7 @@ import { buildMap, buildMapEditor } from "./map-data";
 import { OverviewViews } from "./overview-views";
 import { ProjectStatus } from "./project-status";
 import { buildTimeline } from "./timeline-data";
+import { fullName } from "../lib/schema/titles";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const catalog = buildPlaces(data);
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes), catalog);
   const map = buildMap(data, filename, catalog);
-  const initialView = query.view === "map" ? "map" : "timeline";
+  const showMap = query.view === "map" || query.tab === "map";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
   const highlightedPlace = typeof query.place === "string" ? query.place : undefined;
   const file = revision ? { manuscript: filename, revision } : undefined;
@@ -57,7 +58,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     .reduce((count, { fields }) => count + Object.values(fields).filter(({ conflict }) => conflict).length, 0) : 0;
 
   return (
-    <>
+    <div className="wide">
       <header className="page-heading overview-heading">
         {sample && <p className="eyebrow">{filename === bundledDemo.value ? "Bundled demo" : "Sample manuscript"}</p>}
         <h1>{title}</h1>
@@ -94,16 +95,16 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </header>
       <ProjectStatus upgradable={Boolean(sourcePath && !layers && data.chapters.length)} warnings={layers?.warnings ?? []} stale={stale}
         decisions={decisions} />
-      <OverviewViews key={JSON.stringify([filename, initialView, initialChapter, highlightedPlace])}
+      <OverviewViews key={JSON.stringify([filename, showMap, initialChapter, highlightedPlace])}
         timeline={model} map={map} mapEditor={mapEditor} plotEditor={file} noteError={snapshot.error}
-        initialView={initialView} initialChapter={initialChapter} highlightedPlace={highlightedPlace}>
+        showMap={showMap} initialChapter={initialChapter} highlightedPlace={highlightedPlace}>
         {characters.length > 0 && (
           <section className="panel timeline-cast" aria-labelledby="characters-heading">
             <h2 id="characters-heading">Characters</h2>
             <ul className="timeline-cast-list" role="list">
               {characters.map((character) => (
                 <li key={character.id}>
-                  <h3><Link href={`/characters/${character.id}`}>{character.name}</Link></h3>
+                  <h3><Link href={`/characters/${character.id}`}>{fullName(character)}</Link></h3>
                   <p>{character.role}</p>
                 </li>
               ))}
@@ -111,6 +112,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           </section>
         )}
       </OverviewViews>
-    </>
+    </div>
   );
 }
