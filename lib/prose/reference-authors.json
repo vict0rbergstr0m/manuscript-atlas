@@ -1,0 +1,408 @@
+[
+  {
+    "id": "austen",
+    "author": "Jane Austen",
+    "short": "Austen",
+    "genre": "Comedy of manners, romance",
+    "book": "Pride and Prejudice",
+    "published": "1813-01-28",
+    "born": "1775-12-16",
+    "died": "1817-07-18",
+    "source": "https://www.gutenberg.org/ebooks/1342",
+    "preparation": {
+      "from": "^\\[Illustration: ·PRIDE AND PREJUDICE·$",
+      "to": "^CHISWICK PRESS"
+    },
+    "numbers": {
+      "words": 121850,
+      "sentence": 20.9,
+      "variety": 16,
+      "paragraph": 59.2,
+      "dialogue": 46.8,
+      "adverb": 14,
+      "passive": 10.9,
+      "filler": 4.2,
+      "filter": 3.4,
+      "sticky": 43.3,
+      "grade": 9.5,
+      "shape": {
+        "subjectFirst": 71.4,
+        "inRuns": 34.3,
+        "sameWord": 3.9,
+        "ing": 4.4,
+        "joins": 36.6,
+        "unbroken": 17.2,
+        "short": 8.8,
+        "medium": 33.4,
+        "long": 57.7,
+        "openings": {
+          "pronoun": 25.8,
+          "name": 26.3,
+          "determiner": 19.3,
+          "conjunction": 5.2,
+          "preposition": 10.6,
+          "subordinate": 4.9,
+          "participle": 0.6,
+          "adverb": 2.1,
+          "other": 5.3
+        }
+      }
+    }
+  },
+  {
+    "id": "shelley",
+    "author": "Mary Shelley",
+    "short": "Shelley",
+    "genre": "Gothic, early science fiction",
+    "book": "Frankenstein",
+    "published": "1818-01-01",
+    "born": "1797-08-30",
+    "died": "1851-02-01",
+    "note": "Measured from the revised 1831 text; first published in 1818.",
+    "source": "https://www.gutenberg.org/ebooks/84",
+    "preparation": {
+      "from": "^Letter 1$",
+      "drop": "^\\[.*\\]$"
+    },
+    "numbers": {
+      "words": 75014,
+      "sentence": 22.6,
+      "variety": 14.1,
+      "paragraph": 98.4,
+      "dialogue": 40.4,
+      "adverb": 10.7,
+      "passive": 10.6,
+      "filler": 2.5,
+      "filter": 4.3,
+      "sticky": 36.7,
+      "grade": 10.1,
+      "shape": {
+        "subjectFirst": 62.7,
+        "inRuns": 30.2,
+        "sameWord": 9.4,
+        "ing": 4.4,
+        "joins": 33.4,
+        "unbroken": 26.9,
+        "short": 9.3,
+        "medium": 37,
+        "long": 53.7,
+        "openings": {
+          "pronoun": 37.3,
+          "name": 2.8,
+          "determiner": 22.6,
+          "conjunction": 6.7,
+          "preposition": 8.3,
+          "subordinate": 5.2,
+          "participle": 0.7,
+          "adverb": 5.3,
+          "other": 11
+        }
+      }
+    }
+  },
+  {
+    "id": "dickens",
+    "author": "Charles Dickens",
+    "short": "Dickens",
+    "genre": "Social novel, coming of age",
+    "book": "Great Expectations",
+    "published": "1860-12-01",
+    "born": "1812-02-07",
+    "died": "1870-06-09",
+    "note": "First published in weekly parts from December 1860.",
+    "source": "https://www.gutenberg.org/ebooks/1400",
+    "preparation": {
+      "from": "^Chapter I\\.$"
+    },
+    "numbers": {
+      "words": 185221,
+      "sentence": 19.8,
+      "variety": 15.9,
+      "paragraph": 48.3,
+      "dialogue": 29.6,
+      "adverb": 9.9,
+      "passive": 6.9,
+      "filler": 4.7,
+      "filter": 5.8,
+      "sticky": 42.7,
+      "grade": 7.8,
+      "shape": {
+        "subjectFirst": 56.9,
+        "inRuns": 14.3,
+        "sameWord": 6.1,
+        "ing": 6.9,
+        "joins": 51.3,
+        "unbroken": 11.7,
+        "short": 6.3,
+        "medium": 31.3,
+        "long": 62.4,
+        "openings": {
+          "pronoun": 35.4,
+          "name": 7,
+          "determiner": 14.5,
+          "conjunction": 9.6,
+          "preposition": 10,
+          "subordinate": 8.3,
+          "participle": 2.3,
+          "adverb": 6.1,
+          "other": 6.7
+        }
+      }
+    }
+  },
+  {
+    "id": "dostoevsky",
+    "author": "Fyodor Dostoevsky",
+    "short": "Dostoevsky",
+    "genre": "Psychological and philosophical novel",
+    "book": "Crime and Punishment",
+    "published": "1866-01-01",
+    "born": "1821-11-11",
+    "died": "1881-02-09",
+    "note": "A translation from Russian by Constance Garnett (1914), so the sentences are partly hers.",
+    "source": "https://www.gutenberg.org/ebooks/2554",
+    "preparation": {
+      "from": "^PART I$",
+      "drop": "^\\[\\*\\]"
+    },
+    "numbers": {
+      "words": 203197,
+      "sentence": 13.9,
+      "variety": 11.7,
+      "paragraph": 52.2,
+      "dialogue": 55.4,
+      "adverb": 16.5,
+      "passive": 6.1,
+      "filler": 5.8,
+      "filter": 4.9,
+      "sticky": 28,
+      "grade": 6.2,
+      "shape": {
+        "subjectFirst": 67.5,
+        "inRuns": 21,
+        "sameWord": 7,
+        "ing": 7.7,
+        "joins": 18.8,
+        "unbroken": 42.3,
+        "short": 21.2,
+        "medium": 48.2,
+        "long": 30.6,
+        "openings": {
+          "pronoun": 32.3,
+          "name": 19.6,
+          "determiner": 15.7,
+          "conjunction": 9.9,
+          "preposition": 7.4,
+          "subordinate": 2.3,
+          "participle": 1.5,
+          "adverb": 5.8,
+          "other": 5.6
+        }
+      }
+    }
+  },
+  {
+    "id": "woolf",
+    "author": "Virginia Woolf",
+    "short": "Woolf",
+    "genre": "Modernist, stream of consciousness",
+    "book": "Mrs Dalloway",
+    "published": "1925-05-14",
+    "born": "1882-01-25",
+    "died": "1941-03-28",
+    "source": "https://www.gutenberg.org/ebooks/71865",
+    "preparation": {
+      "from": "^PRINTED IN THE UNITED STATES OF AMERICA$",
+      "to": "^THE END$"
+    },
+    "numbers": {
+      "words": 63892,
+      "sentence": 18.7,
+      "variety": 21.8,
+      "paragraph": 84.8,
+      "dialogue": 3.4,
+      "adverb": 11.7,
+      "passive": 4.1,
+      "filler": 9.4,
+      "filter": 10.7,
+      "sticky": 21.6,
+      "grade": 7.9,
+      "shape": {
+        "subjectFirst": 49.8,
+        "inRuns": 17.3,
+        "sameWord": 8,
+        "ing": 10.3,
+        "joins": 10.3,
+        "unbroken": 40.1,
+        "short": 34.3,
+        "medium": 37.1,
+        "long": 28.6,
+        "openings": {
+          "pronoun": 32,
+          "name": 7.2,
+          "determiner": 10.5,
+          "conjunction": 18.2,
+          "preposition": 4.9,
+          "subordinate": 1.8,
+          "participle": 1.4,
+          "adverb": 6.6,
+          "other": 17.3
+        }
+      }
+    }
+  },
+  {
+    "id": "hemingway",
+    "author": "Ernest Hemingway",
+    "short": "Hemingway",
+    "genre": "Modernist literary fiction",
+    "book": "The Sun Also Rises",
+    "published": "1926-10-22",
+    "born": "1899-07-21",
+    "died": "1961-07-02",
+    "source": "https://www.gutenberg.org/ebooks/67138",
+    "preparation": {
+      "from": "^BOOK I$",
+      "to": "^THE END$"
+    },
+    "numbers": {
+      "words": 67656,
+      "sentence": 8.5,
+      "variety": 8,
+      "paragraph": 20.6,
+      "dialogue": 37.2,
+      "adverb": 6.1,
+      "passive": 3.3,
+      "filler": 4.3,
+      "filter": 4.2,
+      "sticky": 12.3,
+      "grade": 2.4,
+      "shape": {
+        "subjectFirst": 78.5,
+        "inRuns": 36.5,
+        "sameWord": 9.1,
+        "ing": 3.5,
+        "joins": 14,
+        "unbroken": 72,
+        "short": 36.6,
+        "medium": 49.2,
+        "long": 14.2,
+        "openings": {
+          "pronoun": 47.5,
+          "name": 13.5,
+          "determiner": 17.6,
+          "conjunction": 2.6,
+          "preposition": 7.1,
+          "subordinate": 2.6,
+          "participle": 0.7,
+          "adverb": 2.5,
+          "other": 5.9
+        }
+      }
+    }
+  },
+  {
+    "id": "doctorow",
+    "author": "Cory Doctorow",
+    "short": "Doctorow",
+    "genre": "Young adult techno-thriller",
+    "book": "Little Brother",
+    "published": "2008-04-29",
+    "born": "1971-07-17",
+    "source": "https://craphound.com/littlebrother/download/",
+    "preparation": {
+      "from": "^Chapter 1$",
+      "to": "^Afterword by Bruce Schneier$",
+      "drop": "^\\[\\[.*\\]\\]$|^&+$"
+    },
+    "numbers": {
+      "words": 104496,
+      "sentence": 12.2,
+      "variety": 9.6,
+      "paragraph": 36.3,
+      "dialogue": 23.3,
+      "adverb": 8.6,
+      "passive": 4.7,
+      "filler": 5.8,
+      "filter": 5,
+      "sticky": 22.6,
+      "grade": 4.7,
+      "shape": {
+        "subjectFirst": 70.9,
+        "inRuns": 34.2,
+        "sameWord": 10.4,
+        "ing": 6.6,
+        "joins": 12.7,
+        "unbroken": 52.4,
+        "short": 32.9,
+        "medium": 44.4,
+        "long": 22.7,
+        "openings": {
+          "pronoun": 51,
+          "name": 5.5,
+          "determiner": 14.4,
+          "conjunction": 4.5,
+          "preposition": 3.8,
+          "subordinate": 3.1,
+          "participle": 1,
+          "adverb": 4.5,
+          "other": 12.2
+        }
+      }
+    }
+  },
+  {
+    "id": "sanderson",
+    "author": "Brandon Sanderson",
+    "short": "Sanderson",
+    "genre": "Epic fantasy",
+    "book": "Warbreaker",
+    "published": "2009-06-09",
+    "born": "1975-12-19",
+    "source": "https://www.brandonsanderson.com/blogs/blog/warbreaker-rights-and-downloads",
+    "preparation": {
+      "from": "^Prologue$",
+      "to": "^Ars Arcanum$",
+      "pages": {
+        "head": "^(\\d+\\s+Brandon\\s+Sanderson|.{0,40}W ?a ?r ?b ?r ?e ?a ?k ?e ?r\\s+\\d+)$",
+        "foot": "^WBRT:",
+        "skip": "^(\\d{1,3}|t( t){3,})$"
+      }
+    },
+    "numbers": {
+      "words": 195389,
+      "sentence": 9.4,
+      "variety": 6.3,
+      "paragraph": 33.8,
+      "dialogue": 33,
+      "adverb": 13.8,
+      "passive": 5.1,
+      "filler": 6.2,
+      "filter": 7.4,
+      "sticky": 14.6,
+      "grade": 4.1,
+      "shape": {
+        "subjectFirst": 70.8,
+        "inRuns": 28.2,
+        "sameWord": 6.1,
+        "ing": 13.1,
+        "joins": 7.5,
+        "unbroken": 50.6,
+        "short": 42.5,
+        "medium": 49.3,
+        "long": 8.1,
+        "openings": {
+          "pronoun": 34.3,
+          "name": 21,
+          "determiner": 15.5,
+          "conjunction": 5,
+          "preposition": 3.8,
+          "subordinate": 2.5,
+          "participle": 1.1,
+          "adverb": 4.7,
+          "other": 11.9
+        }
+      }
+    }
+  }
+]

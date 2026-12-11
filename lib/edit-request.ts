@@ -25,15 +25,15 @@ export async function applyEdit(selection: z.infer<typeof selectionSchema>, chan
   }
   if (!active.sourcePath) return editError("Open a master JSON to make this edit.", 403);
   if (active.revision !== selection.revision) {
-    return editError("The master JSON changed. Refresh the atlas and try again.", 409);
+    return editError("The project files changed. Refresh the atlas and try again.", 409);
   }
 
   try {
-    await saveManuscriptEdit(active.sourcePath, selection.revision, change);
-    return Response.json({ saved: true });
+    const id = await saveManuscriptEdit(active.sourcePath, selection.revision, change);
+    return Response.json({ saved: true, id });
   } catch (error) {
     if (error instanceof ManuscriptEditError) return editError(error.message, 409);
     console.error("Could not save manuscript edit", error);
-    return editError("The edit could not be saved. Check that the master JSON and its folder are writable.", 500);
+    return editError("The edit could not be saved. Check that the project files and their folder are writable.", 500);
   }
 }

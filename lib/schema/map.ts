@@ -21,8 +21,12 @@ export const mapSchema = z.object({
   locations: z.array(z.object({
     id: recordId,
     name: z.string().trim().min(1),
-    x: coordinate,
-    y: coordinate,
+    /** A location without both coordinates has no pin on the map. */
+    x: coordinate.optional(),
+    y: coordinate.optional(),
+    aliases: z.array(z.string().trim().min(1)).optional(),
+    /** Earlier names, so scene labels written with them still lead here. */
+    formerNames: z.array(z.string().trim().min(1)).optional(),
   })),
 });
 

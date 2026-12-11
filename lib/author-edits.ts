@@ -1,0 +1,107 @@
+import "server-only";
+import type { ManuscriptChange } from "./manuscript-edits";
+import { buildPlaces } from "./places";
+import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
+import { categoryId } from "./schema/layers";
+import { sameValue } from "./schema/merge";
+
+export { ManuscriptEditError };
+
+function override({ author }: Layers, key: string, field: string, value: unknown, aiWas: unknown) {
+  author.overrides ??= {};
+  author.overrides[key] = { ...author.overrides[key], [field]: { value, aiWas: aiWas ?? null } };
+}
+
+function placeLocation(layers: Layers, change: Extract<ManuscriptChange, { kind: "location" | "place" }>) {
+  const { view, analysis, author } = layers;
+  const entry = change.kind === "place" ? buildPlaces(view).places.get(change.id) : undefined;
+  const locationId = change.kind === "location" ? change.id : entry?.mapLocationId;
+  const existing = view.map?.locations.find(({ id }) => id === locationId);
+  if (!existing && !(entry && !locationId)) throw new ManuscriptEditError("This place is no longer in the project.");
+
+  const id = existing?.id ?? entry!.id;
+  const { x, y } = change;
+  const added = author.added?.locations?.find((location) => location.id === id);
+  if (added) {
+    Object.assign(added, { x, y });
+  } else {
+    author.map ??= { locations: [] };
+    const pin = author.map.locations.find((location) => location.id === id);
+    if (pin) Object.assign(pin, { x, y });
+    else author.map.locations.push({ id, name: existing?.name ?? entry!.name, x, y });
+  }
+  const edits = author.overrides?.[`location:${id}`];
+  if (edits) {
+    delete edits.x;
+    delete edits.y;
+  }
+
+  for (const scene of entry?.scenes ?? []) {
+    if (scene.locationId) continue;
+    override(layers, `scene:${scene.id}`, "locationId", id, analysis.scenes.find((other) => other.id === scene.id)?.locationId);
+  }
+}
+
+function organizePlot(layers: Layers, change: Extract<ManuscriptChange, { kind: "plot" }>) {
+  const { view, analysis, setup } = layers;
+  const plot = view.plotlines.find(({ id }) => id === change.id);
+  if (!plot) throw new ManuscriptEditError("This plotline is no longer in the project.");
+  const known = new Set(view.characters.map(({ id }) => id));
+  if (change.characterIds.some((id) => !known.has(id))) {
+    throw new ManuscriptEditError("One of the selected characters is no longer in the project.");
+  }
+  const original = analysis.plotlines.find(({ id }) => id === change.id);
+  const key = `plot:${plot.id}`;
+  // A plotline you added has no AI value behind it, so it is changed directly.
+  const own = layers.author.added?.plotlines?.find(({ id }) => id === change.id) as Record<string, unknown> | undefined;
+  const set = (field: string, value: unknown, aiWas: unknown) => {
+    if (!own) override(layers, key, field, value, aiWas);
+    else if (value === null) delete own[field];
+    else own[field] = value;
+  };
+
+  // Only changed fields become yours, so the AI can still update the others.
+  const wanted = change.category.toLowerCase();
+  if (wanted !== (plot.category ?? "").toLowerCase()) {
+    let value: string | null = null;
+    if (wanted) {
+      setup.categories ??= [];
+      let category = setup.categories.find(({ name }) => name.trim().toLowerCase() === wanted);
+      if (!category) {
+        category = { id: categoryId(change.category, setup.categories.map(({ id }) => id)), name: change.category, description: "" };
+        setup.categories.push(category);
+      }
+      value = category.id;
+    }
+    set("category", value, original?.category);
+  }
+  const characterIds = [...new Set(change.characterIds)];
+  if (!sameValue([...characterIds].sort(), [...plot.characterIds ?? []].sort())) {
+    set("characterIds", characterIds.length ? characterIds : null, original?.characterIds);
+  }
+}
+
+function updateWords({ author }: Layers, { list, word, remove }: Extract<ManuscriptChange, { kind: "words" }>) {
+  const field = list === "watch" ? "watchWords" : "ignoredWords";
+  const same = (entry: string) => entry.toLowerCase().replace(/’/g, "'");
+  const others = (author[field] ?? []).filter((entry) => same(entry) !== same(word));
+  author[field] = remove ? others : [...others, word];
+}
+
+/** Records a UI edit in the author's own files. */
+export function applyAuthorEdit(layers: Layers, change: Exclude<ManuscriptChange, { kind: "image" }> | { kind: "image-name"; image: string }) {
+  if (change.kind === "words") updateWords(layers, change);
+  else if (change.kind === "finding") {
+    const status = { ...layers.author.findingStatus };
+    if (change.record) status[change.id] = change.record;
+    else delete status[change.id];
+    layers.author.findingStatus = status;
+  }
+  else if (change.kind === "plot") organizePlot(layers, change);
+  else if (change.kind === "place-description") {
+    setPlaceDescription(layers, change.id, change.description, change.visibleFromChapterId);
+  } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
+  else if (change.kind === "image-name") {
+    layers.author.map = { ...(layers.author.map ?? { locations: [] }), image: change.image };
+  } else placeLocation(layers, change);
+}

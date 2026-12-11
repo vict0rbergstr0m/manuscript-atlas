@@ -1,0 +1,203 @@
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readChapterSource } from "../lib/chapter-source";
+import { rememberedProjectSource, rememberManuscript, localManuscriptId } from "../lib/local-manuscripts";
+import { updateStatus } from "../lib/runs";
+import { loadManuscript, openSelectedManuscript } from "../lib/manuscript";
+import { saveManuscriptEdit } from "../lib/manuscript-edits";
+import { loadUpgradePreview, upgradeProject } from "../lib/upgrade-project";
+import { bookV1, folder } from "./fixtures";
+
+let temporary: string;
+let master: string;
+
+beforeEach(async () => {
+  temporary = await mkdtemp(path.join(tmpdir(), "atlas-upgrade-"));
+  vi.stubEnv("ATLAS_STATE_DIR", path.join(temporary, "state"));
+  vi.stubEnv("ATLAS_SOURCE_DIR", temporary);
+  master = path.join(temporary, "Atlas", "book.json");
+  await mkdir(path.join(temporary, "Atlas"));
+  await mkdir(path.join(temporary, "Chapters", "Archive"), { recursive: true });
+  for (const file of folder.files) await writeFile(path.resolve(temporary, "Atlas", file), "Text.");
+  await writeFile(master, JSON.stringify(bookV1()));
+  await rememberManuscript(master);
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(temporary, { recursive: true, force: true });
+});
+
+const json = async (name: string) => JSON.parse(await readFile(path.join(temporary, "Atlas", name), "utf8"));
+
+async function open() {
+  const project = await loadManuscript(localManuscriptId(master));
+  if ("error" in project) throw new Error(project.error);
+  return project;
+}
+
+async function upgrade(protect = false, picks: Record<string, string> = {}) {
+  const preview = await loadUpgradePreview(master);
+  return upgradeProject(master, preview.revision, { picks, protect });
+}
+
+describe("upgrade", () => {
+  it("previews without writing", async () => {
+    const preview = await loadUpgradePreview(master);
+    expect(preview.chapterFolder).toBe("../Chapters");
+    expect(preview.chapters.filter(({ files }) => !files.length).map(({ id }) => id)).toEqual(["three"]);
+    expect(preview.unconfirmed).toEqual(["../Chapters/03 Ebb rewrite.md", "../Chapters/03 Ebb.md"]);
+    expect(preview.categories.map(({ id, name }) => [id, name])).toEqual([["main-story", "Main Story"]]);
+    expect(await readdir(path.join(temporary, "Atlas"))).toEqual(["book.json"]);
+  });
+
+  it("keeps every record and ID and backs up the master", async () => {
+    const before = await open();
+    const original = await readFile(master, "utf8");
+    const { backup } = await upgrade(false, { three: "../Chapters/03 Ebb.md" });
+    expect(await readFile(backup, "utf8")).toBe(original);
+
+    const after = await open();
+    expect(after.layers?.warnings).toEqual([]);
+    const ids = (data: typeof after.data) => [data.chapters, data.scenes, data.characters, data.plotlines,
+      data.glossary ?? [], data.acts, data.map?.locations ?? []].map((list) => list.map(({ id }) => id));
+    expect(ids(after.data)).toEqual(ids(before.data));
+    expect(after.data.plotConnections).toEqual(before.data.plotConnections);
+    expect(after.data.map).toEqual(before.data.map);
+    expect(after.data.placeDetails).toEqual(before.data.placeDetails);
+    expect(after.data.chapters[0].characterLocations).toEqual(before.data.chapters[0].characterLocations);
+    expect(after.data.chapters[2].sourcePath).toBe("../Chapters/03 Ebb.md");
+
+    const analysis = await json("book.json");
+    expect(analysis).toMatchObject({ schemaVersion: 2, customNote: "kept", analysis: { chapters: {} } });
+    expect(analysis).not.toHaveProperty("map");
+    expect(analysis).not.toHaveProperty("placeDetails");
+    expect(analysis.chapters[0]).not.toHaveProperty("characterLocations");
+    expect(analysis.plotlines.map(({ category }: { category: string }) => category)).toEqual(["main-story", "main-story"]);
+    expect((await json("book.setup.json")).chapters.map(({ files }: { files: string[] }) => files.length)).toEqual([1, 2, 1]);
+    expect((await json("book.author.json")).overrides).toEqual({});
+    await expect(upgrade()).rejects.toThrow("cannot be upgraded again");
+  });
+
+  it("protects glossary, plot tags and place aliases when asked", async () => {
+    await upgrade(true);
+    const author = await json("book.author.json");
+    expect(author.added.glossary.map(({ id }: { id: string }) => id)).toEqual(["ledger"]);
+    expect(Object.keys(author.overrides)).toEqual(["plot:debt", "plot:bond"]);
+    expect(author.placeAliases).toEqual({ "The Quay": ["the dock"] });
+  });
+
+  it("refuses a stale preview and a file picked twice", async () => {
+    const preview = await loadUpgradePreview(master);
+    await expect(upgradeProject(master, preview.revision, { picks: { three: "../Chapters/02 Tide.md" }, protect: false }))
+      .rejects.toThrow("not a free file");
+    await writeFile(master, JSON.stringify({ ...bookV1(), title: "Changed" }));
+    await expect(upgradeProject(master, preview.revision, { picks: {}, protect: false })).rejects.toThrow("changed");
+    expect(await readdir(path.join(temporary, "Atlas"))).toEqual(["book.json"]);
+  });
+
+  it("does not open layer files as masters", async () => {
+    await upgrade();
+    for (const name of ["book.setup.json", "book.author.json"]) {
+      expect(await openSelectedManuscript(path.join(temporary, "Atlas", name))).toHaveProperty("error");
+    }
+  });
+});
+
+describe("a chapter folder outside the master's folder", () => {
+  beforeEach(() => vi.stubEnv("ATLAS_SOURCE_DIR", ""));
+  const chapters = () => path.join(temporary, "Chapters");
+  const readable = async () => (await readChapterSource(master, "../Chapters/01 Arrival.md")).markdown;
+
+  it("is not listed or readable until the author confirms it", async () => {
+    const preview = await loadUpgradePreview(master);
+    expect(preview.folderPath).toBe(await realpath(chapters()));
+    expect(preview.folderMessage).toContain("not been allowed");
+    expect(preview.unconfirmed).toEqual([]);
+    await expect(upgradeProject(master, preview.revision, { picks: {}, protect: false })).rejects.toThrow("Confirm the chapter folder");
+    expect(await readdir(path.join(temporary, "Atlas"))).toEqual(["book.json"]);
+    expect(await readable()).toBeUndefined();
+
+    const confirmed = await loadUpgradePreview(master, preview.folderPath);
+    expect(confirmed.folderMessage).toBeUndefined();
+    expect(confirmed.outside).toEqual([]);
+    expect(confirmed.unconfirmed).toContain("../Chapters/03 Ebb.md");
+    // Looking does not grant anything.
+    expect(await readable()).toBeUndefined();
+
+    await upgradeProject(master, confirmed.revision, { picks: {}, protect: false, folder: confirmed.folderPath });
+    expect(await rememberedProjectSource(await realpath(master))).toBe(await realpath(chapters()));
+    expect(await readable()).toBe("Text.");
+    expect((await json("book.setup.json")).chapterFolder).toBe("../Chapters");
+    expect((await updateStatus(master)).missing).toEqual([]);
+  });
+
+  it("works when the folder is reached through a link", async () => {
+    await rename(chapters(), path.join(temporary, "Elsewhere"));
+    await symlink(path.join(temporary, "Elsewhere"), chapters());
+    const preview = await loadUpgradePreview(master);
+    expect(preview.folderPath).toBe(await realpath(path.join(temporary, "Elsewhere")));
+    await upgradeProject(master, preview.revision, { picks: {}, protect: false, folder: preview.folderPath });
+    expect(await readable()).toBe("Text.");
+  });
+
+  it("warns when another folder leaves chapter files out", async () => {
+    await mkdir(path.join(temporary, "Other"));
+    const preview = await loadUpgradePreview(master, path.join(temporary, "Other"));
+    expect(preview.chapterFolder).toBe("../Other");
+    expect(preview.outside).toHaveLength(3);
+    await expect(loadUpgradePreview(master, "Chapters")).rejects.toThrow("full path");
+  });
+});
+
+describe("edits after upgrading", () => {
+  it("go to the author file and leave the master alone", async () => {
+    await upgrade();
+    const analysis = await readFile(master, "utf8");
+    const save = async (change: Parameters<typeof saveManuscriptEdit>[2]) =>
+      saveManuscriptEdit(master, (await open()).revision!, change);
+
+    await save({ kind: "plot", id: "debt", category: "Money", characterIds: ["ada"] });
+    await save({ kind: "location", id: "quay", x: 50, y: 60 });
+    const counting = [...(await import("../lib/places")).buildPlaces((await open()).data).places.values()]
+      .find(({ name }) => name === "Counting house")!;
+    await save({ kind: "place", id: counting.id, x: 1, y: 2 });
+    await save({ kind: "place-description", id: "map-quay", description: "" });
+    await save({ kind: "image", bytes: Buffer.from("png"), extension: "png" });
+
+    expect(await readFile(master, "utf8")).toBe(analysis);
+    const author = await json("book.author.json");
+    // Unchanged tags stay with the AI.
+    expect(author.overrides["plot:debt"]).toEqual({ category: { value: "money", aiWas: "main-story" } });
+    expect(author.overrides["scene:s2"]).toEqual({ locationId: { value: counting.id, aiWas: null } });
+    expect((await json("book.setup.json")).categories.map(({ id }: { id: string }) => id)).toEqual(["main-story", "money"]);
+
+    const { data, layers } = await open();
+    expect(layers?.warnings).toEqual([]);
+    expect(data.plotlines[0].category).toBe("Money");
+    expect(data.map?.locations).toEqual([
+      { id: "quay", name: "The Quay", x: 50, y: 60 },
+      { id: counting.id, name: "Counting house", x: 1, y: 2 },
+    ]);
+    expect(data.scenes[1].locationId).toBe(counting.id);
+    expect(data.map?.image).toMatch(/^book-map-.*\.png$/);
+    expect(data.placeDetails).toBeUndefined();
+  });
+
+  it("of records need the upgrade", async () => {
+    const { revision } = await open();
+    const before = await readFile(master, "utf8");
+    await expect(saveManuscriptEdit(master, revision!, { kind: "record", action: { type: "remove", key: "character:bo" } }))
+      .rejects.toThrow("Upgrade");
+    expect(await readFile(master, "utf8")).toBe(before);
+  });
+
+  it("are refused when a project file changed in the meantime", async () => {
+    await upgrade();
+    const { revision } = await open();
+    await writeFile(path.join(temporary, "Atlas", "book.author.json"), JSON.stringify({ schemaVersion: 2 }));
+    await expect(saveManuscriptEdit(master, revision!, { kind: "location", id: "quay", x: 1, y: 1 })).rejects.toThrow("changed");
+  });
+});

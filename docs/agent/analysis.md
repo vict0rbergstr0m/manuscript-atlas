@@ -1,0 +1,162 @@
+# Analysis runs (initial and update)
+
+Read [common.md](common.md) first.
+
+## What `context.json` holds
+
+- `previous`: your records so far. Keep their IDs.
+- `current`: what the author sees, which is `previous` with their changes. Do not copy their changes into your output.
+- `authorEdits`: those changes. The author's value always wins in the app, so describe the story as you read it.
+  - The same rules hold for `threads`, `facts`, and `objects` the author added: never define them yourself.
+  - `added`: records the author wrote (IDs starting `a-`). You may refer to them by ID (a scene's `povId` and `characterIds`, a plotline's `characterIds`, a location ID, a plotline in a connection), but never define them: no record with an `a-` ID, and no new record of your own for the same character, term, or plotline.
+  - `merged`: `"character:x": "character:y"` means the author considers x and y one. Keep both records of yours, with their IDs; the app shows them as one. Prefer y when you refer to the person or place.
+  - `removed`: records the author hides. Keep yours as before; do not retire them for this reason, and do not bring them back under a new ID.
+- `categories`: the author's arc categories, each with what belongs in it.
+- `guidance`: see [common.md](common.md).
+- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`.
+- `dismissedFindings`: points the author has already rejected. Do not raise them again.
+
+## Scope
+
+- **Initial:** every chapter is required. Read them in order. Calibrate scene boundaries and level of detail on the opening before continuing.
+- **Update:** write only the required chapters (new or changed text); the app carries the others forward. Read the diff, then the changed chapter, and any earlier text you need to judge consequences. If a change alters a scene in another chapter, you may write that chapter too. If no chapter is required, the categories changed: refit the plotlines.
+
+`out/book.json` always holds the **complete** whole-book lists, including records you did not change.
+
+**Update with story details added.** The prompt may name chapters whose text is unchanged (`backfill` in `request.json`). Write each of them again: keep what its records in `previous` say and add the story details below, including `purpose` and `storyOrder` for every scene. `previous` is not in the output format: leave out the fields the app owns (a chapter's `title`, `sourcePath`, `sourcePaths`, and `wordCount`, a scene's `chapterId`), and add `startQuote` to scenes from an older analysis that have none. Then complete `threads`, `facts`, and `objects` from the whole book.
+
+You find the characters yourself. The author supplies chapters and categories, not a cast.
+
+## Output files
+
+### `out/chapters/<chapter id>.json`
+
+```json
+{
+  "id": "arrival",
+  "summary": "One line on what changes in this chapter.",
+  "readingExperience": {
+    "tension": { "score": 3, "reason": "One sentence.", "sceneIds": ["arrival-quay"] },
+    "pace": { "score": 2, "reason": "One sentence." }
+  },
+  "mentionedPlaces": ["Places named but not visited in this chapter"],
+  "scenes": [
+    {
+      "id": "arrival-quay",
+      "title": "At the quay",
+      "startQuote": "The exact first words of the scene",
+      "povId": "ada",
+      "characterIds": ["ada"],
+      "time": "Dusk",
+      "place": "The quay",
+      "goal": "What the viewpoint character wants",
+      "change": "What is different at the end",
+      "readerNote": "What the reader knows, expects, or wonders at the end",
+      "excerpt": "A short exact quotation of significant evidence"
+    }
+  ]
+}
+```
+
+- Scenes are in reading order. Use marked scene breaks when present and mention consequential inferred boundaries in the report.
+- `startQuote` and `excerpt` must be copied exactly from the chapter copy named under `read`, including its quotation marks and apostrophes. Leave out Markdown marks.
+- `characterIds` are the characters on the page. `povId`, `time`, `place`, `excerpt`, `mentionedPlaces`, and each reading score are optional.
+- `locationId` (scene) and `primaryLocationId` (chapter) must come from `context.json` `locations`. Otherwise leave them out and describe the setting in `place`.
+- Do not add other fields. Chapter titles, order, files, and word counts belong to the app.
+
+## Story details
+
+These help the author see the shape of the story. Fill in what the text supports and leave out what it does not.
+
+Scene elements (in each scene of a chapter file):
+
+```json
+{
+  "purpose": "What the scene is for in the book",
+  "conflict": "What stands against the viewpoint character here",
+  "outcome": "How that comes out",
+  "openingHook": "What pulls the reader in at the start",
+  "closingHook": "What carries the reader on from the end",
+  "storyOrder": 40,
+  "storyTime": "Two days later, before dawn",
+  "storyCertainty": "inferred"
+}
+```
+
+- `storyOrder` places the scene in story time: a smaller number happens earlier, equal numbers at the same time. Only the order matters. Leave gaps (10, 20, 30) so later scenes fit between; on an update, keep the numbers of other chapters in `previous` and fit yours among them. A flashback gets the number of when it happens, not of where it is read. A scene that is mostly memory is placed by its present.
+- `storyTime` is a short label as the book would put it. `storyCertainty` is `stated` (the text says), `inferred` (you worked it out), or `unclear`.
+
+Three whole-book lists in `out/book.json`:
+
+```json
+{
+  "threads": [
+    { "id": "wick", "title": "The cut wick", "setup": "A fresh wick lies where the book was.", "openedSceneId": "arrival-quay",
+      "status": "paid-off", "closedSceneId": "steps", "payoff": "It came from the lighthouse." }
+  ],
+  "facts": [
+    { "id": "spare-key", "fact": "Ivo has a second key to the drawer.", "readerSceneId": "steps",
+      "knows": [{ "characterId": "ivo" }, { "characterId": "ada", "sceneId": "steps", "how": "He shows it to her" }] }
+  ],
+  "objects": [
+    { "id": "ledger", "name": "The ledger", "description": "The book of debts.",
+      "events": [{ "sceneId": "arrival-quay", "state": "Missing" }, { "sceneId": "steps", "holderId": "ada", "state": "Wet" }] }
+  ]
+}
+```
+
+- **Threads** are promises the story makes: a question, a threat, an object or detail that asks to matter later. `status` is `paid-off` (give `closedSceneId`), `open` (still live where the draft ends), or `abandoned` (dropped, and the story has moved past where it would be answered). Only a paid-off thread has `closedSceneId`.
+- **Facts** are pieces of knowledge that matter to what people do. `knows` has one entry per character, for when they first learn it: `sceneId`, and `how` in a few words. Leave `sceneId` out if they knew before the book begins. `readerSceneId` is where the reader learns it; leave it out if the reader is never told.
+- **Objects** are things whose whereabouts matter. One event per scene where who holds it or its state is shown or changes, giving how the scene leaves it: `holderId`, `state`, or both.
+- These lists are optional keys; on an update, every record in `previous` must still be there or be retired.
+
+### `out/book.json`
+
+```json
+{
+  "genre": "Historical mystery",
+  "tense": "Past",
+  "pov": "Third person limited, alternating",
+  "characters": [
+    { "id": "ada", "name": "Ada Vell", "aliases": ["Ada"], "role": "", "startingSituation": "", "goal": "", "pressure": "",
+      "latestState": "", "turningPoints": [{ "sceneId": "arrival-quay", "description": "" }] }
+  ],
+  "plotlines": [
+    { "id": "debt", "title": "The debt", "category": "main-story", "characterIds": ["ada"],
+      "beats": [{ "sceneId": "arrival-quay", "kind": "start", "summary": "" }] }
+  ],
+  "plotConnections": [],
+  "acts": [],
+  "glossary": [{ "id": "ledger", "term": "Salt ledger", "definition": "A book of debts.", "visibleFromChapterId": "arrival" }],
+  "placeAliases": { "The quay": ["the dock"] },
+  "retired": [{ "id": "old-id", "reason": "Why it is gone", "replacedBy": "new-id" }]
+}
+```
+
+Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, and `objects` (above) may be left out only when there are none.
+
+- **Book facts.** `genre`, `tense`, and `pov` are your reading of the text. The author does not supply them.
+- **Characters.** Use empty strings where the text gives no reliable answer. Record established short names in `aliases`, with their spelling in the prose.
+- **Plotlines.** `category` is the `id` of an entry in `context.json` `categories`, chosen by its name and description; leave it out if none fits and say so in the report. One beat per scene, one `start` at the first, and a `resolution` only where the draft shows an ending, as the last beat. Beat kinds: `start`, `development`, `turn`, `resolution`.
+- **Connections.** `{"kind":"crossover","sceneId","plotIds","summary"}` or `{"kind":"merge","sceneId","sourcePlotId","targetPlotId","summary"}`. Each plot involved needs a beat at that scene. A merged plot has no later beats; its target continues.
+- **Acts.** `{"id","title","startChapterId","endChapterId"}`, only for divisions the manuscript or the author states. Acts do not overlap.
+- **Glossary.** Important in-world terms. Set `visibleFromChapterId` when a definition depends on something revealed later.
+- **Place aliases.** Spellings of a place found in the prose, keyed by its main name.
+
+## IDs
+
+Letters, digits, `-`, and `_`. IDs starting `a-` belong to the author: do not begin a new ID with `a-`, even from a title that starts with "A". Keep every existing ID from `previous` through renames and rewrites. If a record is truly gone (removed, or two merged into one), list it in `retired` with a reason, and `replacedBy` when another record takes its place. A scene can be retired only in a chapter you write. Never silently drop an ID, and never reuse one for something else.
+
+## Tension and pace
+
+Integers from 1 to 5, scored on what a first-time reader knows by the end of the chapter, with the same anchors throughout.
+
+| Score | Tension | Pace |
+| --- | --- | --- |
+| 1 | Little unresolved pressure or anticipation. | Dwells on reflection or aftermath; very little changes. |
+| 3 | A clear open question or meaningful stakes. | Developments alternate with room to absorb them. |
+| 5 | Urgent, consequential uncertainty dominates. | Decisions, discoveries, or reversals in quick succession. |
+
+## `out/report.md`
+
+Short: what you read, what changed, uncertainties (especially ambiguous scene boundaries or identities), and the few findings most likely to change a revision decision, each with its chapter and a short quotation.

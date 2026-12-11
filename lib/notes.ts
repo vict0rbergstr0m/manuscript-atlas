@@ -1,36 +1,22 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { z } from "zod";
-import { noteStatuses, type Note, type NoteFields, type NoteStatus, type NoteTarget } from "./note-types";
-import { isMissingFile, readRegularFile } from "./vault";
+import { queueWrite, readOptionalFile, writeJsonFile, WriteConflict } from "./atomic-json";
+import type { Note, NoteFields, NoteTarget } from "./note-types";
+import { notesSchema } from "./schema/notes";
 
-const notesSchema = z.array(z.object({
-  id: z.string().min(1),
-  targetType: z.enum(["chapter", "scene", "character"]),
-  targetId: z.string().min(1),
-  title: z.string(),
-  body: z.string(),
-  status: z.custom<NoteStatus>((value) => typeof value === "string" && Object.hasOwn(noteStatuses, value)),
-  revision: z.string().min(1),
-}));
+
 export type NoteStore = { path: string; starterNotes?: unknown };
 
-let writeQueue: Promise<unknown> = Promise.resolve();
-
-async function readNotes(store: NoteStore): Promise<Note[]> {
-  try {
-    return notesSchema.parse(JSON.parse(await readRegularFile(store.path)));
-  } catch (error) {
-    if (isMissingFile(error)) return notesSchema.parse(store.starterNotes ?? []);
-    throw error;
-  }
+async function readNotes(store: NoteStore): Promise<{ source: string | null; notes: Note[] }> {
+  const source = await readOptionalFile(store.path);
+  return { source, notes: notesSchema.parse(source === null ? store.starterNotes ?? [] : JSON.parse(source)) };
 }
 
 export async function manuscriptNotes(store: NoteStore): Promise<{ notes: Note[]; error?: string }> {
   try {
-    return { notes: await readNotes(store) };
+    return { notes: (await readNotes(store)).notes };
   } catch {
     return { notes: [], error: "The revision notes file could not be read. Check the notes JSON." };
   }
@@ -55,8 +41,8 @@ export function saveNote(
   fields: NoteFields,
   existing?: { id: string; revision: string },
 ): Promise<Note> {
-  const save = writeQueue.then(async () => {
-    const notes = await readNotes(store);
+  return queueWrite(async () => {
+    const { source, notes } = await readNotes(store);
     const index = existing
       ? notes.findIndex((note) => note.id === existing.id &&
           note.targetId === targetId && note.targetType === targetType)
@@ -76,18 +62,15 @@ export function saveNote(
     if (index < 0) notes.push(note);
     else notes[index] = note;
 
-    const directory = path.dirname(store.path);
-    if (store.starterNotes !== undefined) await mkdir(directory, { recursive: true });
-    const tempPath = path.join(directory, `.${randomUUID()}.tmp`);
+    if (store.starterNotes !== undefined) await mkdir(path.dirname(store.path), { recursive: true });
     try {
-      await writeFile(tempPath, `${JSON.stringify(notes, null, 2)}\n`, { flag: "wx" });
-      await rename(tempPath, store.path);
-    } finally {
-      await rm(tempPath, { force: true });
+      await writeJsonFile(store.path, notes, { expected: source });
+    } catch (error) {
+      if (error instanceof WriteConflict) {
+        throw new NoteConflict("The notes file changed while saving. Copy your draft before reloading.");
+      }
+      throw error;
     }
     return note;
   });
-
-  writeQueue = save.catch(() => undefined);
-  return save;
 }

@@ -1,0 +1,484 @@
+import type { z } from "zod";
+import { findCategory, type Author, type Setup } from "./layers";
+import { bookFactsSchema, manuscriptSchema, type Manuscript } from "./manuscript";
+import { mapSchema } from "./map";
+import { locationAliases, mappedPlaceId, uniqueNames } from "./place-names";
+import { connectionPlots, plotConnectionSchema, plotlineSchema, type PlotConnection } from "./plotlines";
+import { pruneReferences } from "./prune";
+import { factSchema, objectSchema, threadSchema } from "./story";
+
+export type RecordProvenance = {
+  /** "author" when the record was added by the author or protected as theirs. */
+  source: "ai" | "author";
+  /** The author's record stands in for one the analysis also has. */
+  replaces?: boolean;
+  /** Fields the author overrode. A conflict means the AI changed its value since the edit. */
+  fields: Record<string, { aiValue: unknown; conflict: boolean }>;
+};
+export type Provenance = {
+  records: Record<string, RecordProvenance>;
+  /** Edits whose record is gone. They stay in the author file. */
+  orphans: { key: string; fields: string[] }[];
+};
+export type MergeResult = { data: Manuscript; provenance: Provenance; warnings: string[] };
+
+type Entry = { id: string };
+export type Kind = "chapter" | "scene" | "character" | "location" | "glossary" | "plot" | "act" | "connection"
+  | "thread" | "fact" | "object";
+type Chapter = Manuscript["chapters"][number];
+type Fields = Record<string, unknown>;
+
+const shape = manuscriptSchema.shape;
+export const schemas: Record<Kind, z.ZodType> = {
+  chapter: shape.chapters.element,
+  scene: shape.scenes.element,
+  character: shape.characters.element,
+  location: mapSchema.shape.locations.element,
+  glossary: shape.glossary.unwrap().element,
+  plot: plotlineSchema,
+  act: shape.acts.unwrap().element,
+  connection: plotConnectionSchema,
+  thread: threadSchema,
+  fact: factSchema,
+  object: objectSchema,
+};
+export const bookKey = "book:book";
+export const characterDefaults = { role: "", startingSituation: "", goal: "", pressure: "", latestState: "", turningPoints: [] };
+/** What a record the author adds has before they fill it in. */
+export const recordDefaults: Partial<Record<Kind, object>> = {
+  character: characterDefaults, thread: { status: "open" }, fact: { knows: [] }, object: { events: [] },
+};
+
+/** Connections have no ID of their own; their scene and plots identify them. */
+export function connectionId(connection: PlotConnection) {
+  return [connection.sceneId, ...connectionPlots(connection)].join("+");
+}
+
+export function records(data: Partial<Manuscript>, kind: Kind): Entry[] {
+  if (kind === "chapter") return data.chapters ?? [];
+  if (kind === "scene") return data.scenes ?? [];
+  if (kind === "character") return data.characters ?? [];
+  if (kind === "location") return data.map?.locations ?? [];
+  if (kind === "glossary") return data.glossary ?? [];
+  if (kind === "plot") return data.plotlines ?? [];
+  if (kind === "thread") return data.threads ?? [];
+  if (kind === "fact") return data.facts ?? [];
+  if (kind === "object") return data.objects ?? [];
+  if (kind === "connection") return (data.plotConnections ?? []).map((entry) => ({ id: connectionId(entry) }));
+  return data.acts ?? [];
+}
+
+export function parseKey(key: string) {
+  const at = key.indexOf(":");
+  const kind = key.slice(0, at);
+  return at > 0 && Object.hasOwn(schemas, kind) ? { kind: kind as Kind, id: key.slice(at + 1) } : undefined;
+}
+
+/** The record an override key names, as the object inside `data`. */
+export function findRecord(data: Partial<Manuscript>, key: string): Fields | undefined {
+  // The book as a whole has one record of facts, under its own key.
+  if (key === bookKey) return data.book as Fields | undefined;
+  const target = parseKey(key);
+  if (!target) return;
+  if (target.kind === "connection") {
+    return data.plotConnections?.find((entry) => connectionId(entry) === target.id) as Fields | undefined;
+  }
+  return records(data, target.kind).find(({ id }) => id === target.id) as Fields | undefined;
+}
+
+export function recordSchema(key: string): z.ZodType | undefined {
+  if (key === bookKey) return bookFactsSchema;
+  const target = parseKey(key);
+  return target && schemas[target.kind];
+}
+
+type Item = { sceneId?: string; characterId?: string; description?: string; kind?: string; summary?: string };
+
+/** The key that tells the items of a list apart. */
+const itemKey = (list: string) => list === "knows" ? "characterId" as const : "sceneId" as const;
+
+/**
+ * A field of a record. "turningPoints.<scene>", "beats.<scene>", "events.<scene>", "knows.<character>" and
+ * "readingExperience.<metric>" name one item, so an edit of it leaves the AI free to update the others.
+ */
+export function readField(record: object | undefined, field: string): unknown {
+  if (!record) return undefined;
+  const fields = record as Fields;
+  const at = field.indexOf(".");
+  if (at < 0) return fields[field];
+  const [name, item] = [field.slice(0, at), field.slice(at + 1)];
+  if (name === "readingExperience") return (fields[name] as Fields | undefined)?.[item];
+  const found = (fields[name] as Item[] | undefined)?.find((entry) => entry[itemKey(name)] === item);
+  if (!found) return undefined;
+  if (name === "turningPoints") return found.description;
+  if (name === "beats") return { kind: found.kind, summary: found.summary };
+  const rest = { ...found };
+  delete rest[itemKey(name)];
+  return rest;
+}
+
+/** A copy of the record with the field set. A null or missing value clears it. */
+export function writeField(record: object, field: string, value: unknown): Fields {
+  const next = { ...record } as Fields;
+  const empty = value === null || value === undefined;
+  const at = field.indexOf(".");
+  if (at < 0) {
+    if (empty) delete next[field];
+    else next[field] = structuredClone(value);
+    return next;
+  }
+  const [name, item] = [field.slice(0, at), field.slice(at + 1)];
+  if (name === "readingExperience") {
+    const scores = writeField((next[name] as Fields | undefined) ?? {}, item, value);
+    if (Object.keys(scores).length) next[name] = scores;
+    else delete next[name];
+    return next;
+  }
+  const key = itemKey(name);
+  const list = [...(next[name] as Item[] | undefined) ?? []];
+  const position = list.findIndex((entry) => entry[key] === item);
+  const rest = list.filter((entry) => entry[key] !== item);
+  if (!empty) {
+    const entry = name === "turningPoints" ? { sceneId: item, description: value as string } : { [key]: item, ...value as object };
+    rest.splice(position < 0 ? rest.length : position, 0, entry);
+  }
+  next[name] = rest;
+  return next;
+}
+
+export function sameValue(left: unknown, right: unknown) {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+export function chapterFiles({ sourcePath, sourcePaths }: Pick<Chapter, "sourcePath" | "sourcePaths">) {
+  return sourcePaths ?? (sourcePath ? [sourcePath] : []);
+}
+
+/** Setup decides which chapters there are, their order, titles and files. */
+function applyChapters(data: Manuscript, setup: Setup, warnings: string[]) {
+  const analysed = new Map(data.chapters.map((chapter) => [chapter.id, chapter]));
+  const listed = new Set(setup.chapters.map(({ id }) => id));
+  const claimed = new Set(setup.chapters.flatMap(({ files }) => files));
+  const chapters = setup.chapters.map(({ id, title, files }): Chapter => {
+    const chapter: Chapter = { ...(analysed.get(id) ?? { id, summary: "" }), id, title };
+    if (files.length && !sameValue(files, chapterFiles(chapter))) {
+      delete chapter.sourcePath;
+      delete chapter.sourcePaths;
+      if (files.length === 1) chapter.sourcePath = files[0];
+      else chapter.sourcePaths = [...files];
+    }
+    return chapter;
+  });
+
+  // Chapters the AI found that are not in the list yet keep their place after the chapter before them.
+  const excluded = new Set(setup.excluded);
+  let previous: string | undefined;
+  for (const chapter of data.chapters) {
+    if (!listed.has(chapter.id)) {
+      const files = chapterFiles(chapter);
+      if (files.length && files.every((file) => excluded.has(file))) {
+        warnings.push(`Chapter "${chapter.title}" is hidden because you excluded its files.`);
+        continue;
+      }
+      if (files.length && files.every((file) => claimed.has(file) || excluded.has(file))) {
+        warnings.push(`Chapter "${chapter.title}" is hidden because its files now belong to another chapter.`);
+        continue;
+      }
+      const at = previous === undefined ? 0 : chapters.findIndex(({ id }) => id === previous) + 1;
+      chapters.splice(at, 0, chapter);
+      warnings.push(`Chapter "${chapter.title}" is in the analysis but not in your chapter list.`);
+    }
+    previous = chapter.id;
+  }
+  data.chapters = chapters;
+}
+
+/** Author records replace an AI record with the same ID and are otherwise appended. */
+function addRecords<T extends Entry>(base: T[], added: Entry[], kind: Kind, provenance: Provenance, warnings: string[],
+  defaults?: object): T[] {
+  const result = [...base];
+  for (const record of added) {
+    const parsed = schemas[kind].safeParse({ ...defaults, ...record });
+    if (!parsed.success) {
+      warnings.push(`Your added ${kind} "${record.id}" is incomplete and is not shown.`);
+      continue;
+    }
+    const at = result.findIndex(({ id }) => id === record.id);
+    if (at === -1) result.push(parsed.data as T);
+    else result[at] = parsed.data as T;
+    provenance.records[`${kind}:${record.id}`] = { source: "author", fields: {}, ...(at === -1 ? {} : { replaces: true }) };
+  }
+  return result;
+}
+
+function applyAuthorData(data: Manuscript, author: Author, provenance: Provenance, warnings: string[]) {
+  const { added } = author;
+  data.characters = addRecords(data.characters, added.characters, "character", provenance, warnings, characterDefaults);
+  for (const [list, kind] of [["threads", "thread"], ["facts", "fact"], ["objects", "object"]] as const) {
+    if (!added[list].length) continue;
+    (data as Record<string, unknown>)[list] = addRecords<Entry>(data[list] ?? [], added[list], kind, provenance, warnings, recordDefaults[kind]);
+  }
+  if (added.plotlines.length) {
+    data.plotlines = addRecords(data.plotlines, added.plotlines, "plot", provenance, warnings);
+  }
+  if (added.glossary.length) {
+    data.glossary = addRecords(data.glossary ?? [], added.glossary, "glossary", provenance, warnings);
+  }
+  if (author.map || added.locations.length) {
+    const locations = new Map([...data.map?.locations ?? [], ...author.map?.locations ?? []]
+      .map((location) => [location.id, { ...location }]));
+    const image = author.map?.image ?? data.map?.image;
+    data.map = {
+      ...(image ? { image } : {}),
+      locations: addRecords([...locations.values()], added.locations, "location", provenance, warnings),
+    };
+  }
+
+  const details = { ...data.placeDetails };
+  for (const [id, { description, visibleFromChapterId }] of Object.entries(author.placeDetails)) {
+    if (description) details[id] = { description, ...(visibleFromChapterId ? { visibleFromChapterId } : {}) };
+    else delete details[id];
+  }
+  if (Object.keys(details).length) data.placeDetails = details;
+  else delete data.placeDetails;
+
+  if (Object.keys(author.placeAliases).length) data.placeAliases = { ...data.placeAliases, ...author.placeAliases };
+
+  for (const [chapterId, locations] of Object.entries(author.characterLocations)) {
+    const chapter = data.chapters.find(({ id }) => id === chapterId);
+    if (chapter) chapter.characterLocations = { ...chapter.characterLocations, ...structuredClone(locations) };
+    else provenance.orphans.push({ key: `chapter:${chapterId}`, fields: ["characterLocations"] });
+  }
+}
+
+function applyOverrides(data: Manuscript, analysis: Manuscript, author: Author, provenance: Provenance, warnings: string[],
+  include: (key: string) => boolean) {
+  for (const [key, fields] of Object.entries(author.overrides)) {
+    if (!include(key)) continue;
+    if (key === bookKey) data.book ??= {};
+    const record = findRecord(data, key);
+    const schema = recordSchema(key);
+    if (!record || !schema) {
+      provenance.orphans.push({ key, fields: Object.keys(fields) });
+      continue;
+    }
+    const original = findRecord(analysis, key);
+    // Locations are not part of the analysis, so what they were before your edit is your own record.
+    const before = key.startsWith("location:") ? { ...record } : undefined;
+    const entry = provenance.records[key] ??= { source: "ai", fields: {} };
+    for (const [field, { value, aiWas }] of Object.entries(fields)) {
+      if (field === "id") continue;
+      const next = writeField(record, field, value);
+      if (!schema.safeParse(next).success) {
+        warnings.push(`Your edit of ${field} on "${key}" no longer fits the data and is not shown.`);
+        continue;
+      }
+      for (const name of Object.keys(record)) if (!(name in next)) delete record[name];
+      Object.assign(record, next);
+      const aiValue = readField(original ?? before, field);
+      entry.fields[field] = { aiValue, conflict: Boolean(original) && !sameValue(aiValue, aiWas) && !sameValue(aiValue, value) };
+    }
+  }
+}
+
+function replaceId(ids: string[], from: string, into: string) {
+  return [...new Set(ids.map((id) => id === from ? into : id))];
+}
+
+function union(...lists: (string[] | undefined)[]) {
+  return [...new Set(lists.flatMap((list) => list ?? []))];
+}
+
+function repoint(data: Manuscript, kind: Kind, from: string, into: string) {
+  if (kind === "character") {
+    const source = data.characters.find(({ id }) => id === from)!;
+    const target = data.characters.find(({ id }) => id === into)!;
+    const aliases = union(target.aliases, [source.name], source.aliases).filter((alias) => alias !== target.name);
+    if (aliases.length) target.aliases = aliases;
+    // One turning point per scene.
+    const points = new Map(target.turningPoints.map((point) => [point.sceneId, point]));
+    for (const point of source.turningPoints) {
+      const same = points.get(point.sceneId);
+      points.set(point.sceneId, same ? { ...same, description: union([same.description], [point.description]).join(" ") } : point);
+    }
+    target.turningPoints = [...points.values()];
+    for (const scene of data.scenes) {
+      if (scene.povId === from) scene.povId = into;
+      scene.characterIds = replaceId(scene.characterIds, from, into);
+    }
+    for (const plot of data.plotlines) {
+      if (plot.characterIds) plot.characterIds = replaceId(plot.characterIds, from, into);
+    }
+    for (const fact of data.facts ?? []) {
+      // What either of them learned, the one that remains knows.
+      const has = fact.knows.some(({ characterId }) => characterId === into);
+      fact.knows = fact.knows.flatMap((entry) => entry.characterId !== from ? [entry] : has ? [] : [{ ...entry, characterId: into }]);
+    }
+    for (const { events } of data.objects ?? []) {
+      for (const event of events) if (event.holderId === from) event.holderId = into;
+    }
+    for (const { characterLocations } of data.chapters) {
+      if (!characterLocations?.[from]) continue;
+      characterLocations[into] ??= characterLocations[from];
+      delete characterLocations[from];
+    }
+  } else if (kind === "location") {
+    const source = data.map!.locations.find(({ id }) => id === from)!;
+    const target = data.map!.locations.find(({ id }) => id === into)!;
+    // Every name of the merged place keeps leading to the one that remains.
+    const aliases = uniqueNames([...locationAliases(target, data.placeAliases), source.name,
+      ...locationAliases(source, data.placeAliases)], target.name);
+    if (aliases.length) target.aliases = aliases;
+    const former = uniqueNames([...target.formerNames ?? [], source.name, ...source.formerNames ?? []], target.name);
+    if (former.length) target.formerNames = former;
+    if (target.x === undefined && source.x !== undefined) Object.assign(target, { x: source.x, y: source.y });
+    moveDescription(data, mappedPlaceId(from), mappedPlaceId(into));
+    for (const scene of data.scenes) if (scene.locationId === from) scene.locationId = into;
+    for (const chapter of data.chapters) {
+      if (chapter.primaryLocationId === from) chapter.primaryLocationId = into;
+      for (const override of Object.values(chapter.characterLocations ?? {})) {
+        if (override.status === "at" && override.locationId === from) override.locationId = into;
+      }
+    }
+  } else if (kind === "glossary") {
+    const source = data.glossary!.find(({ id }) => id === from)!;
+    const target = data.glossary!.find(({ id }) => id === into)!;
+    const aliases = union(target.aliases, [source.term], source.aliases).filter((alias) => alias !== target.term);
+    if (aliases.length) target.aliases = aliases;
+    if (!target.details && source.details) target.details = source.details;
+  } else if (kind === "plot") {
+    const source = data.plotlines.find(({ id }) => id === from)!;
+    const target = data.plotlines.find(({ id }) => id === into)!;
+    const taken = new Set(target.beats.map(({ sceneId }) => sceneId));
+    target.beats = [...target.beats, ...source.beats.filter(({ sceneId }) => !taken.has(sceneId))];
+    for (const connection of data.plotConnections) {
+      if (connection.kind === "crossover") connection.plotIds = replaceId(connection.plotIds, from, into);
+      else {
+        if (connection.sourcePlotId === from) connection.sourcePlotId = into;
+        if (connection.targetPlotId === from) connection.targetPlotId = into;
+      }
+    }
+  }
+}
+
+function moveDescription(data: Manuscript, from: string, into: string) {
+  const moved = data.placeDetails?.[from];
+  if (!moved) return;
+  const kept = data.placeDetails![into];
+  data.placeDetails![into] = kept
+    ? { ...kept, description: union([kept.description], [moved.description]).join("\n\n") }
+    : moved;
+  delete data.placeDetails![from];
+}
+
+/** Takes a record out of the view, along with what pointed at it. The author asked, so nothing warns. */
+function remove(data: Manuscript, kind: Kind, id: string) {
+  const keep = <T extends Entry>(list: T[]) => list.filter((entry) => entry.id !== id);
+  const without = (ids: string[]) => ids.includes(id) ? ids.filter((entry) => entry !== id) : ids;
+  if (kind === "chapter") data.chapters = keep(data.chapters);
+  else if (kind === "scene") data.scenes = keep(data.scenes);
+  else if (kind === "character") {
+    data.characters = keep(data.characters);
+    for (const scene of data.scenes) {
+      if (scene.povId === id) delete scene.povId;
+      scene.characterIds = without(scene.characterIds);
+    }
+    for (const plot of data.plotlines) if (plot.characterIds) plot.characterIds = without(plot.characterIds);
+    for (const chapter of data.chapters) delete chapter.characterLocations?.[id];
+    for (const fact of data.facts ?? []) fact.knows = fact.knows.filter(({ characterId }) => characterId !== id);
+    for (const object of data.objects ?? []) {
+      object.events = object.events.flatMap((event) => {
+        if (event.holderId !== id) return [event];
+        const rest = { ...event };
+        delete rest.holderId;
+        return rest.state ? [rest] : [];
+      });
+    }
+  } else if (kind === "location" && data.map) {
+    const location = data.map.locations.find((entry) => entry.id === id);
+    if (!location) return;
+    data.hiddenPlaces = union(data.hiddenPlaces,
+      [location.name, ...location.formerNames ?? [], ...locationAliases(location, data.placeAliases)]);
+    data.map.locations = keep(data.map.locations);
+    delete data.placeDetails?.[mappedPlaceId(id)];
+    for (const scene of data.scenes) if (scene.locationId === id) delete scene.locationId;
+    for (const chapter of data.chapters) {
+      if (chapter.primaryLocationId === id) delete chapter.primaryLocationId;
+      for (const [characterId, override] of Object.entries(chapter.characterLocations ?? {})) {
+        if (override.status === "at" && override.locationId === id) delete chapter.characterLocations![characterId];
+      }
+    }
+  } else if (kind === "glossary" && data.glossary) data.glossary = keep(data.glossary);
+  else if (kind === "plot") {
+    data.plotlines = keep(data.plotlines);
+    data.plotConnections = data.plotConnections.flatMap((connection): PlotConnection[] => {
+      if (!connectionPlots(connection).includes(id)) return [connection];
+      if (connection.kind === "merge" || connection.plotIds.length < 3) return [];
+      return [{ ...connection, plotIds: without(connection.plotIds) }];
+    });
+  } else if (kind === "act") data.acts = keep(data.acts);
+  else if (kind === "thread" && data.threads) data.threads = keep(data.threads);
+  else if (kind === "fact" && data.facts) data.facts = keep(data.facts);
+  else if (kind === "object" && data.objects) data.objects = keep(data.objects);
+}
+
+function applyMerges(data: Manuscript, author: Author, warnings: string[]) {
+  const exists = (kind: Kind, id: string) => records(data, kind).some((entry) => entry.id === id);
+  for (const [fromKey, intoKey] of Object.entries(author.merged)) {
+    const from = parseKey(fromKey);
+    // Follow a chain of merges to its end.
+    const seen = new Set([fromKey]);
+    let finalKey = intoKey;
+    while (author.merged[finalKey] && !seen.has(finalKey)) {
+      seen.add(finalKey);
+      finalKey = author.merged[finalKey];
+    }
+    const into = parseKey(finalKey);
+    if (!from || !exists(from.kind, from.id)) continue;
+    if (!into || into.kind !== from.kind || into.id === from.id || !exists(into.kind, into.id)) {
+      warnings.push(`"${fromKey}" could not be merged into "${intoKey}", so both are shown as they are.`);
+      continue;
+    }
+    repoint(data, from.kind, from.id, into.id);
+    remove(data, from.kind, from.id);
+  }
+}
+
+/** Combines the three project layers into the view the app shows. The author's values always win. */
+export function merge(setup: Setup, analysis: Manuscript, author: Author): MergeResult {
+  const data = structuredClone(analysis);
+  // The master's own bookkeeping is not part of the view.
+  delete (data as { schemaVersion?: unknown }).schemaVersion;
+  delete (data as { analysis?: unknown }).analysis;
+  const provenance: Provenance = { records: {}, orphans: [] };
+  const warnings: string[] = [];
+
+  data.title = setup.title;
+  applyChapters(data, setup, warnings);
+  applyAuthorData(data, author, provenance, warnings);
+  // Edits of a merged record come before the merge; edits of what remains come after it, on top.
+  const merged = (key: string) => Object.hasOwn(author.merged, key);
+  applyOverrides(data, analysis, author, provenance, warnings, merged);
+  applyMerges(data, author, warnings);
+  applyOverrides(data, analysis, author, provenance, warnings, (key) => !merged(key));
+  for (const key of author.removed) {
+    const target = parseKey(key);
+    if (target) remove(data, target.kind, target.id);
+  }
+
+  const unlisted = new Set<string>();
+  for (const plot of data.plotlines) {
+    if (!plot.category) continue;
+    const category = findCategory(setup.categories, plot.category);
+    if (category) plot.category = category.name;
+    else {
+      unlisted.add(plot.category);
+      delete plot.category;
+    }
+  }
+  for (const name of unlisted) warnings.push(`The category "${name}" is not one of your categories, so its plots are Uncategorized.`);
+
+  pruneReferences(data, warnings);
+  for (const { key } of provenance.orphans) warnings.push(`Your edit of "${key}" has no matching record. It is kept in your author file.`);
+  return { data, provenance, warnings: [...new Set(warnings)] };
+}

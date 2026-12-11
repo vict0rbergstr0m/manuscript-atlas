@@ -1,12 +1,12 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { chooseLocalPath } from "../lib/local-manuscripts";
-import { initializeProject, type ProjectSetup } from "../lib/initialize-project";
+import { isLocalHost } from "../lib/local-host";
+import { loadUpgradePreview, upgradeProject, UpgradeError } from "../lib/upgrade-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
@@ -18,7 +18,7 @@ export async function openManuscript(_previous: string, form: FormData): Promise
   const manuscript = await loadManuscript(filename);
   if ("error" in manuscript) return manuscript.error;
 
-  return selectManuscript(manuscript.filename);
+  return selectManuscript(manuscript.filename, form.get("next") === "/updates" ? "/updates" : "/");
 }
 
 export async function browseManuscript(): Promise<string> {
@@ -35,33 +35,47 @@ export async function browseManuscript(): Promise<string> {
   return selectManuscript(manuscript.filename);
 }
 
-export async function createManuscriptProject(_previous: ProjectSetup, form: FormData): Promise<ProjectSetup> {
-  const name = form.get("title");
-  const title = typeof name === "string" ? name.trim() : "";
-  if (!title || /\p{Cc}/u.test(title) || title.length > 160) {
-    return { message: "Enter a project title of up to 160 characters." };
+export async function upgradeManuscript(_previous: string, form: FormData): Promise<string> {
+  const manuscript = await activeManuscript();
+  if ("error" in manuscript || manuscript.filename !== form.get("filename") || !manuscript.sourcePath || manuscript.layers) {
+    return "The active manuscript changed or is already upgraded. Reload the page.";
   }
-
-  let source: string | null;
-  let parent: string | null;
-  let chapters: string | undefined;
+  const picks: Record<string, string> = {};
+  for (const [key, value] of form) {
+    if (key.startsWith("pick:") && typeof value === "string" && value) picks[key.slice(5)] = value;
+  }
+  const folder = String(form.get("folder") ?? "");
+  if (!folder || form.get("allow") !== "on") return "Confirm the chapter folder before upgrading.";
   try {
-    source = await chooseLocalPath("source");
-    if (!source) return {};
-    if (form.get("chooseChapters") === "on") {
-      const selected = await chooseLocalPath("chapters", path.dirname(source));
-      if (!selected) return {};
-      chapters = selected;
-    }
-    parent = await chooseLocalPath("parent");
-    if (!parent) return {};
-  } catch {
-    return { message: "Could not open the file explorer. Start the app from a Linux desktop session with Zenity installed." };
+    if (!await isLocalHost()) return "Open the atlas at 127.0.0.1 on this computer to upgrade projects.";
+    await upgradeProject(manuscript.sourcePath, String(form.get("revision")),
+      { picks, protect: form.get("protect") === "on", folder });
+  } catch (error) {
+    if (error instanceof UpgradeError) return error.message;
+    console.error("Could not upgrade the project", error);
+    return "The project could not be upgraded. Check that the project folder is writable.";
   }
-  return initializeProject(title, source, parent, chapters);
+  revalidatePath("/", "layout");
+  redirect("/", RedirectType.replace);
 }
 
-async function selectManuscript(filename: string): Promise<never> {
+/** The upgrade preview for a chapter folder the author typed or picked. Writes nothing. */
+export async function previewUpgradeFolder(filename: string, folder: string) {
+  try {
+    if (!await isLocalHost()) return { error: "Open the atlas at 127.0.0.1 on this computer to upgrade projects." };
+    const manuscript = await activeManuscript();
+    if ("error" in manuscript || manuscript.filename !== filename || !manuscript.sourcePath || manuscript.layers) {
+      return { error: "The active manuscript changed or is already upgraded. Reload the page." };
+    }
+    return { plan: await loadUpgradePreview(manuscript.sourcePath, String(folder)) };
+  } catch (error) {
+    if (error instanceof UpgradeError) return { error: error.message };
+    console.error("Could not preview the chapter folder", error);
+    return { error: "That folder could not be read." };
+  }
+}
+
+async function selectManuscript(filename: string, destination = "/"): Promise<never> {
   (await cookies()).set(manuscriptCookie, filename, {
     httpOnly: true,
     sameSite: "strict",
@@ -69,7 +83,7 @@ async function selectManuscript(filename: string): Promise<never> {
     maxAge: 365 * 24 * 60 * 60,
   });
   revalidatePath("/", "layout");
-  redirect("/", RedirectType.replace);
+  redirect(destination, RedirectType.replace);
 }
 
 export async function submitNote(

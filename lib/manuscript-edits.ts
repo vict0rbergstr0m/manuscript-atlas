@@ -1,21 +1,30 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { chmod, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import { open, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { buildPlaces } from "./places";
+import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
+import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { fileRevision, readRegularFile } from "./vault";
+import { buildPlaces } from "./places";
+import { isLayered, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
+import { emptyAuthor } from "./schema/layers";
+import type { EditAction } from "./schema/edit-actions";
+import type { Dismissed } from "./schema/findings";
+import { merge } from "./schema/merge";
+
+export { ManuscriptEditError };
 
 export type ManuscriptChange =
   | { kind: "image"; bytes: Buffer; extension: string }
   | { kind: "location"; id: string; x: number; y: number }
   | { kind: "place"; id: string; x: number; y: number }
   | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
-  | { kind: "plot"; id: string; category: string; characterIds: string[] };
-
-export class ManuscriptEditError extends Error {}
-
-let writeQueue: Promise<void> = Promise.resolve();
+  | { kind: "plot"; id: string; category: string; characterIds: string[] }
+  /** The author's watch words and ignored words for the prose statistics. */
+  | { kind: "words"; list: "watch" | "ignored"; word: string; remove: boolean }
+  | { kind: "record"; action: EditAction }
+  /** Dismisses an AI finding, or brings it back when `record` is missing. */
+  | { kind: "finding"; id: string; record?: Dismissed };
 
 export function imageExtension(bytes: Buffer) {
   if (bytes.length >= 33 && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
@@ -73,52 +82,96 @@ function updatePlaceDescription(master: Manuscript, change: Extract<ManuscriptCh
   }
 }
 
-export function saveManuscriptEdit(sourcePath: string, revision: string, change: ManuscriptChange): Promise<void> {
-  const write = writeQueue.then(async () => {
-    const source = await readRegularFile(sourcePath);
-    const conflict = "The master JSON changed. Refresh the atlas and try again.";
-    if (fileRevision(source) !== revision) throw new ManuscriptEditError(conflict);
+const conflict = "The project files changed. Refresh the atlas and try again.";
 
-    // Keep the original JSON object so fields outside the edit survive the write.
-    const master: Manuscript = JSON.parse(source);
-    const directory = path.dirname(sourcePath);
-    const temporary = path.join(directory, `.${randomUUID()}.tmp`);
-    let uploadedPath: string | undefined;
-    let saved = false;
+async function writeImage(masterPath: string, change: Extract<ManuscriptChange, { kind: "image" }>) {
+  const stem = path.basename(masterPath, path.extname(masterPath))
+    .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";
+  const name = `${stem}-map-${randomUUID()}.${change.extension}`;
+  const destination = path.join(path.dirname(masterPath), name);
+  const file = await open(destination, "wx");
+  try {
+    await file.writeFile(change.bytes);
+  } catch (error) {
+    await rm(destination, { force: true });
+    throw error;
+  } finally {
+    await file.close();
+  }
+  return { name, destination };
+}
+
+/** Version 1 projects keep everything in the master. */
+async function saveToMaster(sourcePath: string, files: ProjectFiles, change: ManuscriptChange) {
+  if (change.kind === "words") throw new ManuscriptEditError("Upgrade the project to save word lists.");
+  if (change.kind === "record") throw new ManuscriptEditError("Upgrade the project to edit it.");
+  if (change.kind === "finding") throw new ManuscriptEditError("Upgrade the project to use AI findings.");
+  // Keep the original JSON object so fields outside the edit survive the write.
+  const master: Manuscript = JSON.parse(files.master);
+  let uploadedPath: string | undefined;
+  let saved = false;
+  try {
+    if (change.kind === "plot") {
+      organizePlot(master, change);
+    } else if (change.kind === "place-description") {
+      updatePlaceDescription(master, change);
+    } else if (change.kind === "image") {
+      const image = await writeImage(sourcePath, change);
+      uploadedPath = image.destination;
+      master.map = { ...(master.map ?? { locations: [] }), image: image.name };
+    } else {
+      placeLocation(master, change);
+    }
+    await writeJsonFile(sourcePath, master, { expected: files.master });
+    saved = true;
+  } finally {
+    if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
+  }
+}
+
+/** Layered projects never rewrite the master. Edits go to the author file, new categories to setup. */
+async function saveToLayers(sourcePath: string, files: ProjectFiles, change: ManuscriptChange) {
+  const parsed = parseLayers(files, JSON.parse(files.master));
+  const setup = JSON.parse(files.setup!);
+  const author = files.author === null ? emptyAuthor() : JSON.parse(files.author);
+  const setupBefore = JSON.stringify(setup);
+  const layers = { view: merge(parsed.setup, parsed.analysis, parsed.author).data, analysis: parsed.analysis, setup, author };
+  const mode = (await stat(sourcePath)).mode & 0o777;
+  let uploadedPath: string | undefined;
+  let saved = false;
+  let result: string | undefined;
+  try {
+    if (change.kind === "image") {
+      const image = await writeImage(sourcePath, change);
+      uploadedPath = image.destination;
+      applyAuthorEdit(layers, { kind: "image-name", image: image.name });
+    } else {
+      result = applyAuthorEdit(layers, change);
+    }
+    const latest = await readProjectFiles(sourcePath);
+    if (projectRevision(latest, true) !== projectRevision(files, true)) throw new ManuscriptEditError(conflict);
+    if (JSON.stringify(setup) !== setupBefore) {
+      await writeJsonFile(files.paths.setup, setup, { expected: files.setup });
+    }
+    await writeJsonFile(files.paths.author, author, { expected: files.author, mode });
+    saved = true;
+  } finally {
+    if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
+  }
+  return result;
+}
+
+/** Returns the ID of a record that was added or merged into. */
+export function saveManuscriptEdit(sourcePath: string, revision: string, change: ManuscriptChange): Promise<string | undefined> {
+  return queueWrite(async () => {
+    const files = await readProjectFiles(sourcePath);
+    const layered = isLayered(files, JSON.parse(files.master));
+    if (projectRevision(files, layered) !== revision) throw new ManuscriptEditError(conflict);
     try {
-      if (change.kind === "plot") {
-        organizePlot(master, change);
-      } else if (change.kind === "place-description") {
-        updatePlaceDescription(master, change);
-      } else if (change.kind === "image") {
-        const stem = path.basename(sourcePath, path.extname(sourcePath))
-          .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";
-        const image = `${stem}-map-${randomUUID()}.${change.extension}`;
-        const destination = path.join(directory, image);
-        const file = await open(destination, "wx");
-        uploadedPath = destination;
-        try {
-          await file.writeFile(change.bytes);
-        } finally {
-          await file.close();
-        }
-        master.map = { ...(master.map ?? { locations: [] }), image };
-      } else {
-        placeLocation(master, change);
-      }
-
-      const mode = (await stat(sourcePath)).mode & 0o777;
-      await writeFile(temporary, `${JSON.stringify(master, null, 2)}\n`, { flag: "wx" });
-      await chmod(temporary, mode);
-      if (await readRegularFile(sourcePath) !== source) throw new ManuscriptEditError(conflict);
-      await rename(temporary, sourcePath);
-      saved = true;
-    } finally {
-      await rm(temporary, { force: true });
-      if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
+      return await (layered ? saveToLayers : saveToMaster)(sourcePath, files, change) ?? undefined;
+    } catch (error) {
+      if (error instanceof WriteConflict) throw new ManuscriptEditError(conflict);
+      throw error;
     }
   });
-
-  writeQueue = write.catch(() => undefined);
-  return write;
 }

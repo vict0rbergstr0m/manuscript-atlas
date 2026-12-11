@@ -224,7 +224,7 @@ function CharacterDetail({ character }: { character: CharacterPosition }) {
     <>
       <h3>{character.name}</h3>
       <p className="eyebrow">{statusLabel(character)}</p>
-      {character.place && <p>{character.place.name}</p>}
+      {character.placeName && <p>{character.placeName}</p>}
       <div className="timeline-links">
         <Link href={source.sceneId ? `/scenes/${source.sceneId}` : `/chapters/${source.chapterId}`}>
           Ch. {source.chapterNumber}{source.sceneTitle && ` · ${source.sceneTitle}`}
@@ -310,12 +310,13 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
 
   async function saveDescription(description: string, visibleFromChapterId?: string) {
     if (!editor || !editingPlace || edit.busy) return false;
-    return edit.save("/place-description", {
+    const saved = await edit.save("/place-description", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manuscript: editor.manuscript, revision: editor.revision,
         placeId: editingPlace.id, description, visibleFromChapterId }),
     }, "Description saved.");
+    return Boolean(saved);
   }
 
   function upload(file: File) {
@@ -436,11 +437,13 @@ export function CharacterMap({ model, editor, chapterId, onChapterChange, highli
             )}
             {unplaced.length > 0 && (
               <>
-                <h3>Location unknown</h3>
+                <h3>Not on the map</h3>
                 <ul role="list">
                   {unplaced.map((character) => (
                     <li key={character.id}>
-                      <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>{character.name}</button>
+                      <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selected?.id === character.id}>
+                        <span>{character.name}</span><small>{character.placeName ?? "Location unknown"}</small>
+                      </button>
                     </li>
                   ))}
                 </ul>

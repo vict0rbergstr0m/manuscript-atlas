@@ -21,7 +21,7 @@ export function useManuscriptEdit() {
       }
       setNotice({ text: message });
       refresh(() => router.refresh());
-      return true;
+      return result as { saved: true; id?: string };
     } catch {
       setNotice({ text: "The edit could not be saved. Try again.", error: true });
       return false;

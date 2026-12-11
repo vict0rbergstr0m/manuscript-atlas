@@ -1,0 +1,181 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import Markdown from "react-markdown";
+import { formatProblem } from "../../../../lib/run-check";
+import { findRun, loadRun, RunError } from "../../../../lib/runs";
+import { isProseKind } from "../../../../lib/schema/findings";
+import { ProseRun } from "./prose-run";
+import { conflictId, type Conflict, type Section } from "../../../../lib/schema/run-diff";
+import { fieldLabel, showValue, type ValueNames } from "../../../../lib/edit-labels";
+import { merge } from "../../../../lib/schema/merge";
+import { readProject } from "../../../../lib/project-setup";
+import { ApplyForm, CopyPrompt } from "../../forms";
+import { runProject } from "../../project";
+import { kindLabels, runDate, runState } from "../../run-labels";
+import { Unavailable } from "../../unavailable";
+
+export const metadata: Metadata = { title: "Run" };
+export const dynamic = "force-dynamic";
+
+async function load(masterPath: string, id: string) {
+  try {
+    const [run, { setup, analysis, author }] = await Promise.all([loadRun(masterPath, id), readProject(masterPath)]);
+    const { data } = merge(setup, analysis, author);
+    const entries = <T,>(list: T[], pair: (entry: T) => [string, string]) => Object.fromEntries(list.map(pair));
+    const names: ValueNames = {
+      categories: entries(setup.categories, ({ id, name }) => [id, name]),
+      characters: entries(data.characters, ({ id, name }) => [id, name]),
+      locations: entries(data.map?.locations ?? [], ({ id, name }) => [id, name]),
+      chapters: entries(data.chapters, ({ id, title }) => [id, title]),
+      scenes: entries(data.scenes, ({ id, title }) => [id, title]),
+    };
+    return { run, names };
+  } catch (error) {
+    if (error instanceof RunError) notFound();
+    throw error;
+  }
+}
+
+function Records({ section, names }: { section: Section; names: ValueNames }) {
+  const { title, added, changed, removed } = section;
+  const counts = [[added.length, "added"], [changed.length, "changed"], [removed.length, "retired or removed"]]
+    .filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(", ");
+  return (
+    <details className="prose-group">
+      <summary>{title}: {counts}</summary>
+      <ul className="prose-items" role="list">
+        {added.map(({ id, label }) => <li key={`a-${id}`}><span className="status">Added</span> {label}</li>)}
+        {removed.map(({ id, label, reason, replacedBy }) => (
+          <li key={`r-${id}`}>
+            <span className="status">Removed</span> {label}
+            {(reason || replacedBy) && <p className="muted small">{reason}{replacedBy && ` Replaced by ${replacedBy}.`}</p>}
+          </li>
+        ))}
+        {changed.map(({ id, label, fields }) => (
+          <li key={`c-${id}`}>
+            <span className="status">Changed</span> {label}
+            <dl className="run-fields">
+              {fields.map(({ field, before, after }) => (
+                <div key={field}>
+                  <dt>{fieldLabel(field)}</dt>
+                  <dd><del>{showValue(before, field, names)}</del> <ins>{showValue(after, field, names)}</ins></dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Conflicts({ conflicts, names }: { conflicts: Conflict[]; names: ValueNames }) {
+  return (
+    <section className="panel" aria-labelledby="conflicts-heading">
+      <h2 id="conflicts-heading">Where the AI differs from your edits ({conflicts.length})</h2>
+      <p className="muted">Your value stays unless you choose the AI’s.</p>
+      {conflicts.map((conflict) => (
+        <fieldset key={conflictId(conflict)} className="run-conflict">
+          <legend>{conflict.label} · {fieldLabel(conflict.field, names)}</legend>
+          <label><input type="radio" name={`conflict:${conflictId(conflict)}`} value="mine" defaultChecked />
+            Keep mine: {showValue(conflict.mine, conflict.field, names)}</label>
+          <label><input type="radio" name={`conflict:${conflictId(conflict)}`} value="ai" />
+            Use the AI’s: {showValue(conflict.ai, conflict.field, names)}</label>
+        </fieldset>
+      ))}
+    </section>
+  );
+}
+
+export default async function RunPage({ params }: PageProps<"/updates/runs/[id]">) {
+  const { id } = await params;
+  const project = await runProject();
+  if ("message" in project) return <Unavailable reason={project.message!} />;
+  const found = await findRun(project.masterPath!, id).catch((error) => {
+    if (error instanceof RunError) notFound();
+    throw error;
+  });
+  if (isProseKind(found.request.kind)) return <ProseRun masterPath={project.masterPath!} filename={project.filename!} id={id} />;
+  const { run, names } = await load(project.masterPath!, id);
+  const { request, appliedAt, hasOutput, problems, review, report, revision } = run;
+  const required = request.chapters.filter((chapter) => chapter.required);
+  const blocking = problems.filter(({ own }) => !own);
+
+  return (
+    <>
+      <Link className="back" href="/updates">← Updates</Link>
+      <header className="page-heading">
+        <h1>{kindLabels[request.kind]}</h1>
+        <p className="lede">Prepared {runDate(request.createdAt)} · {runState(run)}{appliedAt && ` ${runDate(appliedAt)}`}</p>
+      </header>
+
+      <div className="stack">
+        <section className="panel" aria-labelledby="scope-heading">
+          <h2 id="scope-heading">Chapters in this run</h2>
+          {required.length ? (
+            <ul className="setup-state-list">
+              {required.map((chapter) => (
+                <li key={chapter.id}>
+                  <Link href={`/chapters/${chapter.id}`}>{chapter.number}. {chapter.title}</Link>
+                  <Link href={`/updates/diff?chapter=${chapter.id}&from=${request.id}&to=current`}>Compare with the text now</Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p>No chapter text changed; this run refits the plots to your categories.</p>}
+          <p className="muted small">The agent reads copies kept in {run.directory}.</p>
+        </section>
+
+        {!appliedAt && run.prompt && (
+          <section className="panel setup-form" aria-label="Prompt">
+            <CopyPrompt prompt={run.prompt} />
+          </section>
+        )}
+
+        {!appliedAt && (
+          <section className="panel" aria-labelledby="check-heading">
+            <h2 id="check-heading">Check</h2>
+            {!hasOutput ? <p>Waiting for the agent to write out/book.json.</p>
+              : problems.length ? (
+                <>
+                  <p className="error">{problems.length} problem(s).{blocking.length ? " Ask the agent to fix them." : ""}</p>
+                  <ul className="prose-items">{problems.map((problem, index) => <li key={index}>{formatProblem(problem)}</li>)}</ul>
+                </>
+              ) : <p role="status">The output passed every check.</p>}
+            <p><a href={`/updates/runs/${request.id}`}>Check again</a></p>
+          </section>
+        )}
+
+        {report && (
+          <section className="panel run-report" aria-labelledby="report-heading">
+            <h2 id="report-heading">The agent’s report</h2>
+            <Markdown skipHtml components={{ img: () => null, h1: "h3", h2: "h3" }}>{report}</Markdown>
+          </section>
+        )}
+
+        {!appliedAt && hasOutput && (
+          <ApplyForm filename={project.filename!} run={request.id} revision={revision}
+            needsConfirmation={problems.some(({ own }) => own)} blocked={blocking.length > 0 || !review}>
+            {review && (
+              <>
+                <section className="panel" aria-labelledby="changes-heading">
+                  <h2 id="changes-heading">What applying changes</h2>
+                  {!review.sections.length && <p className="muted">No record changes.</p>}
+                  {review.sections.map((section) => <Records key={section.title} section={section} names={names} />)}
+                </section>
+                {review.conflicts.length > 0 && <Conflicts conflicts={review.conflicts} names={names} />}
+                {review.orphans.length > 0 && (
+                  <section className="panel" aria-labelledby="orphans-heading">
+                    <h2 id="orphans-heading">Your edits without a record</h2>
+                    <p className="muted">These stay in your author file.</p>
+                    <ul>{review.orphans.map(({ key, fields }) => <li key={key}>{key}: {fields.join(", ")}</li>)}</ul>
+                  </section>
+                )}
+              </>
+            )}
+          </ApplyForm>
+        )}
+      </div>
+    </>
+  );
+}

@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { readingMetrics } from "./reading-metrics";
 import type { TimelineModel } from "./timeline-data";
 
 type Chapter = TimelineModel["chapters"][number];
-export const readingMetrics = [
-  { key: "tension", label: "Tension" },
-  { key: "pace", label: "Pace" },
-] as const;
+export { readingMetrics };
 export type ReadingMetric = typeof readingMetrics[number]["key"];
 const levels = [5, 4, 3, 2, 1];
 const height = 150;

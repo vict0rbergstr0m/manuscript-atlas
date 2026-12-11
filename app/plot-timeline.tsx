@@ -90,6 +90,7 @@ function PlotDetail({ lane, connections }: { lane: Lane; connections: Connection
     <>
       <p className="eyebrow">Plotline · {status}</p>
       <h3>{lane.title}</h3>
+      <p className="small"><Link href={`/plots/${lane.id}`}>Open plotline</Link></p>
       <ol className="entry-list timeline-beat-list">
         {lane.beats.map((beat) => (
           <li key={beat.sceneId}>
@@ -230,6 +231,7 @@ export function PlotTimeline({ model, editor, showNotes, chapterId, onChapterCha
 
   return (
     <>
+      {editor && <p className="small"><Link href="/plots">All plotlines, and add one</Link></p>}
       {(filterCharacters.length > 0 || (editor && lanes.length > 0)) && (
         <div className="plot-tools">
           {filterCharacters.length > 0 && (

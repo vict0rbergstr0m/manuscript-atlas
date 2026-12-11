@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { editing as editingFor } from "../../../lib/editing";
 import { requireManuscript } from "../../../lib/manuscript";
 import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
+import { chapterOptions, textFields } from "../../editing/fields";
+import { Added, ManageRecord, Mine, ReadOnlyHint } from "../../editing/parts";
+import { RecordForm } from "../../editing/record-form";
 import { PlaceAppearances, placeDescription } from "../../place-details";
 
 export default async function PlacePage({ params, searchParams }: PageProps<"/places/[id]">) {
@@ -23,9 +27,16 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const through = throughId === undefined ? undefined : data.chapters.findIndex(({ id }) => id === throughId) + 1;
   const chapters = through === undefined ? details.chapters : details.chapters.filter(({ number }) => number <= through);
   if (through !== undefined && !chapters.length) notFound();
-  const description = placeDescription(details, through ?? data.chapters.length);
+  const released = placeDescription(details, through ?? data.chapters.length);
+  // Outside a reading position this is your own page, so a private description shows too.
+  const description = released ?? (through === undefined && !originId ? details.note?.description : undefined);
+  const editing = editingFor(manuscript);
+  const key = `place:${place.id}`;
+  const record = `location:${place.mapLocationId}`;
+  const mine = (field: string) => <Mine editing={editing} record={record} field={field} />;
   const mapChapter = throughId ?? place.mapChapterId;
-  const mapHref = place.mapLocationId && mapChapter
+  const pin = data.map?.locations.find((location) => location.id === place.mapLocationId);
+  const mapHref = place.mapLocationId && pin?.x !== undefined && mapChapter
     ? `/?${new URLSearchParams({ view: "map", chapter: mapChapter, place: place.mapLocationId })}`
     : undefined;
 
@@ -37,13 +48,30 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
       <header className="page-heading">
         <p className="eyebrow">Place</p>
         <h1>{place.name}</h1>
+        {mine("name")}<Added editing={editing} record={record} />
+        {place.aliases.length > 0 && <p className="muted">Also called {place.aliases.join(", ")}{mine("aliases")}</p>}
         {description && <p className="lede place-description">{description}</p>}
+        {description && !released && <p className="muted small">Only you see this description.</p>}
         {mapHref && <p className="lede"><Link href={mapHref}>Find on map</Link></p>}
       </header>
       <section className="panel" aria-labelledby="place-chapters">
         <h2 id="place-chapters">Chapters and scenes</h2>
         <PlaceAppearances chapters={chapters} />
       </section>
+      {editing.editor ? (
+        <>
+          <RecordForm editor={editing.editor} target={{ key }} summary="Edit location"
+            fields={[
+              ...textFields(editing, record, [["name", "Name", "text", place.name], ["aliases", "Also called", "list", place.aliases]]),
+              ...textFields(editing, record, [["description", "Description", "area", details.note?.description]]),
+              { type: "select", name: "visibleFromChapterId", label: "Show description from chapter",
+                value: details.note?.visibleFromChapterId ?? "", options: chapterOptions(editing, "Only you") },
+            ]} />
+          <ManageRecord editing={editing} record={key} name={place.name} list="/places" page="/places/"
+            mergeOptions={[...places.values()].filter((other) => other.id !== place.id)
+              .sort((a, b) => a.name.localeCompare(b.name)).map((other) => ({ value: `place:${other.id}`, label: other.name }))} />
+        </>
+      ) : <ReadOnlyHint editing={editing} />}
     </>
   );
 }

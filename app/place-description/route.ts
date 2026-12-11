@@ -1,6 +1,6 @@
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
-import { placeDescriptionSchema } from "../../lib/map-schema";
-import { recordId } from "../../lib/plotlines";
+import { placeDescriptionSchema } from "../../lib/schema/map";
+import { recordId } from "../../lib/schema/plotlines";
 
 const requestSchema = selectionSchema.extend({
   ...placeDescriptionSchema.shape,

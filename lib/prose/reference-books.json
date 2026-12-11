@@ -1,0 +1,66 @@
+[
+  {
+    "id": "austen",
+    "file": "pg1342.txt",
+    "title": "Pride and Prejudice",
+    "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Public domain in the EU.",
+    "sha256": "3f6bb9d6f78e0293b56acd4714dd68cb7d6d1d293402031ce9d5a216bcaf9d75"
+  },
+  {
+    "id": "shelley",
+    "file": "pg84.txt",
+    "title": "Frankenstein",
+    "url": "https://www.gutenberg.org/cache/epub/84/pg84.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Public domain in the EU.",
+    "sha256": "2b97b7f8aad508649481d8dd4f6b54f9b965ddb3ba634e9151c815f537b49e42"
+  },
+  {
+    "id": "dickens",
+    "file": "pg1400.txt",
+    "title": "Great Expectations",
+    "url": "https://www.gutenberg.org/cache/epub/1400/pg1400.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Public domain in the EU.",
+    "sha256": "9a637118af8e953e9764ec603d9b0a032883384d465acac2e27966a80cf1c6f8"
+  },
+  {
+    "id": "dostoevsky",
+    "file": "pg2554.txt",
+    "title": "Crime and Punishment (translated by Constance Garnett)",
+    "url": "https://www.gutenberg.org/cache/epub/2554/pg2554.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Public domain in the EU (Garnett died 1946).",
+    "sha256": "4a84a709a6e355f5fa555c7276c8a90125eb9d06f63bc8663410c3d1297eb688"
+  },
+  {
+    "id": "woolf",
+    "file": "pg71865.txt",
+    "title": "Mrs Dalloway",
+    "url": "https://www.gutenberg.org/cache/epub/71865/pg71865.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Public domain in the EU.",
+    "sha256": "949709f2afc38690e88703238b24d3f521d627ebacccf8ac82f972a82d4a622b"
+  },
+  {
+    "id": "hemingway",
+    "file": "pg67138.txt",
+    "title": "The Sun Also Rises",
+    "url": "https://www.gutenberg.org/cache/epub/67138/pg67138.txt",
+    "licence": "Public domain in the United States; distributed under the Project Gutenberg License. Still in copyright in the EU and other life-plus-70 countries until the end of 2031.",
+    "sha256": "4b9699c31be25f62d644468926d716165402d2d363ca4af64312839f6e63534e"
+  },
+  {
+    "id": "doctorow",
+    "file": "doctorow.txt",
+    "title": "Little Brother",
+    "url": "https://craphound.com/littlebrother/Cory_Doctorow_-_Little_Brother.txt",
+    "licence": "In copyright. Released by the author under Creative Commons BY-NC-SA 3.0.",
+    "sha256": "24ac213b5bd7840df63f3bf970fee9bcdaec19a0dc994a4eb66e72ae56d3aa66"
+  },
+  {
+    "id": "sanderson",
+    "file": "warbreaker.pdf",
+    "title": "Warbreaker (Tor first hardcover PDF)",
+    "url": "https://cdn.shopify.com/s/files/1/0886/8082/5106/files/Warbreaker_hardcover_1st_ed.pdf?v=1723759719",
+    "licence": "In copyright. Released by the author under Creative Commons BY-NC-ND 3.0 US; linked from https://www.brandonsanderson.com/blogs/blog/warbreaker-rights-and-downloads.",
+    "sha256": "a19534bad8c0b09d136b5c930d77613f8d80ffe130bf7c7320efd6818a7644fa"
+  }
+]

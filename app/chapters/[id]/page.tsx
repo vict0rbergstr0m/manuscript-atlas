@@ -2,12 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { readManuscriptChapter } from "../../../lib/chapter-source";
 import { chapterAppearances, chapterGlossary } from "../../../lib/chapter-appearances";
+import { editing as editingFor } from "../../../lib/editing";
 import { glossaryHref, glossaryThrough } from "../../../lib/glossary";
 import { bundledDemo, requireManuscript, scenesInChapter, type Manuscript } from "../../../lib/manuscript";
 import { buildPlaces, placeHref } from "../../../lib/places";
 import { ChapterProse } from "../../chapter-prose";
 import { ChapterAppearancesPanel } from "../../chapter-appearances";
+import { textFields } from "../../editing/fields";
+import { before, Mine, ReadOnlyHint, Suggestions } from "../../editing/parts";
+import { RecordForm } from "../../editing/record-form";
 import { NotesPanel } from "../../notes-panel";
+import { readingMetrics } from "../../reading-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +42,8 @@ function ChapterNavigation({ previous, next, label }: {
 
 export default async function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
   const { id } = await params;
-  const { data, filename, notes, sourcePath } = await requireManuscript();
+  const manuscript = await requireManuscript();
+  const { data, filename, notes, sourcePath } = manuscript;
   const { chapters, characters, scenes } = data;
   const index = chapters.findIndex((entry) => entry.id === id);
   const chapter = chapters[index];
@@ -48,6 +54,10 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
   const { places, scenes: scenePlaces } = catalog;
   const previous = chapters[index - 1];
   const next = chapters[index + 1];
+  const editing = editingFor(manuscript);
+  const record = `chapter:${id}`;
+  const mine = (field: string) => <Mine editing={editing} record={record} field={field} />;
+  const scores = readingMetrics.map((metric) => ({ ...metric, value: chapter.readingExperience?.[metric.key] }));
 
   return (
     <>
@@ -55,8 +65,31 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
       <header className="page-heading">
         <p className="eyebrow">Chapter {index + 1}</p>
         <h1>{chapter.title}</h1>
-        <p className="lede">{chapter.summary}</p>
+        <p className="lede">{chapter.summary}{mine("summary")}</p>
+        {scores.some(({ value }) => value) && (
+          <dl className="book-facts">
+            {scores.map(({ key, label, value }) => value && (
+              <div key={key}><dt>{label}</dt><dd>{value.score}/5 <span className="muted">{value.reason}</span>{mine(`readingExperience.${key}`)}</dd></div>
+            ))}
+          </dl>
+        )}
+        {editing.editor ? (
+          <RecordForm editor={editing.editor} target={{ key: record }} summary="Edit chapter notes from the analysis"
+            fields={[
+              ...textFields(editing, record, [["summary", "Summary", "area", chapter.summary]]),
+              ...scores.map(({ key, label, value }) => ({
+                type: "score" as const, name: `readingExperience.${key}`, label,
+                value: { score: value ? String(value.score) : "", reason: value?.reason ?? "" },
+                ...before(editing, record, `readingExperience.${key}`),
+              })),
+              { type: "select", name: "primaryLocationId", label: "Main setting", value: chapter.primaryLocationId ?? "",
+                options: editing.options(editing.names.locations, "None"), ...before(editing, record, "primaryLocationId") },
+              ...textFields(editing, record, [["mentionedPlaces", "Places mentioned", "list", chapter.mentionedPlaces]]),
+            ]} />
+        ) : <ReadOnlyHint editing={editing} />}
       </header>
+      <Suggestions editing={editing} record={record} />
+      <p className="small"><Link href="/prose/comments">All comments in the book</Link></p>
       <ChapterNavigation previous={previous} next={next} label="Chapter navigation before text" />
       {sources.some(({ markdown }) => markdown !== undefined) ? (
         <>
@@ -66,7 +99,7 @@ export default async function ChapterPage({ params }: PageProps<"/chapters/[id]"
               names: [character.name, ...character.aliases ?? []], href: `/characters/${character.id}`,
             })),
             ...[...places.values()].map((place) => ({
-              names: [place.name, ...place.aliases], href: placeHref(place.id, id),
+              names: place.names, href: placeHref(place.id, id),
             })),
             ...glossaryThrough(data, id).map((entry) => ({
               names: [entry.term, ...entry.aliases ?? []], href: glossaryHref(entry.id, id), definition: entry.definition,

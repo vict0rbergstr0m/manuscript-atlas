@@ -5,3 +5,6 @@
 
 /.env*.local
 /.local/
+
+# Downloaded books for `npm run measure -- --all`. Never commit them.
+/reference-books/

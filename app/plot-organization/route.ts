@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
-import { recordId } from "../../lib/plotlines";
+import { recordId } from "../../lib/schema/plotlines";
 
 const organizationSchema = selectionSchema.extend({
   plotId: recordId,

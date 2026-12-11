@@ -6,7 +6,30 @@ import { rememberedProjectSource } from "./local-manuscripts";
 import { bundledDemo } from "./manuscript";
 import { isMissingFile, readRegularFile } from "./vault";
 
-function isWithin(directory: string, file: string) {
+/** The folders chapter files may be read from for this master. */
+export async function sourceRoots(masterPath: string) {
+  const masterDirectory = await realpath(path.dirname(masterPath));
+  const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
+  const configuredRoot = process.env.ATLAS_SOURCE_DIR;
+  let sourceRoot = masterDirectory;
+  if (configuredRoot && !approved) {
+    if (!path.isAbsolute(configuredRoot)) {
+      return { masterDirectory, roots: [], message: "Set ATLAS_SOURCE_DIR to an absolute folder path." };
+    }
+    if (isWithin(configuredRoot, masterPath) || isWithin(configuredRoot, masterDirectory)) {
+      sourceRoot = await realpath(configuredRoot);
+    } else {
+      const resolvedRoot = await realpath(configuredRoot).catch(() => undefined);
+      if (resolvedRoot && isWithin(resolvedRoot, masterDirectory)) sourceRoot = resolvedRoot;
+    }
+  }
+
+  const roots = [sourceRoot];
+  if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
+  return { masterDirectory, roots };
+}
+
+export function isWithin(directory: string, file: string) {
   const relative = path.relative(directory, file);
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
@@ -20,30 +43,17 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
 
   const outside = { message: "The chapter source is outside the configured manuscript source folder." };
   try {
-    const masterDirectory = await realpath(path.dirname(masterPath));
-    const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
-    const configuredRoot = process.env.ATLAS_SOURCE_DIR;
-    let sourceRoot = masterDirectory;
-    if (configuredRoot && !approved) {
-      if (!path.isAbsolute(configuredRoot)) return { message: "Set ATLAS_SOURCE_DIR to an absolute folder path." };
-      if (isWithin(configuredRoot, masterPath) || isWithin(configuredRoot, masterDirectory)) {
-        sourceRoot = await realpath(configuredRoot);
-      } else {
-        const resolvedRoot = await realpath(configuredRoot).catch(() => undefined);
-        if (resolvedRoot && isWithin(resolvedRoot, masterDirectory)) sourceRoot = resolvedRoot;
-      }
-    }
-
-    const roots = [sourceRoot];
-    if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
+    const { masterDirectory, roots, message } = await sourceRoots(masterPath);
+    if (message) return { message };
     const candidate = path.resolve(masterDirectory, sourcePath);
-    const permitted = roots.filter((root) => isWithin(root, candidate));
-    if (!permitted.length) return outside;
-    const file = await realpath(candidate);
-    if (!permitted.some((root) => isWithin(root, file)) || path.extname(file).toLowerCase() !== ".md") return outside;
+    // Where the file really is decides, so an allowed folder reached through a link still works.
+    const file = await realpath(candidate).catch((error) => {
+      if (roots.some((root) => isWithin(root, candidate))) throw error;
+    });
+    if (!file || !roots.some((root) => isWithin(root, file)) || path.extname(file).toLowerCase() !== ".md") return outside;
     return { markdown: await readRegularFile(file) };
   } catch (error) {
-    return { message: isMissingFile(error) ? "The chapter source file was not found. Check its path in the master JSON."
+    return { message: isMissingFile(error) ? "The chapter source file was not found. Check the chapter's file in Project settings or the master JSON."
       : "The chapter source could not be read. Check the file and source folder permissions." };
   }
 }
@@ -63,37 +73,4 @@ export async function readManuscriptChapter(filename: string, masterPath: string
     ...await readChapterSource(masterPath, source),
     label: paths.length > 1 && source ? path.basename(source) : undefined,
   })));
-}
-
-export function readerMarkdown(markdown: string) {
-  const text = markdown.replace(/^\uFEFF/, "")
-    .replace(/^---[ \t]*\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m, (block, offset) => offset === 0 ? "" : block);
-  const tokens = /^ {0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$)|`+|%%/gm;
-  const parts: string[] = [];
-  let cursor = 0;
-
-  // Copy code as written. Only editorial comments are removed.
-  for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
-    const [token, fence] = match;
-    if (token === "%%") {
-      const end = text.indexOf("%%", tokens.lastIndex);
-      if (end < 0) continue;
-      parts.push(text.slice(cursor, match.index), text.slice(match.index, end + 2).replace(/[^\r\n]/g, ""));
-      cursor = end + 2;
-      tokens.lastIndex = cursor;
-    } else if (fence) {
-      const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \t\r]*(?:\n|$)`, "gm");
-      closing.lastIndex = tokens.lastIndex;
-      tokens.lastIndex = closing.exec(text) ? closing.lastIndex : text.length;
-    } else {
-      const closing = new RegExp("(?<!`)" + token + "(?!`)", "g");
-      closing.lastIndex = tokens.lastIndex;
-      const end = closing.exec(text);
-      if (end && !/\r?\n[ \t]*\r?\n/.test(text.slice(tokens.lastIndex, end.index))) {
-        tokens.lastIndex = closing.lastIndex;
-      }
-    }
-  }
-
-  return parts.join("") + text.slice(cursor);
 }

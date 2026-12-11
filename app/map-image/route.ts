@@ -5,7 +5,7 @@ import { z } from "zod";
 import { activeManuscript } from "../../lib/manuscript";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import { imageExtension } from "../../lib/manuscript-edits";
-import { mapImageContentType } from "../../lib/map-schema";
+import { mapImageContentType } from "../../lib/schema/map";
 
 export async function GET(request: Request) {
   const manuscript = await activeManuscript();

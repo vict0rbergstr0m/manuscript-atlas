@@ -1,24 +1,19 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { scenesInChapter, type Manuscript } from "./manuscript";
+import { locationAliases, mappedPlaceId, placeKey, uniqueNames } from "./schema/place-names";
 
 type Place = {
   id: string;
   name: string;
   aliases: string[];
+  /** Everything the place is written as, for linking names in the text. */
+  names: string[];
   mapLocationId?: string;
   mapChapterId?: string;
   scenes: Manuscript["scenes"];
   chapterIds: Set<string>;
 };
-
-function placeKey(name: string) {
-  return name.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
-}
-
-function mappedPlaceId(id: string) {
-  return /^name-[a-f0-9]{20}$/.test(id) ? id : `map-${id}`;
-}
 
 export function placeHref(placeId: string, chapterId?: string, through?: string) {
   const query = new URLSearchParams();
@@ -43,13 +38,21 @@ export function buildPlaces(data: Manuscript) {
   const scenes = new Map<string, Place>();
   const mentions = new Map<string, Place[]>();
   const mappedByName = new Map<string, Place[]>();
+  const mappedByOtherName = new Map<string, Set<Place>>();
   const aliases = new Map(Object.entries(data.placeAliases ?? {}).map(([name, list]) => [placeKey(name), list]));
-  for (const { id, name } of data.map?.locations ?? []) {
+  const hidden = new Set(data.hiddenPlaces?.map(placeKey));
+  for (const location of data.map?.locations ?? []) {
+    const { id, name, formerNames = [] } = location;
     const key = placeKey(name);
-    const place: Place = { id: mappedPlaceId(id), name, mapLocationId: id, aliases: aliases.get(key) ?? [],
-      chapterIds: new Set(), scenes: [] };
+    const others = locationAliases(location, data.placeAliases);
+    const place: Place = { id: mappedPlaceId(id), name, mapLocationId: id, aliases: others,
+      names: uniqueNames([name, ...others, ...formerNames]), chapterIds: new Set(), scenes: [] };
     places.set(place.id, place);
     mappedByName.set(key, [...(mappedByName.get(key) ?? []), place]);
+    // Only names recorded on the location itself decide where a scene label leads.
+    for (const other of [...formerNames, ...location.aliases ?? []].map(placeKey)) {
+      mappedByOtherName.set(other, (mappedByOtherName.get(other) ?? new Set()).add(place));
+    }
   }
 
   function getPlace(name: string) {
@@ -57,8 +60,12 @@ export function buildPlaces(data: Manuscript) {
     if (/^(unknown|unspecified|unclear|n\/a)[.!]?$/u.test(key)) return undefined;
     const mapped = mappedByName.get(key);
     if (mapped?.length === 1) return mapped[0];
+    const other = mappedByOtherName.get(key);
+    if (!mapped && other?.size === 1) return [...other][0];
+    if (!mapped && hidden.has(key)) return undefined;
     const id = `name-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
-    const place = places.get(id) ?? { id, name, aliases: aliases.get(key) ?? [], chapterIds: new Set<string>(), scenes: [] };
+    const place = places.get(id) ?? { id, name, aliases: aliases.get(key) ?? [], names: uniqueNames([name, ...aliases.get(key) ?? []]),
+      chapterIds: new Set<string>(), scenes: [] };
     places.set(id, place);
     return place;
   }

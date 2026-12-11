@@ -109,6 +109,14 @@
   "scenes": [
     {
       "id": "the-empty-drawer",
+      "purpose": "Open the mystery and put Mara and Ivo on opposite sides of a locked drawer.",
+      "conflict": "Mara wants a signature; the drawer holds a puzzle instead.",
+      "outcome": "The register is gone.",
+      "openingHook": "A routine delivery with the tide against it.",
+      "closingHook": "A freshly cut wick where the book belonged.",
+      "storyOrder": 10,
+      "storyTime": "Dusk, first day",
+      "storyCertainty": "stated",
       "chapterId": "low-water",
       "title": "The Empty Drawer",
       "povId": "mara",
@@ -126,6 +134,13 @@
     },
     {
       "id": "across-the-flats",
+      "purpose": "Give Mara a reason to trust Ivo before she knows enough to.",
+      "conflict": "The returning tide, and Ivo's key.",
+      "outcome": "They cross together.",
+      "closingHook": "The lighthouse is still ahead.",
+      "storyOrder": 20,
+      "storyTime": "After dusk",
+      "storyCertainty": "stated",
       "chapterId": "low-water",
       "title": "Across the Flats",
       "povId": "mara",
@@ -143,6 +158,13 @@
     },
     {
       "id": "the-hidden-entry",
+      "purpose": "Reveal what the register hides.",
+      "conflict": "Returning the book would bury the names.",
+      "outcome": "Mara copies the names.",
+      "closingHook": "Ivo reads his own name.",
+      "storyOrder": 30,
+      "storyTime": "That night",
+      "storyCertainty": "stated",
       "chapterId": "north-light",
       "title": "The Hidden Entry",
       "povId": "mara",
@@ -160,6 +182,12 @@
     },
     {
       "id": "pilots-witness",
+      "purpose": "Find a witness and price their help.",
+      "conflict": "The witness wants the shortage accounted for.",
+      "outcome": "An offer with a condition.",
+      "storyOrder": 50,
+      "storyTime": "Next evening",
+      "storyCertainty": "inferred",
       "chapterId": "pilots-hall",
       "title": "A Pilot's Ledger",
       "povId": "mara",
@@ -175,6 +203,14 @@
     },
     {
       "id": "pilot-signal",
+      "purpose": "Open the second plot: Ada is missing.",
+      "conflict": "No signal, and nobody else is worried.",
+      "outcome": "Nell keeps the lamp lit.",
+      "openingHook": "A check-in that does not come.",
+      "closingHook": "The empty cup.",
+      "storyOrder": 45,
+      "storyTime": "Earlier the same evening",
+      "storyCertainty": "inferred",
       "chapterId": "pilots-hall",
       "title": "The Missing Signal",
       "povId": "nell",
@@ -191,6 +227,12 @@
     },
     {
       "id": "locked-gate",
+      "purpose": "Close the official route.",
+      "conflict": "The harbor master bars the door.",
+      "outcome": "They need witnesses instead.",
+      "storyOrder": 60,
+      "storyTime": "The following day",
+      "storyCertainty": "inferred",
       "chapterId": "floodmark",
       "title": "The Flood Gate",
       "povId": "ivo",
@@ -206,6 +248,13 @@
     },
     {
       "id": "empty-mooring",
+      "purpose": "Show that Ada meant to come back.",
+      "conflict": "The trail stops at the cleat.",
+      "outcome": "No route, only intent.",
+      "closingHook": "The knotted line.",
+      "storyOrder": 70,
+      "storyTime": "Before dawn",
+      "storyCertainty": "stated",
       "chapterId": "floodmark",
       "title": "The Empty Mooring",
       "povId": "nell",
@@ -222,6 +271,13 @@
     },
     {
       "id": "dawn-signal",
+      "purpose": "Ivo chooses testimony over secrecy.",
+      "conflict": "His job against the truth.",
+      "outcome": "He lends his name.",
+      "closingHook": "The signal in the dark.",
+      "storyOrder": 80,
+      "storyTime": "Before dawn, later",
+      "storyCertainty": "unclear",
       "chapterId": "dawn",
       "title": "The Signal",
       "povId": "mara",
@@ -238,6 +294,13 @@
     },
     {
       "id": "outer-buoy-log",
+      "purpose": "Corroborate Ivo and give Nell a direction.",
+      "conflict": "The council wants the case, not the search.",
+      "outcome": "The log is accepted.",
+      "closingHook": "A second light on open water.",
+      "storyOrder": 90,
+      "storyTime": "Morning",
+      "storyCertainty": "stated",
       "chapterId": "inquiry",
       "title": "The Outer Buoy Log",
       "povId": "nell",
@@ -256,6 +319,13 @@
     },
     {
       "id": "inquiry-reopens",
+      "purpose": "Resolve the inquiry and leave Ada open.",
+      "conflict": "The chair's reluctance.",
+      "outcome": "The inquiry reopens.",
+      "closingHook": "Nell leaves to search.",
+      "storyOrder": 100,
+      "storyTime": "Later that morning",
+      "storyCertainty": "inferred",
       "chapterId": "inquiry",
       "title": "The Harbor Inquiry",
       "povId": "mara",
@@ -487,5 +557,130 @@
         "y": 22
       }
     ]
-  }
+  },
+  "threads": [
+    {
+      "id": "cut-wick",
+      "title": "The cut wick",
+      "setup": "A fresh wick lies where the register belonged.",
+      "openedSceneId": "the-empty-drawer",
+      "status": "paid-off",
+      "closedSceneId": "the-hidden-entry",
+      "payoff": "It points to the north light, where the register is."
+    },
+    {
+      "id": "second-light",
+      "title": "A second light beyond the buoy",
+      "setup": "Ada drew a light where the chart shows open water.",
+      "openedSceneId": "outer-buoy-log",
+      "status": "open"
+    },
+    {
+      "id": "unsigned-receipt",
+      "title": "The unsigned oil receipt",
+      "setup": "Mara came for a signature on the last delivery.",
+      "openedSceneId": "the-empty-drawer",
+      "status": "abandoned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "spare-key",
+      "fact": "Ivo has a spare key to the register drawer.",
+      "readerSceneId": "across-the-flats",
+      "knows": [
+        {
+          "characterId": "ivo"
+        },
+        {
+          "characterId": "mara",
+          "sceneId": "across-the-flats",
+          "how": "Ivo shows it to her"
+        }
+      ]
+    },
+    {
+      "id": "turned-away-boats",
+      "fact": "The harbor master ordered boats turned away.",
+      "readerSceneId": "the-hidden-entry",
+      "knows": [
+        {
+          "characterId": "ivo",
+          "how": "He was given the order"
+        },
+        {
+          "characterId": "mara",
+          "sceneId": "the-hidden-entry",
+          "how": "Reads the register"
+        },
+        {
+          "characterId": "nell",
+          "sceneId": "outer-buoy-log",
+          "how": "Hears the evidence at the council"
+        }
+      ]
+    },
+    {
+      "id": "ada-missing",
+      "fact": "Ada missed her return signal.",
+      "readerSceneId": "pilot-signal",
+      "knows": [
+        {
+          "characterId": "nell",
+          "sceneId": "pilot-signal",
+          "how": "Waits for the signal"
+        },
+        {
+          "characterId": "mara",
+          "sceneId": "pilot-signal",
+          "how": "Is there with Nell"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "register",
+      "name": "The harbor register",
+      "description": "The record of arrivals and deliveries.",
+      "events": [
+        {
+          "sceneId": "the-empty-drawer",
+          "state": "Missing from the locked drawer"
+        },
+        {
+          "sceneId": "the-hidden-entry",
+          "holderId": "mara",
+          "state": "Found at the lighthouse; names copied"
+        }
+      ]
+    },
+    {
+      "id": "spare-key",
+      "name": "Ivo’s spare key",
+      "events": [
+        {
+          "sceneId": "across-the-flats",
+          "holderId": "ivo",
+          "state": "Taken from the lining of his cap"
+        },
+        {
+          "sceneId": "locked-gate",
+          "holderId": "ivo",
+          "state": "Useless: he is barred from the office"
+        }
+      ]
+    },
+    {
+      "id": "adas-log",
+      "name": "Ada’s log",
+      "events": [
+        {
+          "sceneId": "outer-buoy-log",
+          "holderId": "nell",
+          "state": "Recovered and shown to the council"
+        }
+      ]
+    }
+  ]
 }

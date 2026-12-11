@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { activeManuscript } from "../lib/manuscript";
-import { refreshProjectPrompts } from "../lib/project-prompts";
 import { RememberProject } from "./manuscripts/remember-project";
 import "./globals.css";
 
@@ -10,9 +9,15 @@ export const metadata: Metadata = {
   description: "A local notebook for manuscript analysis.",
 };
 
+/** Reading the book, looking things up, and running the project. */
+const navigation: [string, [href: string, label: string][]][] = [
+  ["Book", [["/", "Manuscript"], ["/story", "Story"], ["/prose", "Prose"]]],
+  ["Reference", [["/characters", "Characters"], ["/places", "Locations"], ["/glossary", "Glossary"], ["/bible", "Bible"]]],
+  ["Project", [["/updates", "Updates"], ["/manuscripts", "Open manuscript"]]],
+];
+
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const manuscript = await activeManuscript();
-  if ("data" in manuscript && manuscript.sourcePath) await refreshProjectPrompts(manuscript.sourcePath);
 
   return (
     <html lang="en">
@@ -25,12 +30,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <span className="brand-icon" aria-hidden="true">MA</span>
               <span>Manuscript Atlas</span>
             </Link>
-            <nav aria-label="Main navigation">
-              <Link href="/">Manuscript</Link>
-              <Link href="/characters">Characters</Link>
-              <Link href="/places">Locations</Link>
-              <Link href="/glossary">Glossary</Link>
-              <Link href="/manuscripts">Open manuscript</Link>
+            <nav className="site-nav" aria-label="Main navigation">
+              {navigation.map(([group, links]) => (
+                <ul key={group} aria-label={group}>
+                  {links.map(([href, label]) => <li key={href}><Link href={href}>{label}</Link></li>)}
+                </ul>
+              ))}
             </nav>
           </div>
         </header>

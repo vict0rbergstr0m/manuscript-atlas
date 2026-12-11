@@ -1,5 +1,5 @@
 import { scenesInChapter, type Manuscript } from "../lib/manuscript";
-import { connectionPlots } from "../lib/plotlines";
+import { connectionPlots } from "../lib/schema/plotlines";
 import type { unresolvedNoteCounts } from "../lib/notes";
 
 const minChapterWidth = 158;

@@ -9,6 +9,12 @@ export function vaultDataDirectory() {
   return directory && path.isAbsolute(directory) ? directory : null;
 }
 
+/** Where the app keeps its own files (project registry, demo notes). */
+export function stateDirectory() {
+  const directory = process.env.ATLAS_STATE_DIR;
+  return directory ? path.resolve(directory) : path.join(process.cwd(), ".local");
+}
+
 export function isMissingFile(error: unknown) {
   return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 }
