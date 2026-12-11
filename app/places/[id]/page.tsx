@@ -6,7 +6,7 @@ import { placeTree } from "../../../lib/place-tree";
 import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
 import { placeTypeGroups, placeTypeLabels } from "../../../lib/schema/place-types";
 import { chapterOptions, textFields } from "../../editing/fields";
-import { Added, before, ManageRecord, Mine, ReadOnlyHint } from "../../editing/parts";
+import { Added, before, ManageRecord, ReadOnlyHint } from "../../editing/parts";
 import { RecordForm } from "../../editing/record-form";
 import { PlaceAppearances, placeDescription, type Appearance } from "../../place-details";
 
@@ -55,7 +55,6 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const editing = editingFor(manuscript);
   const key = `place:${place.id}`;
   const record = `location:${place.mapLocationId}`;
-  const mine = (field: string) => <Mine editing={editing} record={record} field={field} />;
   const mapChapter = throughId ?? place.mapChapterId;
   const pinOf = (id: string) => data.map?.locations.find((location) => location.id === places.get(id)?.mapLocationId);
   const opens = (id: string) => ["city", "town", "port"].includes(tree.type(id) ?? "") && pinOf(id)?.x !== undefined;
@@ -79,16 +78,16 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         )}
         <p className="eyebrow">Place</p>
         <h1>{place.name}</h1>
-        {mine("name")}<Added editing={editing} record={record} />
+        <Added editing={editing} record={record} />
         {description && <p className="lede place-description">{description}</p>}
         {description && !released && <p className="muted small">Only you see this description.</p>}
       </header>
       <div className="detail-columns">
         <aside className="panel detail-side" aria-label="About this place">
           <dl className="fields">
-            {place.aliases.length > 0 && <div><dt>Also called{mine("aliases")}</dt><dd>{place.aliases.join(", ")}</dd></div>}
-            {type && <div><dt>Type{mine("type")}</dt><dd>{placeTypeLabels[type]}</dd></div>}
-            {parent && <div><dt>Inside{mine("parentId")}</dt><dd><Link href={placeHref(parent, originId, throughId)}>{places.get(parent)!.name}</Link></dd></div>}
+            {place.aliases.length > 0 && <div><dt>Also called</dt><dd>{place.aliases.join(", ")}</dd></div>}
+            {type && <div><dt>Type</dt><dd>{placeTypeLabels[type]}</dd></div>}
+            {parent && <div><dt>Inside</dt><dd><Link href={placeHref(parent, originId, throughId)}>{places.get(parent)!.name}</Link></dd></div>}
             {tree.children(place.id).length > 0 && (
               <div>
                 <dt>Places inside</dt>

@@ -6,7 +6,7 @@ import { placeTree } from "../../lib/place-tree";
 import { buildPlaces, placeHref } from "../../lib/places";
 import { placeTypeGroups, placeTypeLabels } from "../../lib/schema/place-types";
 import { chapterOptions, textFields } from "../editing/fields";
-import { Added, Mine, ReadOnlyHint } from "../editing/parts";
+import { Added, ReadOnlyHint } from "../editing/parts";
 import { RecordForm } from "../editing/record-form";
 import { Listing, type ListingItem } from "../ui/listing";
 import { Strip } from "../ui/strip";
@@ -51,8 +51,7 @@ export default async function LocationsPage() {
           </div>
           <Strip name={name} chapters={data.chapters} analysed={analysed} on={on} mentioned={chapterIds} />
           {description && <p className="card-text clamp">{description}</p>}
-          {mapLocationId && <><Added editing={editing} record={`location:${mapLocationId}`} />
-            <Mine editing={editing} record={`location:${mapLocationId}`} /></>}
+          {mapLocationId && <Added editing={editing} record={`location:${mapLocationId}`} />}
         </>
       ),
     };
