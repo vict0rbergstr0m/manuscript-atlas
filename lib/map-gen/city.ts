@@ -181,6 +181,12 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     markers.push({ id: k.id, x: f1(x), y: f1(y), icon: icons[k.type], scale: 1.7 });
     labels.push({ id: k.id, text: k.name, x: f1(x), y: f1(y + 28), kind: "inner", size: 15 });
   }
+  // Buildings and rooms are not part of the street plan; they stand where they were placed.
+  for (const k of lay.tree.descendants(c.id).map((id) => lay.byId.get(id))) if (k && (k.type === "building" || k.type === "room")) {
+    const [x, y] = toV(k.x, k.y);
+    markers.push({ id: k.id, x: f1(x), y: f1(y), icon: k.type === "room" ? "g-house" : "g-building", scale: k.type === "room" ? 2.4 : 1.7 });
+    labels.push({ id: k.id, text: k.name, x: f1(x), y: f1(y + 24), kind: "inner", size: 14 });
+  }
   for (const g of gates) {
     const dx = g.x - ctr[0], dy = g.y - ctr[1], L = Math.hypot(dx, dy) || 1, to = lay.byId.get(g.toId);
     if (to) labels.push({ id: g.toId, text: `to ${to.name}`, x: f1(g.x + (dx / L) * 44), y: f1(g.y + (dy / L) * 44), kind: "gate", size: 14 });

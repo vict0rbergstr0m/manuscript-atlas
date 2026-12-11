@@ -50,16 +50,19 @@ export function cellsWhere(n: number, f: (i: number) => boolean) {
   return a;
 }
 
-/** Voronoi edges that separate water cells from land cells. */
-export function coastSegs(mesh: Mesh, water: Uint8Array) {
-  const { triangles: tr, halfedges: he } = mesh.del, cc = mesh.cc, segs: [Pt, Pt][] = [];
+/** Voronoi edges between neighbouring cells p and q for which `differs` holds, with the two cells. */
+export function edgeSegs(mesh: Mesh, differs: (p: number, q: number) => boolean) {
+  const { triangles: tr, halfedges: he } = mesh.del, cc = mesh.cc, segs: { seg: [Pt, Pt]; p: number; q: number }[] = [];
   for (let k = 0; k < he.length; k++) {
     const j = he[k];
     if (j < k) continue;
     const p = tr[k], q = tr[k % 3 === 2 ? k - 2 : k + 1];
-    if (water[p] === water[q]) continue;
+    if (!differs(p, q)) continue;
     const t1 = Math.floor(k / 3), t2 = Math.floor(j / 3);
-    segs.push([[cc[2 * t1], cc[2 * t1 + 1]], [cc[2 * t2], cc[2 * t2 + 1]]]);
+    segs.push({ seg: [[cc[2 * t1], cc[2 * t1 + 1]], [cc[2 * t2], cc[2 * t2 + 1]]], p, q });
   }
   return segs;
 }
+
+/** Voronoi edges that separate water cells from land cells. */
+export const coastSegs = (mesh: Mesh, water: Uint8Array) => edgeSegs(mesh, (p, q) => water[p] !== water[q]).map(({ seg }) => seg);

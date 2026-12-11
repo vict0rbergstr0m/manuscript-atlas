@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
-import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, joinTarget, toCity, toWorld, type MapInput } from "../../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, joinTarget, settlementTypes, toCity, toWorld, type MapInput } from "../../lib/map-gen";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
 import { placeTypeGroups, placeTypeLabels, type PlaceType } from "../../lib/schema/place-types";
@@ -19,6 +19,7 @@ export const defaultWidthKm = 400;
 /** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
 const joiners: PlaceType[] = ["district", "inn", "temple", "building", "room"];
 const openable: PlaceType[] = ["city", "town", "port"];
+const territoryTypes: PlaceType[] = ["realm", "region"];
 
 /** The map page's address: the world, or a city's own map. */
 export function mapHref(query: { chapter?: string; city?: string; place?: string }) {
@@ -173,8 +174,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         message = `Kept inside ${(parent ?? cityPlace)?.name}`;
       } else if (adopt) message = `Now inside ${cityPlace?.name}`;
       parentId = adopt;
-    } else if (!city && editor.records && joiners.includes(place.type)) {
-      const target = joinTarget(input, x, y);
+    } else if (!city && editor.records && (joiners.includes(place.type) || settlementTypes.includes(place.type))) {
+      // A settlement joins the realm or region whose land it is dropped in.
+      const target = joinTarget(input, x, y, { id, type: place.type });
       if (target !== undefined && target !== id) {
         parentId = target;
         message = `Now inside ${byId.get(target)?.name ?? "it"}`;
@@ -237,6 +239,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const description = details && placeDescription(details, frame?.number);
   const terrain = selectedPlace?.type && selectedPlace.type in defaultReach;
   const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
+  const territory = selectedPlace && world.territories.find(({ id }) => id === selectedPlace.id);
   const log = city ? city.log : world.log;
   const reachNow = selectedPlace && (reachDraft?.id === selectedPlace.id ? reachDraft.value : selectedPlace.reach ?? defaultReach[selectedPlace.type as keyof typeof defaultReach]);
 
@@ -261,6 +264,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               </p>
               {description && <p className="place-description">{description}</p>}
             </header>
+            {selectedPlace.type && territoryTypes.includes(selectedPlace.type) && !city && (
+              <p className="muted">{territory
+                ? `${Math.round(territory.area * (widthKm / 1000) ** 2).toLocaleString("en-US")} km² · ${territory.members} ${territory.members === 1 ? "settlement" : "settlements"}`
+                : "No land yet. Place a city, town, village, port or castle inside it."}</p>
+            )}
             {editor && terrain && selectedPlace.x !== undefined && (
               <label className="map-card-fields">Reach: {reachNow}% of the width
                 <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}

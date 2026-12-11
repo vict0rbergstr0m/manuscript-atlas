@@ -63,6 +63,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 }) {
   const [camera, setCamera] = useState(homeCamera);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [borders, setBorders] = useState(true);
   const [ghost, setGhost] = useState<Point & { id: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
@@ -152,6 +153,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   return (
     <div className="map-board">
       <div className="map-board-tools" aria-label="Map controls" role="group">
+        {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= 1} onClick={() => move(0, 0, -0.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= 3} onClick={() => move(0, 0, 0.5)}>+</button>
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
@@ -188,7 +190,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * 10} cy={selected.y * 7} r={reachPx} />}
               {spots.map(({ id, name, type, x, y, fixed }) => (
                 <g key={id}>
-                  {(type === "building" || type === "room") && <circle className="handle-dot" cx={x * 10} cy={y * 7} r="3.5" />}
+                  {(type === "building" || type === "room") && !city && <circle className="handle-dot" cx={x * 10} cy={y * 7} r="3.5" />}
+                  {(type === "realm" || type === "region") && (editable || id === selected?.id) && (
+                    <use className="crown" data-selected={id === selected?.id || undefined} href={`#g-${type}`} transform={`translate(${x * 10} ${y * 7}) scale(1.3)`} />
+                  )}
                   <circle className="handle" cx={x * 10} cy={y * 7} r="12" onPointerDown={(event) => pick(event, id, fixed)}
                     onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
                     onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
@@ -200,7 +205,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
             </>;
             return city
               ? <GeneratedCity city={city} widthKm={widthKm} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
-              : <GeneratedMap world={world} widthKm={widthKm} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+              : <GeneratedMap world={world} widthKm={widthKm} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}

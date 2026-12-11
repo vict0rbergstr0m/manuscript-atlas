@@ -3,12 +3,15 @@ import { scaleBar, type World } from "../../lib/map-gen";
 import { Bridges, curve, Glyphs, Houses, Labels, Markers, Sheet } from "./sheet";
 
 /** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
-export function GeneratedMap({ world, widthKm, children, ...rest }: {
+export function GeneratedMap({ world, widthKm, borders = true, children, ...rest }: {
   world: World; widthKm: number; children?: ReactNode;
+  /** Draw the realms' tints and borders. */
+  borders?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
     <Sheet width={world.width} height={world.height} bar={scaleBar(widthKm)} {...rest}>
+      {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
       {[0.05, 0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={world.areas.hill[index]} />)}
       <path className="ft" d={world.areas.forest} />
       <path className="mt" d={world.areas.marsh} />
@@ -18,6 +21,7 @@ export function GeneratedMap({ world, widthKm, children, ...rest }: {
       {world.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
       <path className="coast" d={coast} />
       {world.roads.map(({ points }, index) => <path key={index} className="road" d={curve.basis(points)} />)}
+      {borders && world.borders.map(({ points, kind }, index) => <path key={index} className="bd" data-kind={kind} d={curve.open(points)} />)}
       <Bridges bridges={world.bridges} />
       {world.walls.map(({ placeId, kind, points }) => (
         <g key={placeId}>
@@ -29,7 +33,7 @@ export function GeneratedMap({ world, widthKm, children, ...rest }: {
       <Houses houses={world.houses} />
       <Glyphs glyphs={world.glyphs} />
       <Markers markers={world.markers} />
-      <Labels labels={world.labels} />
+      <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} />
       {children}
     </Sheet>
   );

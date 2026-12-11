@@ -535,6 +535,16 @@
   "map": {
     "locations": [
       {
+        "id": "lantern-coast",
+        "name": "The Lantern Coast",
+        "type": "realm"
+      },
+      {
+        "id": "cold-march",
+        "name": "The Cold March",
+        "type": "realm"
+      },
+      {
         "id": "gull-sound",
         "name": "Gull Sound",
         "type": "sea",
@@ -546,6 +556,7 @@
         "id": "lantern-harbor",
         "name": "Lantern Harbor",
         "type": "port",
+        "parentId": "lantern-coast",
         "x": 42,
         "y": 50
       },
@@ -601,6 +612,7 @@
         "id": "north-lighthouse",
         "name": "North Lighthouse",
         "type": "village",
+        "parentId": "lantern-coast",
         "x": 78,
         "y": 24
       },
@@ -619,6 +631,14 @@
         "x": 62,
         "y": 24,
         "reach": 9
+      },
+      {
+        "id": "stonefold",
+        "name": "Stonefold",
+        "type": "village",
+        "parentId": "cold-march",
+        "x": 60,
+        "y": 12
       }
     ]
   },

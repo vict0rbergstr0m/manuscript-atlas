@@ -17,6 +17,7 @@ export const curve = {
 
 /** The glyph each type is drawn with, in the map and in lists. Types that do not draw show a house. */
 export const typeIcons: Record<PlaceType, string> = {
+  realm: "g-realm", region: "g-region",
   sea: "g-sea", lake: "g-lake", forest: "g-tree", mountains: "g-peak", hills: "g-hill", marsh: "g-tuft",
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   district: "g-district", inn: "g-inn", temple: "g-temple", building: "g-house", room: "g-house",
@@ -87,7 +88,7 @@ export function Bridges({ bridges }: { bridges: Spot[] }) {
 }
 
 const labelClass: Record<Label["kind"], string> = {
-  sea: "sea", terrain: "terr", city: "city", settlement: "set", inner: "small", district: "dist", gate: "small",
+  sea: "sea", terrain: "terr", city: "city", settlement: "set", inner: "small", district: "dist", gate: "small", realm: "realm", region: "region",
 };
 
 export function Labels({ labels }: { labels: Label[] }) {

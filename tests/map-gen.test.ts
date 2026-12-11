@@ -2,6 +2,7 @@ import { polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, clampInto, labelWidth, joinTarget, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
+import { solveWorld } from "../lib/map-gen/world";
 import type { PlaceType } from "../lib/schema/place-types";
 
 // The prototype's sample sheet (px on 1000 x 700), as percent places with explicit parents.
@@ -183,5 +184,109 @@ describe("map-gen labels", () => {
       expect(inside(buildWorld(inp).labels)).toBe(true);
       for (const id of ["vell", "saltreach", "harrowgate"]) expect(inside(buildCity(inp, id)!.labels)).toBe(true);
     }
+  });
+});
+
+describe("map-gen realms and regions", () => {
+  // Celum on the west, Tristas on the east, a mountain range between them.
+  const kingdoms = (seed = 7, extra: MapPlace[] = []): MapInput => ({ seed, widthKm: 400, places: [
+    { id: "greyspine", name: "The Greyspine", type: "mountains", x: 50, y: 50, reach: 9 },
+    { id: "celum", name: "Celum", type: "realm" }, { id: "tristas", name: "Tristas", type: "realm" },
+    { id: "arn", name: "Arn", type: "town", parentId: "celum", x: 36, y: 50 }, { id: "ost", name: "Ost", type: "village", parentId: "celum", x: 39, y: 45 },
+    { id: "bell", name: "Bell", type: "town", parentId: "tristas", x: 64, y: 50 }, { id: "fenn", name: "Fenn", type: "village", parentId: "tristas", x: 61, y: 55 },
+    ...extra,
+  ] });
+  const cells = (d: string) => new Set(d.split("M").filter(Boolean));
+
+  it("is deterministic", () => {
+    const a = buildWorld(structuredClone(kingdoms())), b = buildWorld(structuredClone(kingdoms()));
+    expect(a.territories).toEqual(b.territories);
+    expect(a.borders).toEqual(b.borders);
+    expect(a.territories.map((t) => t.id)).toEqual(["celum", "tristas"]);
+    expect(a.territories.every((t) => /^#[0-9a-f]{6}$/.test(t.color) && t.area > 0)).toBe(true);
+    expect(a.territories.map((t) => t.members)).toEqual([2, 2]);
+    expect(a.labels.filter((l) => l.kind === "realm").map((l) => l.text)).toEqual(["Celum", "Tristas"]);
+    expect(a.borders.some((b) => b.kind === "realm")).toBe(true);
+  });
+
+  it("lets two realms meet on a mountain range and says so", () => {
+    for (const seed of [1, 7, 21]) {
+      const inp = kingdoms(seed), s = solveWorld(inp), { mesh, e } = s, { deep } = s.claim;
+      expect(s.world.log.map((l) => l.text)).toContain("Celum and Tristas meet along The Greyspine.");
+      let high = 0, all = 0;
+      for (let i = 0; i < mesh.n; i++) for (const m of mesh.nb[i]) if (m > i && deep[i] >= 0 && deep[m] >= 0 && deep[i] !== deep[m]) { all++; if ((e[i] + e[m]) / 2 > 0.45) high++; }
+      expect(all).toBeGreaterThan(0);
+      expect(high / all).toBeGreaterThan(0.5);
+    }
+  });
+
+  it("never claims water, nor land far from every settlement", () => {
+    const inp = kingdoms(7, [{ id: "sea", name: "Grey Reach", type: "sea", x: 10, y: 50, reach: 14 }]);
+    const s = solveWorld(inp), { mesh, water } = s;
+    expect(water.some((w) => w)).toBe(true);
+    for (let i = 0; i < mesh.n; i++) if (s.claim.deep[i] >= 0) expect(water[i]).toBe(0);
+    const lone = solveWorld({ seed: 7, widthKm: 400, places: [{ id: "k", name: "K", type: "realm" }, { id: "v", name: "V", type: "village", parentId: "k", x: 10, y: 10 }] });
+    expect(lone.claim.deep[lone.mesh.del.find(900, 600)]).toBe(-1);
+    expect(lone.claim.deep[lone.mesh.del.find(100, 70)]).toBe(0);
+  });
+
+  it("keeps a region inside its realm and draws a fainter border for it", () => {
+    const inp = kingdoms(7);
+    inp.places.push({ id: "march", name: "Western March", type: "region", parentId: "celum" });
+    for (const p of inp.places) if (p.id === "ost") p.parentId = "march";
+    const w = buildWorld(inp), realm = w.territories.find((t) => t.id === "celum")!, region = w.territories.find((t) => t.id === "march")!;
+    expect(region.kind).toBe("region");
+    expect(region.members).toBe(1);
+    expect(realm.members).toBe(2);
+    const inRealm = cells(realm.d);
+    expect([...cells(region.d)].every((c) => inRealm.has(c))).toBe(true);
+    expect(cells(region.d).size).toBeLessThan(inRealm.size);
+    expect(w.borders.some((b) => b.kind === "region")).toBe(true);
+    expect(w.labels.find((l) => l.id === "march")?.kind).toBe("region");
+  });
+
+  it("warns when a settlement stands in another realm's land", () => {
+    const stray: MapPlace = { id: "vell", name: "Vell", type: "town", parentId: "tristas", x: 34, y: 54 };
+    const w = buildWorld(kingdoms(7, [stray]));
+    expect(w.log).toContainEqual({ level: "warn", text: "Vell belongs to Tristas but stands in Celum's land." });
+    expect(buildWorld(kingdoms()).log.some((l) => l.level === "warn")).toBe(false);
+    // Two lone neighbours have no land of their own to compare with, so nothing is flagged.
+    const pair = buildWorld({ seed: 7, widthKm: 400, places: [
+      { id: "a", name: "A", type: "realm" }, { id: "b", name: "B", type: "realm" },
+      { id: "x", name: "X", type: "village", parentId: "a", x: 40, y: 50 }, { id: "y", name: "Y", type: "village", parentId: "b", x: 50, y: 50 },
+    ] });
+    expect(pair.log.some((l) => l.level === "warn")).toBe(false);
+  });
+
+  it("offers the realm, or its region, to a settlement dropped in its land", () => {
+    const inp = kingdoms(7, [{ id: "stray", name: "Stray", type: "village", x: 90, y: 20 }]);
+    expect(joinTarget(inp, 34, 46, { id: "stray", type: "village" })).toBe("celum");
+    expect(joinTarget(inp, 66, 54, { id: "stray", type: "village" })).toBe("tristas");
+    expect(joinTarget(inp, 90, 20, { id: "stray", type: "village" })).toBeUndefined();
+    inp.places.push({ id: "march", name: "Western March", type: "region", parentId: "celum" });
+    for (const p of inp.places) if (p.id === "ost") p.parentId = "march";
+    expect(joinTarget(inp, 39, 38, { id: "stray", type: "village" })).toBe("march");
+    // The place's own old spot no longer claims land, and other types still join cities.
+    expect(joinTarget(inp, 90, 20, { id: "arn", type: "town" })).toBeUndefined();
+  });
+
+  it("does not clamp or auto-place children of a realm", () => {
+    const inp = kingdoms(7, [{ id: "mark", name: "Mark", type: "realm", x: 20, y: 20 }, { id: "far", name: "Far", type: "village", parentId: "mark" }]);
+    inp.places.push({ id: "ward", name: "Ward", type: "village", parentId: "mark", x: 80, y: 80 });
+    expect(allowedArea(inp, "ward")).toBeNull();
+    expect(buildWorld(inp).autoPlaced.far).toBeUndefined();
+  });
+});
+
+describe("map-gen city buildings", () => {
+  it("draws a marker and a label for a building and a room", () => {
+    const inp: MapInput = { seed: 4, widthKm: 400, places: [
+      { id: "port", name: "Port", type: "port", x: 50, y: 50 },
+      { id: "office", name: "Harbor Office", type: "building", parentId: "port", x: 51, y: 52 },
+      { id: "back", name: "Back Room", type: "room", parentId: "office", x: 50, y: 49 },
+    ] };
+    const c = buildCity(inp, "port")!;
+    expect(c.markers.map((m) => m.id)).toEqual(expect.arrayContaining(["office", "back"]));
+    expect(c.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Harbor Office", "Back Room"]));
   });
 });

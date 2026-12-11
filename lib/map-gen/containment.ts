@@ -1,11 +1,13 @@
 import { nearestOnOutline, toSheet, type Pt } from "./geometry";
-import { areaOf, buildTree, inArea, layout, type Area } from "./layout";
+import { areaOf, buildTree, inArea, isSettlement, isTerritory, layout, type Area } from "./layout";
+import { solveWorld } from "./world";
+import type { PlaceType } from "../schema/place-types";
 import type { MapInput } from "./types";
 
-/** Where a place with a parent may be dropped: the parent's walls, or a circle around it. Sheet px; null if unconstrained. */
+/** Where a place with a parent may be dropped: the parent's walls, or a circle around it. Sheet px; null if unconstrained, as for children of a realm or region, which shape its land instead. */
 export function allowedArea(input: MapInput, placeId: string): Area | null {
   const tree = buildTree(input.places);
-  const lay = layout(input), anc = tree.ancestors(placeId).find((a) => lay.pos.has(a));
+  const lay = layout(input), anc = tree.ancestors(placeId).find((a) => lay.pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
   if (anc === undefined) return null;
   // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
   const exclude = new Set([placeId, ...tree.descendants(placeId)]);
@@ -29,8 +31,12 @@ export function clampInto(area: Area, x: number, y: number) {
   return { x: Math.round(to[0]) / 10, y: Math.round((to[1] / 7) * 10) / 10, moved: true };
 }
 
-/** The city, town or port whose walls or ground hold the point or lie within 40 px of it. Joining by dropping. */
-export function joinTarget(input: MapInput, x: number, y: number): string | undefined {
+/** Joining by dropping. For a settlement: the region, else the realm, whose land holds the point (the place itself no longer counts). Otherwise the city, town or port whose walls or ground hold the point or lie within 40 px of it. */
+export function joinTarget(input: MapInput, x: number, y: number, drop?: { id: string; type: PlaceType }): string | undefined {
+  if (drop && isSettlement(drop.type)) {
+    const s = solveWorld({ ...input, places: input.places.filter((p) => p.id !== drop.id) }), [sx, sy] = toSheet(x, y);
+    return s.claim.ids[s.claim.deep[s.mesh.del.find(sx, sy)]];
+  }
   const lay = layout(input), [sx, sy] = toSheet(x, y);
   let best: string | undefined, bd = 40;
   for (const p of lay.placed) {

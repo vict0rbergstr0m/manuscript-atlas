@@ -494,7 +494,15 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .dist { font-size: 21px; font-style: italic; letter-spacing: .22em; fill: #5b2b21; }
 .atlas-sheet .terr { font-style: italic; letter-spacing: .16em; fill: #4b3d2e; }
 .atlas-sheet .sea { fill: #2f555c; stroke: #a9c4c4; letter-spacing: .32em; font-style: italic; }
+.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: #5b3f2a; fill-opacity: .8; stroke-width: 4px; }
+.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .2em; fill: #5b3f2a; fill-opacity: .7; }
 .atlas-sheet .lbl.warn { fill: #b3261e; }
+.atlas-sheet .tint { fill-opacity: .2; stroke: none; }
+.atlas-sheet .tint[data-kind="region"] { fill-opacity: .16; }
+.atlas-sheet .bd { fill: none; stroke: #5b3f2a; stroke-width: 2.4; stroke-dasharray: .1 5; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+.atlas-sheet .bd[data-kind="region"] { stroke-width: 1.5; opacity: .4; }
+.atlas-sheet .crown { opacity: .55; pointer-events: none; }
+.atlas-sheet .crown[data-selected] { opacity: 1; }
 .atlas-sheet .sel { fill: none; stroke: #b3261e; stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
 .atlas-sheet .rad { fill: #b3261e; fill-opacity: .05; stroke: #b3261e; stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
 .atlas-sheet .ground { fill: #e8dbbd; }

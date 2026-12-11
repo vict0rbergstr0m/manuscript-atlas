@@ -12,6 +12,8 @@ export const innerTypes: PlaceType[] = ["district", "inn", "temple"];
 export const isTerrain = (t: PlaceType) => (terrainTypes as readonly string[]).includes(t);
 export const isSettlement = (t: PlaceType) => settlementTypes.includes(t);
 export const isInner = (t: PlaceType) => innerTypes.includes(t);
+/** Realms and regions own land; they have no area of their own to hold children in. */
+export const isTerritory = (t: PlaceType) => t === "realm" || t === "region";
 
 /** Default terrain radius in percent of map width (the prototype's 260, 60, 110, 130, 95, 80 px). */
 export const defaultReach: Record<TerrainType, number> = { sea: 26, lake: 6, forest: 11, mountains: 13, hills: 9.5, marsh: 8 };
@@ -87,9 +89,9 @@ export function layout(input: MapInput): Layout {
   // Unplaced children get a seeded spot in their nearest placed ancestor's area, shallowest first.
   const autoPlaced: Layout["autoPlaced"] = {};
   const depth = (id: string) => tree.ancestors(id).length;
-  const pending = input.places.filter((p) => !pos.has(p.id)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
+  const pending = input.places.filter((p) => !pos.has(p.id) && !isTerritory(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
   for (const p of pending) {
-    const anc = tree.ancestors(p.id).find((a) => pos.has(a));
+    const anc = tree.ancestors(p.id).find((a) => pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
     if (anc === undefined) continue;
     const h = first.get(anc), area: Area = h ? { kind: "polygon", points: h } : areaOf(tree, pos, anc)!;
     const outer = tree.ancestors(p.id).map((a) => first.get(a)).find(Boolean), outerR = outer && region(outer);

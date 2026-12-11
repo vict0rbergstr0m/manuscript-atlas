@@ -39,6 +39,9 @@ export function MapDefs() {
         <g id="g-anchor"><circle r="9.5" fill="#efe6d2" stroke={ink} strokeWidth="1" /><g fill="none" stroke={ink} strokeWidth="1.5" strokeLinecap="round"><circle cy="-5.5" r="1.8" /><path d="M0-3.7V6M-3.5-1H3.5M-5.5 2Q-4.5 6.5 0 6.5Q4.5 6.5 5.5 2" /></g></g>
         <g id="g-inn"><path d="M-4 7V-7H5" stroke={ink} strokeWidth="1.4" fill="none" /><rect x="0" y="-5" width="6.5" height="5.5" fill="#b3261e" stroke={ink} strokeWidth=".8" /></g>
         <g id="g-temple"><path d="M-7-1L0-7L7-1Z" fill="#efe6d2" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-5-1V6M-1.7-1V6M1.7-1V6M5-1V6M-7 6.5H7" stroke={ink} strokeWidth="1.1" /></g>
+        <g id="g-realm"><path d="M-8 5V-4L-4 0L0-6L4 0L8-4V5Z" fill="#d8b25a" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-8 5H8" stroke={ink} strokeWidth="1.6" /><circle cx="-8" cy="-4" r="1.2" fill={ink} /><circle cy="-6" r="1.2" fill={ink} /><circle cx="8" cy="-4" r="1.2" fill={ink} /></g>
+        <g id="g-region"><path d="M-4 8V-8" stroke={ink} strokeWidth="1.3" strokeLinecap="round" /><path d="M-4-8L7-4.5L3-2.5L7 0L-4 0Z" fill="#6f8fa8" stroke={ink} strokeWidth=".8" strokeLinejoin="round" /></g>
+        <g id="g-building"><rect x="-5" y="-4" width="10" height="8" fill="#cbb089" stroke={ink} strokeWidth="1" /><path d="M-5.8-4L0-8.5L5.8-4Z" fill="#a9876a" stroke={ink} strokeWidth="1" strokeLinejoin="round" /></g>
         <g id="g-district"><use href="#g-house" x="-4" y="-3" /><use href="#g-house" x="3.5" y="-1" /><use href="#g-house" x="-1" y="4" /></g>
       </defs>
     </svg>

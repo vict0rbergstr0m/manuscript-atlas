@@ -4,7 +4,7 @@ import type { Label } from "./types";
 /** What the stylesheet draws each kind at (font size px, letter-spacing em); a class size beats the label's own. */
 const style: Record<Label["kind"], { size?: number; spacing: number }> = {
   sea: { spacing: 0.32 }, terrain: { spacing: 0.16 }, city: { size: 21, spacing: 0 }, settlement: { size: 15, spacing: 0 },
-  inner: { size: 12, spacing: 0 }, district: { size: 21, spacing: 0.22 }, gate: { size: 12, spacing: 0 },
+  inner: { size: 12, spacing: 0 }, district: { size: 21, spacing: 0.22 }, gate: { size: 12, spacing: 0 }, realm: { spacing: 0.3 }, region: { spacing: 0.2 },
 };
 const MARGIN = 6;
 

@@ -5,6 +5,7 @@ import { keepOnSheet } from "./labels";
 import { isInner, isSettlement, isTerrain, layout, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
+import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 
@@ -14,7 +15,7 @@ export const icons: Record<string, string> = {
 };
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
-export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array };
+export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim };
 
 // A UI builds the world and then a city from the same input object, so share the work. Inputs are treated as immutable.
 const solved = new WeakMap<MapInput, Solved>();
@@ -139,6 +140,14 @@ function solve(input: MapInput): Solved {
   // roads: a minimum spanning tree between settlements, each leg routed over the cheapest ground
   const nodes = sets.concat(inner.filter((p) => p.type !== "district" && !settle.has(p.id)));
   const roads: World["roads"] = [], bridgeCells = new Map<number, number>(), onRoad = new Uint8Array(n);
+  /** What it costs to walk from cell c to its neighbour m: roads and borders both follow this. */
+  const step = (c: number, m: number, road = false) => {
+    const L = Math.hypot(pts[m][0] - pts[c][0], pts[m][1] - pts[c][1]);
+    let k = 1 + 22 * Math.abs(e[m] - e[c]) + 5 * Math.max(0, e[m] - 0.5) + (fw[m] > 0.3 ? 0.5 : 0) + (mw[m] > 0.3 ? 1.2 : 0);
+    if (river[m] && !river[c]) k += 5;
+    if (road && onRoad[m]) k *= 0.45;
+    return L * k;
+  };
   const route = (a: number, b: number) => {
     const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
     D[a] = 0; q.push(0, a);
@@ -148,11 +157,7 @@ function solve(input: MapInput): Solved {
       const dc = D[c];
       for (const m of nb[c]) {
         if (water[m]) continue;
-        const L = Math.hypot(pts[m][0] - pts[c][0], pts[m][1] - pts[c][1]);
-        let k = 1 + 22 * Math.abs(e[m] - e[c]) + 5 * Math.max(0, e[m] - 0.5) + (fw[m] > 0.3 ? 0.5 : 0) + (mw[m] > 0.3 ? 1.2 : 0);
-        if (river[m] && !river[c]) k += 5;
-        if (onRoad[m]) k *= 0.45;
-        const nd = dc + L * k;
+        const nd = dc + step(c, m, true);
         if (nd < D[m]) { D[m] = nd; pv[m] = c; q.push(nd, m); }
       }
     }
@@ -195,6 +200,10 @@ function solve(input: MapInput): Solved {
   }
   const bridges: Spot[] = [...bridgeCells].map(([c, a]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((a * 180) / Math.PI) }));
   if (bridges.length) rule(`Roads cross rivers in ${bridges.length} place${bridges.length > 1 ? "s" : ""}, so ${bridges.length > 1 ? "bridges were" : "a bridge was"} drawn.`);
+
+  // realms and regions claim the land nearest their settlements
+  const land = claimLand({ lay, mesh, e, mw, river, water, step });
+  log.push(...land.log);
 
   // where symbols may not go
   const blocked = new Uint8Array(n);
@@ -282,9 +291,9 @@ function solve(input: MapInput): Solved {
     },
     coast,
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
-    roads, bridges, walls, houses,
+    roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
-    markers, labels: keepOnSheet(labels), autoPlaced: lay.autoPlaced, log,
+    markers, labels: keepOnSheet(labels.concat(land.labels)), autoPlaced: lay.autoPlaced, log,
   };
-  return { world, lay, mesh, e, fw, water };
+  return { world, lay, mesh, e, fw, water, claim: land.claim };
 }
