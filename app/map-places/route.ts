@@ -6,11 +6,18 @@ import { featureTypes } from "../../lib/schema/place-types";
 const coordinate = z.number().min(0).max(100);
 const pointSchema = selectionSchema.extend({ x: coordinate, y: coordinate, parentId: z.string().min(1).optional() });
 const id = z.string().min(1);
+const blobEdit = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("add"), x: coordinate, y: coordinate, reach: z.number().min(0.5).max(24) }),
+  z.object({ action: z.literal("move"), index: z.number().int().min(0), x: coordinate, y: coordinate }),
+  z.object({ action: z.literal("reach"), index: z.number().int().min(0), reach: z.number().min(0.5).max(24) }),
+  z.object({ action: z.literal("remove"), index: z.number().int().min(0) }),
+]);
 const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), type: z.enum(featureTypes), x: coordinate, y: coordinate }),
   z.object({ action: z.literal("move"), id, x: coordinate, y: coordinate }),
   z.object({ action: z.literal("reach"), id, reach: coordinate.nullable() }),
   z.object({ action: z.literal("remove"), id }),
+  z.object({ action: z.literal("blob"), id, blob: blobEdit }),
   z.object({ action: z.literal("road"), fromId: id, toId: id }),
   z.object({ action: z.literal("unroad"), id }),
   z.object({ action: z.literal("promote"), id, name: z.string().trim().min(1).max(200) }),
@@ -21,6 +28,7 @@ const edits = z.union([
   pointSchema.extend({ placeId: z.string().min(1) }),
   pointSchema.extend({ locationId: z.string().min(1) }),
   selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
+  selectionSchema.extend({ placeId: z.string().min(1), blob: blobEdit }),
   selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
   selectionSchema.extend({
     settings: z.object({ seed: z.number().int().optional(), widthKm: size.optional(), heightKm: size.optional() })
@@ -36,6 +44,7 @@ export async function PATCH(request: Request) {
   let change: ManuscriptChange;
   if ("feature" in data) change = { kind: "feature", edit: data.feature };
   else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
+  else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
   else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };
   else {

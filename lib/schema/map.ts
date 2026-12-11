@@ -17,8 +17,12 @@ export const placeDescriptionSchema = z.object({
   visibleFromChapterId: recordId.optional(),
 });
 
+/** An extra blob of a place: a spot and how far it reaches, in percent of the map's width. The place's own position and reach are the first blob. */
+export const blobSchema = z.object({ x: coordinate, y: coordinate, reach: z.number().min(0.5).max(24) });
+export type MapBlob = z.infer<typeof blobSchema>;
+
 /** A village, lake, forest or the like that belongs to the map and not to the story. */
-const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional() });
+const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional(), blobs: z.array(blobSchema).optional() });
 /** A road between two locations or features, by ID. */
 const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId });
 export const mapFeatureSchema = z.union([featureSchema, roadSchema]);
@@ -49,6 +53,8 @@ export const mapSchema = z.object({
     parentId: recordId.optional(),
     /** For terrain: how far it reaches, as a percentage of the map's width. */
     reach: z.number().min(0).max(100).optional(),
+    /** More ground for a terrain place, realm, region or settlement, next to its own position. */
+    blobs: z.array(blobSchema).optional(),
   })),
 });
 

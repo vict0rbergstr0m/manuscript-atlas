@@ -5,7 +5,7 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { editFeatures, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, type BlobEdit, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { isLayered, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
 import { emptyAuthor } from "./schema/layers";
@@ -27,6 +27,8 @@ export type ManuscriptChange =
   | { kind: "unplace"; id: string }
   /** How far a terrain place reaches, in percent of the map's width; null goes back to the default. */
   | { kind: "reach"; id: string; reach: number | null }
+  /** Extra blobs of a terrain place, realm, region or settlement. */
+  | { kind: "blob"; id: string; edit: BlobEdit }
   | { kind: "map-settings"; seed?: number; widthKm?: number; heightKm?: number }
   /** Unnamed places and roads on the map. Returns the ID of what was added. */
   | { kind: "feature"; edit: FeatureEdit }
@@ -153,6 +155,10 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
       const location = mappedLocation(master, change.id);
       if (change.reach === null) delete location.reach;
       else location.reach = change.reach;
+    } else if (change.kind === "blob") {
+      const location = mappedLocation(master, change.id), blobs = editBlobs(location.blobs, change.edit);
+      if (blobs.length) location.blobs = blobs;
+      else delete location.blobs;
     } else if (change.kind === "map-settings") {
       mapSettings(master, change);
     } else if (change.kind === "feature") {

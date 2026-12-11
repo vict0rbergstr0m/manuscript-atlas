@@ -2,6 +2,7 @@ import { H, W, chain, coastLines, f1, region, round1, segDist, segX, shrink, typ
 import { keepOnSheet } from "./labels";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
+import { connect, unionOutline } from "./union";
 import { cellsPath, cellsWhere, coastSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import type { CityMap, Glyph, Label, LogEntry, MapInput, Marker, Spot } from "./types";
@@ -41,6 +42,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const kids = lay.tree.descendants(c.id).map((id) => lay.byId.get(id)).filter((p): p is Placed => !!p && isInner(p.type));
   let hull = lay.hulls.get(c.id);
   const walled = !!hull;
+  if (!hull && c.blobs.length > 1) hull = unionOutline(connect(c.blobs.map((b, i) => (i ? b : { ...b, r: Math.max(24, b.r) })))) ?? undefined;
   if (!hull) { hull = []; for (let a = 0; a < 16; a++) hull.push([c.x + Math.cos((a * Math.PI) / 8) * 24, c.y + Math.sin((a * Math.PI) / 8) * 24]); }
   const wall = hull.map((p) => toV(...p)), wallRegion = region(wall);
   const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(pts[i][0], pts[i][1]) ? 1 : 0));
@@ -194,6 +196,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
 
   // what happened
   const gn = gates.length, other = kids.filter((k) => k.type !== "district");
+  if (c.blobs.length > 1) rule(`${c.name} is shaped from ${c.blobs.length} blobs, so its ${walled ? "wall" : "outline"} and blocks cover all of them.`);
   if (!walled) rule(`${c.name} has no walls: a ${c.type} gets them once a district, inn or temple is placed inside it.`);
   rule(gn ? `${gn} road${gn > 1 ? "s reach" : " reaches"} ${c.name}, so ${walled ? `the wall has ${gn} gate${gn > 1 ? "s" : ""}, and ` : ""}a main street runs from ${gn > 1 ? "each" : "it"} to the market square.` : `No roads reach ${c.name} yet, so the wall has no gates. Add a settlement on the world map to connect it.`);
   const nd = dseeds.length - 1;

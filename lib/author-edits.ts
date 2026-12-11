@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editFeatures, moveRoads, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -75,6 +75,14 @@ function setReach(layers: Layers, id: string, reach: number | null) {
   const own = ownLocation(layers, id);
   if (reach === null) delete own.reach;
   else own.reach = reach;
+}
+
+/** The author's list replaces the whole list below it, so a list the author emptied stays as [] while the analysis has blobs of its own. */
+function setBlobs(layers: Layers, id: string, edit: Extract<ManuscriptChange, { kind: "blob" }>["edit"]) {
+  const own = ownLocation(layers, id), current = layers.view.map?.locations.find((entry) => entry.id === own.id)?.blobs;
+  const blobs = editBlobs(current, edit);
+  if (blobs.length || layers.analysis.map?.locations.find((entry) => entry.id === own.id)?.blobs?.length) own.blobs = blobs;
+  else delete own.blobs;
 }
 
 function setMapSettings({ author }: Layers, { seed, widthKm, heightKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
@@ -181,6 +189,7 @@ export function applyAuthorEdit(layers: Layers, change:
   } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
   else if (change.kind === "unplace") unplace(layers, change.id);
   else if (change.kind === "reach") setReach(layers, change.id, change.reach);
+  else if (change.kind === "blob") setBlobs(layers, change.id, change.edit);
   else if (change.kind === "map-settings") setMapSettings(layers, change);
   else if (change.kind === "feature") return editMapFeatures(layers, change.edit);
   else placeLocation(layers, change);

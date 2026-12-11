@@ -426,3 +426,97 @@ describe("map-gen unnamed features", () => {
     expect(() => buildWorld(inp)).not.toThrow();
   });
 });
+
+describe("map-gen blobs", () => {
+  const at = (x: number, y: number): Pt => [x * 10, y * 7];
+  const bay = (terrain: "sea" | "forest", blobs?: { x: number; y: number; reach: number }[]): MapInput => ({ seed: 7, widthKm: 400, places: [
+    { id: "t", name: "The Reach", type: terrain, x: 30, y: 50, reach: 5, ...(blobs ? { blobs } : {}) },
+  ] });
+  const second = [{ x: 62, y: 50, reach: 5 }];
+
+  it("paints the union of the blobs of sea and forest, and leaves a single point alone", () => {
+    const [bx, by] = at(62, 50);
+    for (const [type, area] of [["sea", "water"], ["forest", "forest"]] as const) {
+      const one = buildWorld(bay(type)), two = buildWorld(bay(type, second));
+      expect(inWater(one.areas[area], bx, by)).toBe(false);
+      expect(inWater(two.areas[area], bx, by)).toBe(true);
+      expect(inWater(two.areas[area], ...at(30, 50))).toBe(true);
+      expect(buildWorld(structuredClone(bay(type, second)))).toEqual(two);
+    }
+    // The label sits on the largest blob, and the log names the blobs once.
+    const w = buildWorld(bay("sea", [{ x: 62, y: 50, reach: 9 }]));
+    expect(w.labels.find((l) => l.id === "t")).toMatchObject({ x: 620, y: 350 });
+    expect(w.log.filter((l) => l.text === "The Reach is shaped from 2 blobs.")).toHaveLength(1);
+    expect(buildWorld(bay("sea")).log.some((l) => l.text.includes("blobs"))).toBe(false);
+  });
+
+  it("lets a blob of a sea pull a port's coast to it", () => {
+    const port: MapPlace = { id: "p", name: "Quay", type: "port", x: 50, y: 50 };
+    const plain = buildWorld({ seed: 7, widthKm: 400, places: [{ id: "t", name: "The Reach", type: "sea", x: 30, y: 50, reach: 5 }, port] });
+    const shaped = buildWorld({ seed: 7, widthKm: 400, places: [{ id: "t", name: "The Reach", type: "sea", x: 30, y: 50, reach: 5, blobs: [{ x: 48, y: 50, reach: 4 }] }, port] });
+    expect(plain.log.some((l) => l.text.includes("an inlet was cut"))).toBe(true);
+    expect(shaped.log.some((l) => l.text.includes("an inlet was cut"))).toBe(false);
+  });
+
+  const realms = (blobs?: { x: number; y: number; reach: number }[]): MapInput => ({ seed: 7, widthKm: 400, places: [
+    { id: "a", name: "Arn", type: "realm", x: 20, y: 50, ...(blobs ? { blobs } : {}) }, { id: "av", name: "Arnham", type: "village", parentId: "a", x: 20, y: 50 },
+    { id: "b", name: "Bel", type: "realm", x: 80, y: 50 }, { id: "bv", name: "Belham", type: "village", parentId: "b", x: 80, y: 50 },
+  ] });
+
+  it("lets a realm's blob claim land its neighbour would own", () => {
+    const [x, y] = at(72, 50);
+    const owns = (inp: MapInput, id: string) => inWater(buildWorld(inp).territories.find((t) => t.id === id)!.d, x, y);
+    expect(owns(realms(), "b")).toBe(true);
+    expect(owns(realms(), "a")).toBe(false);
+    const shaped = realms([{ x: 72, y: 50, reach: 4 }]);
+    expect(owns(shaped, "a")).toBe(true);
+    expect(owns(shaped, "b")).toBe(false);
+    // Water stays unclaimed.
+    const sea = { ...shaped, places: [...shaped.places, { id: "s", name: "The Sound", type: "sea" as const, x: 72, y: 50, reach: 3 }] };
+    expect(owns(sea, "a")).toBe(false);
+  });
+
+  const town = (blobs?: { x: number; y: number; reach: number }[]): MapInput => ({ seed: 11, widthKm: 400, places: [
+    { id: "vell", name: "Vell", type: "city", x: 30, y: 50, ...(blobs ? { blobs } : {}) },
+    { id: "inn", name: "The Lantern", type: "inn", parentId: "vell", x: 31, y: 50 },
+  ] });
+
+  it("holds the children of a settlement in the union of its blobs", () => {
+    const far = [{ x: 60, y: 50, reach: 4 }], plain = allowedArea(town(), "inn")!, area = allowedArea(town(far), "inn")!;
+    expect(area.kind).toBe("circles");
+    expect(clampInto(plain, 60, 50).moved).toBe(true);
+    expect(clampInto(area, 60, 50)).toEqual({ x: 60, y: 50, moved: false });
+    // The ground between the two blobs is held too, and a point beside them is brought back to the nearest blob.
+    expect(clampInto(area, 45, 50).moved).toBe(false);
+    const out = clampInto(area, 60, 90);
+    expect(out.moved).toBe(true);
+    expect(out.y).toBeLessThan(90);
+    expect(clampInto(area, out.x, out.y).moved).toBe(false);
+    // The wall and the houses cover both blobs.
+    const w = buildWorld(town(far)), wall = w.walls.find((x) => x.placeId === "vell")!;
+    expect(polygonContains(wall.points, at(60, 50))).toBe(true);
+    expect(polygonContains(wall.points, at(45, 50))).toBe(true);
+    expect(polygonContains(buildWorld(town()).walls[0].points, at(60, 50))).toBe(false);
+    expect(w.houses.some((h) => Math.hypot(h.x - 600, h.y - 350) < 40)).toBe(true);
+  });
+
+  it("clamps into a village's blobs, and spreads its houses over them", () => {
+    const inp: MapInput = { seed: 3, widthKm: 400, places: [{ id: "v", name: "Merrow", type: "village", x: 30, y: 50, blobs: [{ x: 60, y: 50, reach: 4 }] }, { id: "c", name: "Shed", type: "building", parentId: "v" }] };
+    const area = allowedArea(inp, "c")!;
+    expect(area.kind).toBe("circles");
+    expect(clampInto(area, 60, 51).moved).toBe(false);
+    expect(clampInto(area, 45, 50).moved).toBe(true);
+    expect(buildWorld(inp).houses.some((h) => Math.hypot(h.x - 600, h.y - 350) < 45)).toBe(true);
+  });
+
+  it("shapes the city view from the blobs", () => {
+    const wallOf = (blobs?: { x: number; y: number; reach: number }[]) => buildCity({ seed: 5, widthKm: 400, places: [{ id: "t", name: "Reedmouth", type: "town", x: 50, y: 50, ...(blobs ? { blobs } : {}) }] }, "t")!;
+    const plain = wallOf(), shaped = wallOf([{ x: 54, y: 50, reach: 3 }]);
+    const [x, y] = [500 + 40 * 4, 350 + 0];
+    expect(polygonContains(plain.wall, [x, y])).toBe(false);
+    expect(polygonContains(shaped.wall, [x, y])).toBe(true);
+    expect(shaped.blocks.some((b) => Math.hypot(b[0][0] - x, b[0][1] - y) < 70)).toBe(true);
+    expect(shaped.log.some((l) => l.text.includes("shaped from 2 blobs"))).toBe(true);
+    expect(wallOf([{ x: 54, y: 50, reach: 3 }])).toEqual(shaped);
+  });
+});

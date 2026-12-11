@@ -204,6 +204,21 @@ describe("generated map fields", () => {
     expect(authorSchema.safeParse({ schemaVersion: 2, map: { widthKm: 0, locations: [] } }).success).toBe(false);
   });
 
+  it("carries blobs like other location fields: the author's list replaces the analysis one whole", () => {
+    const analysis = (data: Manuscript) => { data.map = { locations: [{ id: "quay", name: "The Quay", type: "sea", x: 1, y: 2, blobs: [{ x: 5, y: 5, reach: 4 }, { x: 8, y: 8, reach: 4 }] }] }; };
+    const own = layers({ analysis, author: map({ locations: [{ id: "quay", name: "The Quay", x: 10, y: 20, blobs: [{ x: 30, y: 30, reach: 6 }] }] }) });
+    expect(own.data.map?.locations[0].blobs).toEqual([{ x: 30, y: 30, reach: 6 }]);
+    expect(own.warnings).toEqual([]);
+    expect(layers({ analysis }).data.map?.locations[0].blobs).toHaveLength(2);
+    // An emptied list hides the analysis blobs.
+    expect(layers({ analysis, author: map({ locations: [{ id: "quay", name: "The Quay", x: 10, y: 20, blobs: [] }] }) }).data.map?.locations[0].blobs).toEqual([]);
+    const feature = { id: "f-sea", type: "sea" as const, x: 10, y: 10, blobs: [{ x: 20, y: 20, reach: 5 }] };
+    expect(layers({ author: map({ features: [feature] }) }).data.map?.features).toEqual([feature]);
+    for (const blobs of [[{ x: 1, y: 1, reach: 25 }], [{ x: 101, y: 1, reach: 5 }]]) {
+      expect(authorSchema.safeParse({ schemaVersion: 2, map: { locations: [{ id: "quay", name: "Q", blobs }] } }).success).toBe(false);
+    }
+  });
+
   it("layers the author's map entry over the analysis location field by field", () => {
     const analysis = (data: Manuscript) => { data.map = { locations: [{ id: "quay", name: "The Quay", aliases: ["the docks"], formerNames: ["Old Quay"], type: "port", x: 1, y: 2 }] }; };
     const placed = layers({ analysis, author: map({}) }).data.map?.locations.find(({ id }) => id === "quay");

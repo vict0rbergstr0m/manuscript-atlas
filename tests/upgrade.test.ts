@@ -256,6 +256,70 @@ describe("map edits", () => {
   });
 });
 
+describe("blob edits", () => {
+  const saved = async (change: Parameters<typeof saveManuscriptEdit>[2]) => saveManuscriptEdit(master, (await open()).revision!, change);
+  const blobs = async () => (await open()).data.map?.locations.find((entry) => entry.id === "quay")?.blobs;
+  const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
+  const walk = async () => {
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "add", x: 10, y: 20, reach: 5 } });
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "add", x: 30, y: 40, reach: 6 } });
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "move", index: 0, x: 11, y: 21 } });
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "reach", index: 1, reach: 8 } });
+    expect(await blobs()).toEqual([{ x: 11, y: 21, reach: 5 }, { x: 30, y: 40, reach: 8 }]);
+    await expect(saved({ kind: "blob", id: "map-quay", edit: { action: "move", index: 2, x: 1, y: 1 } })).rejects.toThrow("no longer");
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "remove", index: 0 } });
+    expect(await blobs()).toEqual([{ x: 30, y: 40, reach: 8 }]);
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "remove", index: 0 } });
+    expect(await blobs()).toBeUndefined();
+  };
+
+  it("add, move, resize and remove the blobs of a place in the author file", async () => {
+    await upgrade();
+    const analysis = await readFile(master, "utf8");
+    await walk();
+    expect(await readFile(master, "utf8")).toBe(analysis);
+    expect((await json("book.author.json")).map.locations[0].blobs).toBeUndefined();
+  });
+
+  it("keep the blobs of the analysis until the author's list replaces them", async () => {
+    await upgrade();
+    const book = await json("book.json");
+    book.map = { locations: [{ id: "quay", name: "The Quay", blobs: [{ x: 5, y: 5, reach: 4 }] }] };
+    await writeFile(master, JSON.stringify(book));
+    expect(await blobs()).toEqual([{ x: 5, y: 5, reach: 4 }]);
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "add", x: 9, y: 9, reach: 3 } });
+    expect(await blobs()).toEqual([{ x: 5, y: 5, reach: 4 }, { x: 9, y: 9, reach: 3 }]);
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "remove", index: 0 } });
+    await saved({ kind: "blob", id: "map-quay", edit: { action: "remove", index: 0 } });
+    expect(await blobs()).toEqual([]);
+    expect((await json("book.json")).map.locations[0].blobs).toEqual([{ x: 5, y: 5, reach: 4 }]);
+  });
+
+  it("work in a master that is not upgraded", async () => {
+    await walk();
+    expect((await json("book.json")).map.locations[0]).not.toHaveProperty("blobs");
+    await expect(saved({ kind: "blob", id: "nowhere", edit: { action: "add", x: 1, y: 1, reach: 2 } })).rejects.toThrow("not on the map");
+  });
+
+  it("edit the blobs of an unnamed feature, in both kinds of project", async () => {
+    for (const layered of [true, false]) {
+      if (layered) await upgrade();
+      const id = await feature({ action: "add", type: "sea", x: 20, y: 30 });
+      await feature({ action: "blob", id, blob: { action: "add", x: 30, y: 30, reach: 6 } });
+      await feature({ action: "blob", id, blob: { action: "add", x: 40, y: 30, reach: 7 } });
+      await feature({ action: "blob", id, blob: { action: "move", index: 1, x: 41, y: 31 } });
+      await feature({ action: "blob", id, blob: { action: "reach", index: 0, reach: 9 } });
+      const own = async () => ((await open()).data.map?.features ?? []).find((entry) => entry.id === id);
+      expect(await own()).toEqual({ id, type: "sea", x: 20, y: 30, blobs: [{ x: 30, y: 30, reach: 9 }, { x: 41, y: 31, reach: 7 }] });
+      await expect(saved({ kind: "feature", edit: { action: "blob", id, blob: { action: "remove", index: 5 } } })).rejects.toThrow("no longer");
+      await feature({ action: "blob", id, blob: { action: "remove", index: 0 } });
+      await feature({ action: "blob", id, blob: { action: "remove", index: 0 } });
+      expect(await own()).toEqual({ id, type: "sea", x: 20, y: 30 });
+      await feature({ action: "remove", id });
+    }
+  });
+});
+
 describe("feature edits", () => {
   const saved = async (change: Parameters<typeof saveManuscriptEdit>[2]) => saveManuscriptEdit(master, (await open()).revision!, change);
   const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;

@@ -11,7 +11,7 @@ export function allowedArea(input: MapInput, placeId: string): Area | null {
   if (anc === undefined) return null;
   // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
   const exclude = new Set([placeId, ...tree.descendants(placeId)]);
-  return areaOf(tree, lay.pos, anc, exclude, true);
+  return areaOf(tree, lay.pos, anc, lay.H, exclude, true);
 }
 
 /** The nearest allowed point to (x, y) percent, and whether it had to move. `h` is the sheet's height in px. */
@@ -19,7 +19,15 @@ export function clampInto(area: Area, x: number, y: number, h?: number) {
   const [sx, sy] = toSheet(x, y, h);
   if (inArea(area, sx, sy)) return { x, y, moved: false };
   let to: Pt, c: Pt;
-  if (area.kind === "circle") {
+  if (area.kind === "circles") {
+    // The nearest point of the union is the nearest point of one of its circles.
+    let best = Infinity;
+    to = [sx, sy];
+    for (const k of area.circles) {
+      const d = Math.hypot(sx - k.x, sy - k.y) || 1, r = Math.max(0, k.r - 2), at: Pt = d <= r ? [sx, sy] : [k.x + ((sx - k.x) / d) * r, k.y + ((sy - k.y) / d) * r], off = Math.hypot(at[0] - sx, at[1] - sy);
+      if (off < best) { best = off; to = at; }
+    }
+  } else if (area.kind === "circle") {
     const d = Math.hypot(sx - area.cx, sy - area.cy) || 1, r = Math.max(0, area.r - 2);
     to = [area.cx + ((sx - area.cx) / d) * r, area.cy + ((sy - area.cy) / d) * r];
   } else {

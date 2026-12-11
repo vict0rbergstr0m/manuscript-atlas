@@ -1,8 +1,33 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import type { MapFeature } from "./schema/map";
+import type { MapBlob, MapFeature } from "./schema/map";
 import type { FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
+
+/** A change to the extra blobs of a place or feature. `index` counts the extra blobs only; the place's own spot is not one of them. */
+export type BlobEdit =
+  | ({ action: "add" } & MapBlob)
+  | ({ action: "move"; index: number } & Pick<MapBlob, "x" | "y">)
+  | { action: "reach"; index: number; reach: number }
+  | { action: "remove"; index: number };
+
+export const MAX_BLOBS = 16;
+
+/** The blob list after an edit; the list given is left as it was. */
+export function editBlobs(list: MapBlob[] = [], edit: BlobEdit): MapBlob[] {
+  const next = list.map((blob) => ({ ...blob }));
+  if (edit.action === "add") {
+    if (next.length >= MAX_BLOBS) throw new ManuscriptEditError(`A place can have ${MAX_BLOBS} extra blobs at most.`);
+    next.push({ x: edit.x, y: edit.y, reach: edit.reach });
+    return next;
+  }
+  const blob = next[edit.index];
+  if (!blob) throw new ManuscriptEditError("That blob is no longer there.");
+  if (edit.action === "move") Object.assign(blob, { x: edit.x, y: edit.y });
+  else if (edit.action === "reach") blob.reach = edit.reach;
+  else next.splice(edit.index, 1);
+  return next;
+}
 
 /** Changes to the unnamed places and roads on the map. */
 export type FeatureEdit =
@@ -11,6 +36,8 @@ export type FeatureEdit =
   /** A null reach goes back to the default. */
   | { action: "reach"; id: string; reach: number | null }
   | { action: "remove"; id: string }
+  /** Extra blobs of a terrain or settlement feature. */
+  | { action: "blob"; id: string; blob: BlobEdit }
   | { action: "road"; fromId: string; toId: string }
   | { action: "unroad"; id: string }
   /** Turns a feature into a location with this name, in the same save. */
@@ -51,6 +78,11 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
     return id;
   }
   if (edit.action === "move") Object.assign(point(edit.id), { x: edit.x, y: edit.y });
+  else if (edit.action === "blob") {
+    const feature = point(edit.id), blobs = editBlobs(feature.blobs, edit.blob);
+    if (blobs.length) feature.blobs = blobs;
+    else delete feature.blobs;
+  }
   else if (edit.action === "reach") {
     const feature = point(edit.id);
     if (edit.reach === null) delete feature.reach;

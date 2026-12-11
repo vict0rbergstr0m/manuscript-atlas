@@ -26,7 +26,7 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
 
   // Territories with something inside them, outermost first.
   const list = [...tree.byId.values()].filter((p) => isTerritory(p.type)).map((p) => {
-    const inside = tree.descendants(p.id), seeds: number[] = [], members: string[] = [];
+    const inside = tree.descendants(p.id), seeds: number[] = [], members: string[] = [], blobCells: number[] = [];
     for (const id of [p.id, ...inside]) {
       const q = byId.get(id);
       if (!q || (id !== p.id && !isSettlement(q.type) && !isTerritory(q.type))) continue;
@@ -35,8 +35,10 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
       seeds.push(c);
       if (isSettlement(q.type)) members.push(id);
     }
-    return { id: p.id, kind: p.type as "realm" | "region", seeds, members, parent: parentOf(p.id), depth: tree.ancestors(p.id).filter((a) => isTerritory(tree.byId.get(a)!.type)).length };
-  }).filter((t) => t.seeds.length).sort((a, b) => a.depth - b.depth);
+    // Each extra blob is land the territory claims outright: every dry cell within its reach.
+    for (const b of byId.get(p.id)?.blobs.slice(1) ?? []) for (let i = 0; i < n; i++) if (!water[i] && Math.hypot(pts[i][0] - b.x, pts[i][1] - b.y) <= b.r) blobCells.push(i);
+    return { id: p.id, kind: p.type as "realm" | "region", seeds, blobCells, members, parent: parentOf(p.id), depth: tree.ancestors(p.id).filter((a) => isTerritory(tree.byId.get(a)!.type)).length };
+  }).filter((t) => t.seeds.length || t.blobCells.length).sort((a, b) => a.depth - b.depth);
   const index = new Map(list.map((t, i) => [t.id, i]));
   const up = list.map((t) => (t.parent !== undefined && index.has(t.parent) ? index.get(t.parent)! : -1));
   /** From the outermost territory down to t. */
@@ -74,7 +76,8 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
   list.forEach((t, i) => { const k = up[i] >= 0 ? `in:${t.parent}` : `top:${t.kind}`; const g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]); });
   for (const members of [...groups.values()].sort((a, b) => list[a[0]].depth - list[b[0]].depth)) {
     const parent = up[members[0]], was = Int32Array.from(deep);
-    const own = flood(members.flatMap((i) => list[i].seeds.map((c): [number, number] => [c, i])), (i) => !water[i] && (parent < 0 || was[i] === parent));
+    // Cells of a blob come first, so they win over any other territory's seed.
+    const own = flood([...members.flatMap((i) => list[i].blobCells.map((c): [number, number] => [c, i])), ...members.flatMap((i) => list[i].seeds.map((c): [number, number] => [c, i]))], (i) => !water[i] && (parent < 0 || was[i] === parent));
     for (let i = 0; i < n; i++) if (own[i] >= 0) deep[i] = own[i];
   }
   const inside = (i: number, t: number) => deep[i] >= 0 && chainOf[deep[i]].includes(t);

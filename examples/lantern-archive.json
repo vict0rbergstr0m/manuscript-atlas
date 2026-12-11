@@ -542,7 +542,16 @@
       {
         "id": "cold-march",
         "name": "The Cold March",
-        "type": "realm"
+        "type": "realm",
+        "x": 62,
+        "y": 8,
+        "blobs": [
+          {
+            "x": 50,
+            "y": 16,
+            "reach": 6
+          }
+        ]
       },
       {
         "id": "gull-sound",
@@ -550,7 +559,24 @@
         "type": "sea",
         "x": 4,
         "y": 52,
-        "reach": 30
+        "reach": 30,
+        "blobs": [
+          {
+            "x": 24,
+            "y": 40,
+            "reach": 10
+          },
+          {
+            "x": 30,
+            "y": 54,
+            "reach": 9
+          },
+          {
+            "x": 22,
+            "y": 68,
+            "reach": 10
+          }
+        ]
       },
       {
         "id": "lantern-harbor",

@@ -2,7 +2,7 @@ import { polygonArea } from "d3-polygon";
 import { W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { keepOnSheet } from "./labels";
-import { isInner, isSettlement, isTerrain, layout, type Layout, type Placed } from "./layout";
+import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
 import { claimLand, type Claim } from "./territory";
@@ -46,6 +46,7 @@ function solve(input: MapInput): Solved {
   const nameOf = (id: string) => byId.get(id)?.name ?? id;
 
   for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
+  for (const p of P) if (p.blobs.length > 1) rule(`${p.name} is shaped from ${p.blobs.length} blobs.`);
   const hullList = [...lay.hulls.entries()];
   for (const s of sets) {
     if (!lay.hulls.has(s.id)) continue;
@@ -59,11 +60,16 @@ function solve(input: MapInput): Solved {
     const [x, y] = pts[i];
     let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16;
     for (const p of terr) {
-      let d = Math.hypot(x - p.x, y - p.y);
-      if (d > p.r / 0.55) continue; // the noise can shrink a distance to 0.55x at most
+      // Every blob of the place is painted with the same warp, so the nearest one (by its own reach) decides the strength: the union.
       const k = idNum(p.id) * 13.7;
-      d *= 1 + (fbm(x / 85 + k, y / 85 - k, S + 5) - 0.5) * 0.9;
-      const t = d / p.r;
+      let t = Infinity, wf = 0;
+      for (const b of p.blobs) {
+        let d = Math.hypot(x - b.x, y - b.y);
+        if (d > b.r / 0.55) continue; // the noise can shrink a distance to 0.55x at most
+        wf ||= 1 + (fbm(x / 85 + k, y / 85 - k, S + 5) - 0.5) * 0.9;
+        d *= wf;
+        t = Math.min(t, d / b.r);
+      }
       if (t >= 1) continue;
       const w = 1 - t * t * (3 - 2 * t);
       if (p.type === "sea") v -= 1.15 * w;
@@ -96,6 +102,7 @@ function solve(input: MapInput): Solved {
     e[ci] = Math.max(e[ci], 0.06);
     if (isSettlement(s.type) && s.type !== "port") for (const m of nb[ci]) e[m] = Math.max(e[m], 0.05);
   }
+  for (const s of sets) if (s.type !== "port") for (const b of s.blobs.slice(1)) for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - b.x, pts[i][1] - b.y) <= b.r) e[i] = Math.max(e[i], 0.05);
   for (const [id] of hullList) {
     if (byId.get(id)!.type === "port") continue;
     const rg = lay.regions.get(id)!;
@@ -135,7 +142,7 @@ function solve(input: MapInput): Solved {
     if (line.length > 1) rivers.push({ pts: line, w: Math.min(3.6, 1 + Math.sqrt(flux[c]) / 6), head: h });
   }
   for (const p of terr.filter((p) => p.type === "mountains" || p.type === "hills")) {
-    const c = rivers.filter((r) => Math.hypot(pts[r.head][0] - p.x, pts[r.head][1] - p.y) < p.r).length;
+    const c = rivers.filter((r) => nearness(p.blobs, pts[r.head][0], pts[r.head][1]) < 1).length;
     if (c) rule(`${c} river${c > 1 ? "s" : ""} ${c > 1 ? "run" : "runs"} down from ${p.name}, each following the steepest way to water or off the edge of the sheet.`);
   }
 
@@ -201,7 +208,7 @@ function solve(input: MapInput): Solved {
     const ratio = len / dist(at(a), at(b));
     if (ratio > 1.35) {
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const ob = [...obstacles].sort((p, q) => Math.hypot(p.x - mx, p.y - my) / p.r - Math.hypot(q.x - mx, q.y - my) / q.r)[0];
+      const ob = [...obstacles].sort((p, q) => nearness(p.blobs, mx, my) - nearness(q.blobs, mx, my))[0];
       rule(`The road from ${a.name} to ${b.name} bends ${ob ? `around ${ob.name} ` : ""}and is ${Math.round((ratio - 1) * 100)}% longer than a straight line.`);
     }
   }
@@ -226,7 +233,7 @@ function solve(input: MapInput): Solved {
   const blocked = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
-    for (const s of drawn) if (Math.hypot(x - s.x, y - s.y) < 22) { blocked[i] = 1; break; }
+    for (const s of drawn) if (s.blobs.some((b, k) => Math.hypot(x - b.x, y - b.y) < (k ? Math.max(22, b.r) : 22))) { blocked[i] = 1; break; }
     if (!blocked[i]) for (const [id] of hullList) if (lay.regions.get(id)!.has(x, y)) { blocked[i] = 1; break; }
   }
   const gl: [number, number, string, number][] = [];
@@ -248,7 +255,7 @@ function solve(input: MapInput): Solved {
     if (mw[i] > 0.3 && h < 0.6) gl.push([x, y, "g-tuft", 1]);
   }
   const mountains = terr.filter((p) => p.type === "mountains");
-  for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < p.r + q.r)) rule(`${p.name} thins out where the ground climbs past the tree line.`);
+  for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => p.blobs.some((a) => q.blobs.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)))) rule(`${p.name} thins out where the ground climbs past the tree line.`);
   gl.sort((a, b) => a[1] - b[1]);
 
   // houses fill walls and palisades, and cluster round open settlements
@@ -274,6 +281,15 @@ function solve(input: MapInput): Solved {
         if (water[del.find(x, y)]) continue;
         house(x, y); k++;
       }
+      // A blob of its own gets houses in step with its size.
+      for (const b of s.blobs.slice(1)) {
+        const want = Math.max(2, Math.round(cnt * Math.min(1.5, b.r / rad)));
+        for (let k = 0, tries = 0; k < want && tries < 80; tries++) {
+          const a = R() * 6.283, d = Math.sqrt(R()) * b.r, x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d;
+          if (water[del.find(x, y)]) continue;
+          house(x, y); k++;
+        }
+      }
     }
   }
 
@@ -284,11 +300,15 @@ function solve(input: MapInput): Solved {
   const labels: Label[] = [];
   for (const p of terr.filter((p) => !p.unnamed)) {
     const sea = p.type === "sea" || p.type === "lake";
-    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y), kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, p.r / 7))) });
+    // The label sits on the largest blob.
+    const big = p.blobs.reduce((a, b) => (b.r > a.r ? b : a));
+    labels.push({ id: p.id, text: p.name, x: f1(big.x), y: f1(big.y), kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, big.r / 7))) });
   }
   for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
-    if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...h.map((p) => p[1])) - 9), kind: "city" });
+    // With several blobs the name sits above the wall near the city's own spot, not above a far blob.
+    const near = h && s.blobs.length > 1 ? h.filter((p) => Math.abs(p[0] - s.x) <= 40) : h;
+    if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...(near?.length ? near : h).map((p) => p[1])) - 9), kind: "city" });
     else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", ...(s.type === "village" ? { minor: true } : {}) });
   }
   for (const p of inner.filter((p) => !p.unnamed)) {

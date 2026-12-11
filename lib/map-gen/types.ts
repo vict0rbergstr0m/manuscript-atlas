@@ -1,10 +1,11 @@
+import type { MapBlob } from "../schema/map";
 import type { PlaceType } from "../schema/place-types";
 import type { Pt } from "./geometry";
 
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean };
+export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
 /** `heightKm` is 70% of `widthKm` when missing. y is a percent of the sheet's height, so the sheet's shape follows the two. */

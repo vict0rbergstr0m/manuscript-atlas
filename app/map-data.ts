@@ -3,6 +3,7 @@ import { buildPlaces, describePlace } from "../lib/places";
 import { placeTree } from "../lib/place-tree";
 import { scenesInChapter, type Manuscript } from "../lib/manuscript";
 import { mappedPlaceId } from "../lib/schema/place-names";
+import type { MapBlob } from "../lib/schema/map";
 import type { PlaceType } from "../lib/schema/place-types";
 import { fullName } from "../lib/schema/titles";
 
@@ -18,6 +19,8 @@ export type MapListPlace = {
   type?: PlaceType; parentId?: string;
   aliases?: string[];
   x?: number; y?: number; reach?: number;
+  /** Extra blobs, next to the spot and reach above. */
+  blobs?: MapBlob[];
 };
 
 /** Every place, each followed by what lies inside it, with the map fields of its location. */
@@ -34,6 +37,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location?.x !== undefined && location.y !== undefined ? { x: location.x, y: location.y } : {}),
       ...(location?.aliases?.length ? { aliases: location.aliases } : {}),
       ...(location?.reach !== undefined ? { reach: location.reach } : {}),
+      ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
     };
   });
 }

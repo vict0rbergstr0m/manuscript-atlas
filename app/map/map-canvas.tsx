@@ -13,6 +13,7 @@ export const placeDragType = "application/x-atlas-place";
 /** A tile of the "Unnamed features" tray: the type to add. */
 export const featureDragType = "application/x-atlas-feature";
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
+const noBlobs: { x: number; y: number; r: number }[] = [];
 type Camera = { zoom: number; x: number; y: number };
 const homeCamera: Camera = { zoom: 1, x: 0, y: 0 };
 
@@ -54,7 +55,7 @@ function fan(standing: Standing[]) {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onOpenPlace, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -67,6 +68,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   selectedRoad?: string;
   /** The terrain reach being tried with the slider, in percent. */
   reachDraft?: number;
+  /** The extra blobs of the selected place: spot in percent of the sheet shown, reach in sheet px. Drag handles show only when editable. */
+  blobs?: { x: number; y: number; r: number }[];
   editable: boolean;
   /** In road mode a click picks an end of a road, and nothing is dragged. */
   roadMode?: boolean;
@@ -78,6 +81,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   onSelectRoad?: (id: string) => void;
   onRoadMode?: (on: boolean) => void;
   onPickRoadEnd?: (id: string) => void;
+  /** A blob was dropped at a point (percent of the sheet shown). */
+  onMoveBlob?: (index: number, point: Point) => void;
   onOpenPlace?: (id: string) => void;
   onDropPlace: (id: string, point: Point) => void;
   onDropFeature?: (type: FeatureType, point: Point) => void;
@@ -91,6 +96,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const pan = useRef<{ id: number; x: number; y: number } | null>(null);
   const touches = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
+  const [blobGhost, setBlobGhost] = useState<Point & { index: number }>();
+  const blobGrab = useRef<{ index: number; pointer: number; x: number; y: number; moved: boolean } | null>(null);
   const grab = useRef<{ id: string; pointer: number; x: number; y: number; moved: boolean; fixed?: boolean } | null>(null);
 
   const sheet = city ?? world, ratio = sheet.width / sheet.height;
@@ -232,6 +239,30 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     if (point) onDropPlace(held.id, point);
   }
 
+  // An extra blob is dragged like a marker and saved on release.
+  function pickBlob(event: PointerEvent<SVGElement>, index: number) {
+    if (event.button !== 0 || !editable) return;
+    event.stopPropagation();
+    blobGrab.current = { index, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function carryBlob(event: PointerEvent<SVGElement>) {
+    const held = blobGrab.current;
+    if (!held || held.pointer !== event.pointerId) return;
+    if (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) < 3) return;
+    held.moved = true;
+    const point = pointAt(event.clientX, event.clientY, true);
+    if (point) setBlobGhost({ index: held.index, ...point });
+  }
+  function dropBlob(event: PointerEvent<SVGElement>) {
+    const held = blobGrab.current;
+    blobGrab.current = null;
+    setBlobGhost(undefined);
+    if (!held || held.pointer !== event.pointerId || !held.moved) return;
+    const point = pointAt(event.clientX, event.clientY, true);
+    if (point) onMoveBlob?.(held.index, point);
+  }
+
   const reachDefault = selected && defaultReach[selected.type as keyof typeof defaultReach];
   const reachPx = reachDefault === undefined ? 0 : (reachDraft ?? selected?.reach ?? reachDefault) * 10;
   // Screen pixels per sheet pixel. Handles shrink as the map grows, and small labels wait until they can be read.
@@ -291,6 +322,18 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={handle * 1.25} />}
               {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={handle * 1.6} />}
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * kx} cy={selected.y * ky} r={reachPx} />}
+              {blobs.map(({ x, y, r }, index) => {
+                const at = blobGhost?.index === index ? blobGhost : { x, y };
+                return (
+                  <g key={index}>
+                    <circle className="rad" cx={at.x * kx} cy={at.y * ky} r={r} />
+                    {editable && <circle className="blob-handle" cx={at.x * kx} cy={at.y * ky} r={handle * 0.9} onPointerDown={(event) => pickBlob(event, index)}
+                      onPointerMove={carryBlob} onPointerUp={dropBlob} onLostPointerCapture={() => { blobGrab.current = null; setBlobGhost(undefined); }}>
+                      <title>Blob {index + 2}: drag to move</title>
+                    </circle>}
+                  </g>
+                );
+              })}
               {spots.map(({ id, name, type, x, y, fixed, unnamed }) => (
                 <g key={id}>
                   {((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}

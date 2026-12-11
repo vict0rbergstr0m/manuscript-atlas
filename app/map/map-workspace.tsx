@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, featureInput, joinTarget, settlementTypes, toCity, toWorld, type MapInput } from "../../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, featureInput, joinTarget, settlementTypes, toCity, toWorld, ZOOM, type MapInput } from "../../lib/map-gen";
 import type { EditAction } from "../../lib/schema/edit-actions";
-import type { MapFeature } from "../../lib/schema/map";
+import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { mappedPlaceId } from "../../lib/schema/place-names";
 import { featureTypes, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
@@ -36,7 +36,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = { x?: number; y?: number; reach?: number };
+type Override = { x?: number; y?: number; reach?: number; blobs?: MapBlob[] };
 
 function TypeOptions({ only }: { only?: PlaceType[] }) {
   return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
@@ -86,6 +86,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   /** What the author just changed, shown until the saved project arrives. It belongs to one list of places. */
   const [pending, setPending] = useState<{ base: MapListPlace[]; at: Record<string, Override> }>();
   const [reachDraft, setReachDraft] = useState<{ id: string; value: number }>();
+  /** The size of an extra blob while its slider is being moved. */
+  const [blobDraft, setBlobDraft] = useState<{ id: string; index: number; value: number }>();
   const [form, setForm] = useState({ name: "", type: "", parentId: "" });
   const [width, setWidth] = useState<string>();
   const [height, setHeight] = useState<string>();
@@ -112,8 +114,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const extra = featureInput(featureList, mappedPlaceId);
     return {
       seed, widthKm, ...(heightKm ? { heightKm } : {}),
-      places: [...list.flatMap(({ id, name, type, parentId, x, y, reach }) => type ? [{
-        id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}), ...(reach !== undefined ? { reach } : {}),
+      places: [...list.flatMap(({ id, name, type, parentId, x, y, reach, blobs }) => type ? [{
+        id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}), ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}),
       }] : []), ...extra.places],
       roads: extra.roads,
     };
@@ -277,6 +279,50 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!saved) setPending(undefined);
   }
 
+  /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
+  async function editBlob(id: string, change: object, next: MapBlob[], message: string) {
+    if (!editor || edit.busy) return;
+    const feature = featureById.get(id);
+    if (feature) {
+      const { blobs: _, ...rest } = feature;
+      await editFeature({ action: "blob", id, blob: change }, message, featureList.map((entry) => entry.id === id ? { ...rest, ...(next.length ? { blobs: next } : {}) } : entry));
+    } else {
+      const at = pending?.base === places ? pending.at : {};
+      setPending({ base: places, at: { ...at, [id]: { ...at[id], blobs: next } } });
+      if (!await send("/map-places", { placeId: id, blob: change }, message)) setPending(undefined);
+    }
+    setBlobDraft(undefined);
+  }
+
+  /** A new blob stands next to the last one, the same size. */
+  function addBlob() {
+    const owner = selectedFeature ?? selectedPlace;
+    if (!owner || owner.x === undefined || owner.y === undefined || !owner.type) return;
+    const blobs = owner.blobs ?? [], last = blobs.at(-1), terrainType = owner.type in defaultReach;
+    const reach = Math.min(24, last?.reach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
+    const from = last ?? { x: owner.x, y: owner.y }, round = (value: number) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+    const x = round(from.x + reach * 1.2 > 100 ? from.x - reach * 1.2 : from.x + reach * 1.2), y = round(from.y);
+    void editBlob(owner.id, { action: "add", x, y, reach }, [...blobs, { x, y, reach }], "Blob added.");
+  }
+
+  function moveBlob(index: number, point: Point) {
+    const owner = selectedFeature ?? selectedPlace, blobs = owner?.blobs;
+    if (!owner || !blobs?.[index]) return;
+    const [x, y] = (city ? toWorld(city, point.x, point.y) : [point.x, point.y]).map((value) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100);
+    void editBlob(owner.id, { action: "move", index, x, y }, blobs.map((blob, at) => at === index ? { ...blob, x, y } : blob), "Blob moved.");
+  }
+
+  function sizeBlob(index: number, reach: number) {
+    const owner = selectedFeature ?? selectedPlace, blobs = owner?.blobs;
+    if (!owner || !blobs?.[index]) return;
+    void editBlob(owner.id, { action: "reach", index, reach }, blobs.map((blob, at) => at === index ? { ...blob, reach } : blob), "Blob size saved.");
+  }
+
+  function removeBlob(index: number) {
+    const owner = selectedFeature ?? selectedPlace;
+    if (owner?.blobs?.[index]) void editBlob(owner.id, { action: "remove", index }, owner.blobs.filter((_, at) => at !== index), "Blob removed.");
+  }
+
   async function removeFeature(id: string) {
     const saved = await editFeature({ action: "remove", id }, "Feature removed.",
       featureList.filter((entry) => entry.id !== id && (entry.type !== "road" || (entry.fromId !== id && entry.toId !== id))));
@@ -389,11 +435,44 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     return () => window.removeEventListener("keydown", keys);
   }, [roadMode, query, chips]);
 
+  // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city.
+  const ownerType = selectedPlace?.type ?? selectedFeature?.type, owner = selectedFeature ?? selectedPlace;
+  const blobbable = Boolean(editor && owner && ownerType && owner.x !== undefined && (ownerType in defaultReach || settlementTypes.includes(ownerType) || territoryTypes.includes(ownerType)) && (!city || owner.id === cityId));
+  const blobs = blobbable ? owner?.blobs ?? [] : [];
+  const blobNow = (index: number) => blobDraft && blobDraft.id === owner?.id && blobDraft.index === index ? blobDraft.value : blobs[index].reach;
+  const blobSpots = blobs.map((blob, index) => {
+    const [x, y] = city ? toCity(city, blob.x, blob.y) : [blob.x, blob.y];
+    return { x, y, r: blobNow(index) * 10 * (city ? ZOOM : 1) };
+  });
+  const blobControls = blobbable && (
+    <div className="map-blobs">
+      <div className="map-edit-buttons">
+        <button type="button" className="map-control" disabled={edit.busy || blobs.length >= 16} onClick={addBlob}>Add blob</button>
+      </div>
+      {blobs.length > 0 && (
+        <ul className="map-blob-list" role="list">
+          {blobs.map((_, index) => (
+            <li key={index}>
+              <label>Blob {index + 2}: {blobNow(index)}% of the width
+                <input type="range" min="0.5" max="24" step="0.5" value={blobNow(index)} disabled={edit.busy}
+                  onChange={(event) => setBlobDraft({ id: owner!.id, index, value: Number(event.currentTarget.value) })}
+                  onPointerUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)}
+                  onKeyUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)} />
+              </label>
+              <button type="button" className="map-control" disabled={edit.busy} onClick={() => removeBlob(index)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
     reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onRoadMode={toggleRoadMode} onPickRoadEnd={pickRoadEnd}
+    blobs={blobSpots} onMoveBlob={moveBlob}
     onOpenPlace={openCity} onDropPlace={dropPlace} onDropFeature={addFeature} />;
 
   const details = selectedPlace && model.placeDetails[selectedPlace.id];
@@ -430,6 +509,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
                 onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
             </label>
           )}
+          {blobControls}
           {editor && (
             <div className="map-edit-buttons">
               <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
@@ -484,6 +564,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
                   onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
               </label>
             )}
+            {blobControls}
             {chapters && <PlaceAppearances chapters={chapters} />}
             {canOpen && <div className="map-edit-buttons"><Link className="map-control" href={cityHref(selectedPlace.id)}>Open city map</Link></div>}
             {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
