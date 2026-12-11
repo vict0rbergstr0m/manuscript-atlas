@@ -360,6 +360,38 @@ describe("feature edits", () => {
   const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
   const features = async () => (await open()).data.map?.features ?? [];
 
+  it.each([false, true])("persists road controls and editable crossroads without changing analysis (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    Object.assign(book.map, { features: [{ id: "f-old", type: "village", x: 35, y: 50 }] });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(master, "utf8"), pin = (await open()).data.map!.locations[0];
+    await saved({ kind: "auto-roads", id: "map-quay", autoRoads: false });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")).toMatchObject({ x: pin.x, y: pin.y, autoRoads: false });
+    await feature({ action: "auto-roads", id: "f-old", autoRoads: false });
+    expect(await features()).toContainEqual({ id: "f-old", type: "village", x: 35, y: 50, autoRoads: false });
+    const project = await open();
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    expect(mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), await features(), 5, 400).places
+      .filter(({ id }) => id === "map-quay" || id === "f-old").map(({ autoRoads }) => autoRoads)).toEqual([false, false]);
+    if (layered) {
+      expect(await readFile(master, "utf8")).toBe(original);
+      await feature({ action: "promote", id: "f-old", name: "Reedham" });
+      expect((await open()).data.map!.locations.find(({ name }) => name === "Reedham")!.autoRoads).toBe(false);
+    }
+    const id = await feature({ action: "add", type: "crossroads", x: 50, y: 55 });
+    await feature({ action: "move", id, x: 51, y: 45 });
+    expect(await features()).toContainEqual({ id, type: "crossroads", x: 51, y: 45 });
+    await expect(feature({ action: "auto-roads", id, autoRoads: false })).rejects.toThrow("Choose a settlement");
+    await feature({ action: "remove", id });
+    expect((await features()).some((entry) => entry.id === id)).toBe(false);
+    await saved({ kind: "auto-roads", id: "map-quay", autoRoads: true });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.autoRoads).toBe(true);
+  });
+
   it.each([false, true])("persists named and unnamed populations, density and promotion (layered: %s)", async (layered) => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "town" });

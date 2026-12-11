@@ -13,7 +13,7 @@ export type MapListPlace = SettlementValues & {
   locationId?: string;
   type?: PlaceType; parentId?: string;
   aliases?: string[];
-  x?: number; y?: number; reach?: number; hidden?: boolean;
+  x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean;
   blobs?: MapBlob[];
   conditions?: Condition[];
 };
@@ -35,6 +35,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location?.reach !== undefined ? { reach: location.reach } : {}),
       ...(location?.population !== undefined ? { population: location.population } : {}),
       ...(location?.density !== undefined ? { density: location.density } : {}),
+      ...(location?.autoRoads !== undefined ? { autoRoads: location.autoRoads } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
       ...(location?.conditions?.length ? { conditions: location.conditions.map((condition) => ({ ...condition, to: mappedPlaceId(condition.to) })) } : {}),
     };

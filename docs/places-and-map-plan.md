@@ -147,3 +147,12 @@ Seen on the author's book: Collis Regis was never placed by hand, so it got an a
 - Terrain-cost growth calibrates measured dry area to the budget, excludes water holes, and uses subpixel local precision. Blobs and placed inner locations guide shape but cannot force unlimited expansion. Outlying saved positions stay put and cause a warning.
 - Too little connected land within reach produces a measured shortfall and capacity at the chosen density. No automatic density change or terrain raising occurs.
 - Detailed city/town/port views fit the footprint; conversion, placement, buildings, containment and scale bars use the actual transform. The view stays steady while editing; Reset map fits the updated footprint again. World symbols stay schematic and legible without inflating the geographic footprint.
+
+## Author-controlled roads and preferred crossroads
+
+- Settlements and standalone buildings default to automatic world-road connections. Their map card can save `autoRoads: false` to exclude them from the automatic network without hiding the location, blocking passing roads, or preventing explicit author roads.
+- This setting is map-owned, not an AI location proposal. It works for named locations, author additions and unnamed features, survives feature promotion, and uses the existing legacy/layered save paths.
+- `crossroads` is a place/feature type for a draggable preferred road junction, not a river crossing. It draws a junction marker, can be named, and never becomes an automatic destination or changes terrain.
+- For each road, routing compares the ordinary terrain-cost path with routes through preferred junctions. Choose the cheapest viable junction route within a 35% cost detour; reject loops and disconnected or wet junctions. A pair of shortest-path trees scores all junctions without a search per junction.
+- Split the drawn road curve at its chosen junction so roads meet the actual marker instead of smoothing past it. The same geometry is used for world/city rendering, selection and road length.
+- Existing maps with no controls retain their old road network. Unused/wet junctions and manual-only locations are explained in the map log.

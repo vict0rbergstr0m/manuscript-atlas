@@ -15,6 +15,7 @@ import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./ty
 
 export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
+  crossroads: "g-crossroads",
   district: "g-district", inn: "g-inn", temple: "g-temple",
 };
 const waterPlace = (place: Placed) => place.type === "sea" || place.type === "lake";
@@ -195,7 +196,16 @@ function solve(input: MapInput): Solved {
   }
 
   // roads: a minimum spanning tree between settlements, each leg routed over the cheapest ground
-  const nodes = sets.concat(inner.filter((p) => p.type !== "district" && !settle.has(p.id)));
+  const candidates = sets.concat(inner.filter((p) => p.type !== "district" && !settle.has(p.id)));
+  const nodes = candidates.filter((p) => lay.tree.byId.get(p.id)?.autoRoads !== false);
+  for (const p of candidates) if (!nodes.includes(p)) rule(`${p.name} receives no automatic road connection; manually drawn roads are still allowed.`, p.id);
+  const crossroads = P.filter((p) => p.type === "crossroads");
+  const junctions = crossroads.filter((p) => {
+    if (!water[del.find(p.x, p.y)]) return true;
+    warn(`${p.name} is on water and cannot guide land roads. Move it onto dry ground.`, p.id);
+    return false;
+  });
+  const usedCrossroads = new Set<string>();
   const roads: World["roads"] = [], bridgeCells = new Map<number, number>(), onRoad = new Uint8Array(n);
   /** What it costs to walk from cell c to its neighbour m: roads and borders both follow this. */
   const step = (c: number, m: number, road = false) => {
@@ -205,24 +215,46 @@ function solve(input: MapInput): Solved {
     if (road && onRoad[m]) k *= 0.45;
     return L * k;
   };
-  const route = (a: number, b: number) => {
-    if (water[a] || water[b]) return null;
+  const search = (a: number, stop?: number, reverse = false) => {
     const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
     D[a] = 0; q.push(0, a);
     while (q.size) {
       const c = q.pop();
-      if (c === b) break;
+      if (c === stop) break;
       const dc = D[c];
       for (const m of nb[c]) {
         if (water[m]) continue;
-        const nd = dc + step(c, m, true);
+        const nd = dc + (reverse ? step(m, c, true) : step(c, m, true));
         if (nd < D[m]) { D[m] = nd; pv[m] = c; q.push(nd, m); }
       }
     }
-    if (!isFinite(D[b])) return null;
+    return { D, pv };
+  };
+  const pathTo = (pv: Int32Array, b: number) => {
     const p: number[] = [];
     for (let c = b; c !== -1; c = pv[c]) p.push(c);
     return p.reverse();
+  };
+  type RoadPath = { cells: number[]; via?: Placed };
+  const route = (a: number, b: number): RoadPath | null => {
+    if (water[a] || water[b]) return null;
+    const from = search(a, junctions.length ? undefined : b);
+    if (!Number.isFinite(from.D[b])) return null;
+    const cells = pathTo(from.pv, b);
+    if (!junctions.length) return { cells };
+    // Two trees score every junction, rather than rerunning routing for each one.
+    const to = search(b, undefined, true), limit = from.D[b] * 1.35;
+    let best: RoadPath | undefined, bestCost = Infinity;
+    for (const via of junctions) {
+      const j = del.find(via.x, via.y);
+      const cost = from.D[j] + to.D[j];
+      if (j === a || j === b || cost > limit || cost >= bestCost) continue;
+      const path = [...pathTo(from.pv, j).slice(0, -1), ...pathTo(to.pv, j).reverse()];
+      // A junction is a through-route, not a detour down a spur and back along it.
+      if (new Set(path).size !== path.length) continue;
+      best = { cells: path, via }; bestCost = cost;
+    }
+    return best ?? { cells };
   };
   const at = (p: Placed): Pt => [p.x, p.y];
   const edges: [number, number][] = [];
@@ -236,9 +268,16 @@ function solve(input: MapInput): Solved {
   }
   const obstacles = terr.filter((p) => ["mountains", "hills", "lake", "sea", "marsh"].includes(p.type));
   /** Lays a routed road: marks the ground, finds bridges and measures it. */
-  const lay1 = (a: Placed, b: Placed, cells: number[], roadId?: string) => {
+  const lay1 = (a: Placed, b: Placed, { cells, via }: RoadPath, roadId?: string) => {
     for (const c of cells) onRoad[c] = 1;
     const line = [at(a), ...cells.slice(1, -1).map((c) => pts[c]), at(b)].map(round1);
+    const junctionIndex = via ? cells.indexOf(del.find(via.x, via.y)) : undefined;
+    if (via && junctionIndex !== undefined) {
+      line[junctionIndex] = at(via);
+      usedCrossroads.add(via.id);
+      rule(`The road from ${a.name} to ${b.name} uses ${via.name}.`, via.id);
+    }
+    for (const end of [a, b]) if (end.type === "crossroads") usedCrossroads.add(end.id);
     for (let k = 1; k < cells.length - 1; k++) if (river[cells[k]] && !river[cells[k - 1]]) {
       const [x0, y0] = pts[cells[k - 1]], [x1, y1] = pts[cells[k + 1]];
       bridgeCells.set(cells[k], Math.atan2(y1 - y0, x1 - x0));
@@ -246,13 +285,13 @@ function solve(input: MapInput): Solved {
     let len = 0;
     for (let k = 1; k < line.length; k++) len += dist(line[k], line[k - 1]);
     const kmLen = Math.round(len * kmPx * 10) / 10;
-    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen, ...(roadId ? { roadId } : {}) });
+    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen, ...(roadId ? { roadId } : {}), ...(junctionIndex !== undefined ? { junctionIndex } : {}) });
     return { len, kmLen };
   };
   for (const [i, j] of edges) {
-    const a = nodes[i], b = nodes[j], cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
-    if (!cells) { warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`); continue; }
-    const { len, kmLen } = lay1(a, b, cells);
+    const a = nodes[i], b = nodes[j], path = route(del.find(a.x, a.y), del.find(b.x, b.y));
+    if (!path) { warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`); continue; }
+    const { len, kmLen } = lay1(a, b, path);
     rule(`${a.name} to ${b.name}: ${Math.round(kmLen)} km by road, about ${daysPhrase(kmLen / 30)} on foot, ${daysPhrase(kmLen / 60).replace(/ days?$/, "")} on horseback.`);
     const ratio = len / dist(at(a), at(b));
     if (ratio > 1.35) {
@@ -268,10 +307,11 @@ function solve(input: MapInput): Solved {
     if (waterPlace(a) || waterPlace(b)) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
     const joined = roads.find((o) => (o.fromId === a.id && o.toId === b.id) || (o.fromId === b.id && o.toId === a.id));
     if (joined) { joined.roadId ??= r.id; continue; }
-    const cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
-    if (!cells) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
-    rule(`A road runs from ${a.name} to ${b.name}, ${Math.round(lay1(a, b, cells, r.id).kmLen)} km.`);
+    const path = route(del.find(a.x, a.y), del.find(b.x, b.y));
+    if (!path) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
+    rule(`A road runs from ${a.name} to ${b.name}, ${Math.round(lay1(a, b, path, r.id).kmLen)} km.`);
   }
+  for (const p of junctions) if (!usedCrossroads.has(p.id)) warn(`${p.name} is not used by a nearby road. Move it nearer a route or connect it manually; roads only prefer crossroads within a 35% terrain-cost detour.`, p.id);
   const bridges: Spot[] = [...bridgeCells].map(([c, a]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((a * 180) / Math.PI) }));
   if (bridges.length) rule(`Roads cross rivers in ${bridges.length} place${bridges.length > 1 ? "s" : ""}, so ${bridges.length > 1 ? "bridges were" : "a bridge was"} drawn.`);
 
@@ -360,10 +400,12 @@ function solve(input: MapInput): Solved {
   }
 
   const markers: Marker[] = [];
+  for (const p of crossroads) markers.push({ id: p.id, x: p.x, y: p.y, icon: icons.crossroads, scale: 1, ...(p.auto ? { auto: true } : {}) });
   for (const s of sets) markers.push({ id: s.id, x: s.x, y: s.y, icon: icons[s.type], scale: 1, ...(s.auto ? { auto: true } : {}) });
   for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: p.x, y: p.y, icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
 
   const labels: Label[] = [];
+  for (const p of crossroads.filter((p) => !p.unnamed)) labels.push({ id: p.id, text: p.name, x: p.x + 13, y: p.y + 5, kind: "inner" });
   for (const p of terr.filter((p) => !p.unnamed)) {
     const sea = p.type === "sea" || p.type === "lake";
     // The label sits on the largest blob.

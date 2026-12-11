@@ -204,12 +204,13 @@ describe("map-gen world", () => {
     expect(w.walls.some((x) => x.placeId === "vell" && x.kind === "wall")).toBe(true);
   });
 
-  it("builds 60 places quickly once the mesh is warm", () => {
+  it.each([0, 6])("builds 60 places plus %s crossroads quickly once the mesh is warm", (junctions) => {
     const places: MapPlace[] = [];
     const kinds: PlaceType[] = ["sea", "forest", "mountains", "hills", "marsh", "lake"];
     for (let i = 0; i < 12; i++) places.push({ id: `t${i}`, name: `Terrain ${i}`, type: kinds[i % 6], x: 8 + ((i * 37) % 84), y: 8 + ((i * 53) % 84) });
     for (let i = 0; i < 12; i++) places.push({ id: `s${i}`, name: `Place ${i}`, type: (["city", "town", "village", "port", "castle"] as const)[i % 5], x: 5 + ((i * 29) % 90), y: 5 + ((i * 41) % 90) });
     for (let i = 0; i < 36; i++) places.push({ id: `i${i}`, name: `Inner ${i}`, type: (["district", "inn", "temple"] as const)[i % 3], parentId: i % 4 ? `s${(i * 5) % 12 & ~3}` : undefined, x: i % 4 === 1 ? undefined : 5 + ((i * 17) % 90), y: 5 + ((i * 23) % 90) });
+    for (let i = 0; i < junctions; i++) places.push({ id: `j${i}`, name: `Junction ${i}`, type: "crossroads", x: 25 + i % 3 * 25, y: i < 3 ? 30 : 70 });
     buildWorld({ seed: 31, widthKm: 400, places: places.slice(0, 3) });
     const t0 = performance.now();
     buildWorld({ seed: 31, widthKm: 400, places });
@@ -327,6 +328,55 @@ describe("population-sized settlements", () => {
     expect(warning).toBeDefined();
     expect(city.log).toContainEqual(warning);
     expect(joinTarget(input, 50, 50)).toBeUndefined();
+  });
+});
+
+describe("road controls", () => {
+  const a: MapPlace = { id: "a", name: "West", type: "town", x: 25, y: 50 };
+  const b: MapPlace = { id: "b", name: "East", type: "village", x: 75, y: 50 };
+  const junction: MapPlace = { id: "j", name: "Crossroads", type: "crossroads", x: 50, y: 55 };
+  const input = (places: MapPlace[], roads?: MapInput["roads"]): MapInput => ({ seed: 5, widthKm: 400, places, roads });
+
+  it("omits manual-only places from automatic connections but still allows author roads", () => {
+    const places = [a, { ...b, autoRoads: false }, { id: "c", name: "South", type: "village" as const, x: 50, y: 75 }];
+    expect(buildWorld(input(places)).roads).toHaveLength(1);
+    expect(buildWorld(input(places)).roads.every((road) => road.fromId !== b.id && road.toId !== b.id)).toBe(true);
+    const allOff = [a, b].map((p) => ({ ...p, autoRoads: false }));
+    expect(buildWorld(input(allOff)).roads).toEqual([]);
+    const manual = buildWorld(input(allOff, [{ id: "r", fromId: "a", toId: "b" }]));
+    expect(manual.roads).toHaveLength(1);
+    expect(manual.roads[0].roadId).toBe("r");
+    const toJunction = buildWorld(input([{ ...a, autoRoads: false }, junction], [{ id: "r-j", fromId: "a", toId: "j" }]));
+    expect(toJunction.roads).toHaveLength(1);
+    expect(toJunction.roads[0]).toMatchObject({ roadId: "r-j", fromId: "a", toId: "j" });
+  });
+
+  it("prefers nearby crossroads, anchors rendered curves there and follows moved junctions", () => {
+    const baseline = solveWorld(input([a, b]));
+    const moved = { ...junction, y: 45 };
+    for (const point of [junction, moved]) {
+      const solved = solveWorld(input([a, b, point])), road = solved.world.roads[0];
+      expect(road.junctionIndex).toBeDefined();
+      const at = road.points[road.junctionIndex!];
+      expect(at).toEqual([point.x! * 10, point.y! * 7]);
+      expect(curve.road(road.points, road.junctionIndex)).toContain(`M${at[0]},${at[1]}`);
+      expect(solved.e).toEqual(baseline.e);
+      expect(solved.world.roads).toHaveLength(1);
+      expect(solved.world.markers.find(({ id }) => id === point.id)?.icon).toBe("g-crossroads");
+    }
+    expect(buildWorld(input([junction])).roads).toEqual([]);
+  });
+
+  it("does not force distant or wet crossroads into a route and restores routes when removed", () => {
+    const baseline = buildWorld(input([a, b]));
+    const far = buildWorld(input([a, b, { ...junction, y: 90 }]));
+    expect(far.roads[0].junctionIndex).toBeUndefined();
+    expect(far.log.some(({ level, placeId }) => level === "warn" && placeId === "j")).toBe(true);
+    const sea: MapPlace = { id: "sea", name: "Sea", type: "sea", x: 50, y: 20, reach: 10 };
+    const dryRoad = buildWorld(input([a, b, sea])), wet = buildWorld(input([a, b, sea, { ...junction, y: 20 }]));
+    expect(wet.roads).toEqual(dryRoad.roads);
+    expect(wet.log.some(({ text }) => text.includes("on water and cannot guide"))).toBe(true);
+    expect(buildWorld(input([a, b])).roads).toEqual(baseline.roads);
   });
 });
 

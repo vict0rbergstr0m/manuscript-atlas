@@ -328,6 +328,10 @@ Open your master JSON, and under **Map** the **Locations** list shows every loca
 
 Select map items with Shift-click or a selection box. **Remove from map** or Delete removes the selection after confirmation; a location remains in the list and can be dragged back onto the map. Removed locations are not automatically placed again.
 
+Select a settlement or building and switch off **Automatic roads** to leave it out of generated world-map connections. Existing maps keep automatic connections by default. Manual roads remain available, and passing roads are not blocked: this is not an exclusion zone.
+
+Drag **Crossroads** from **Unnamed features** onto dry ground to guide routes through a preferred junction. Move or remove it like any other feature; you can also name it with **Make it a location**, or connect it manually using Road. Routes prefer a junction when its terrain cost is no more than 35% above the ordinary route. Crossroads do not force connections, create land, or permit roads across open water. Unused or water-placed junctions are explained in **What the rules did**. These are road junctions, not designated bridges or fords.
+
 In **Road** mode, choose two placed points connected by land. Roads cannot end at a sea or lake, or cross disconnected water. If the terrain changes later, an existing road may become unroutable and the rules panel will warn you.
 
 Saved locations live in `map.locations` with an `id`, `name`, `x` and `y` percentages measured from the top left, and optional `type`, `parentId` and `reach` (terrain radius in percent of the width). `map.seed` and `map.widthKm` hold the settings. Placing a known location also links matching scenes that have no pin assigned. The map currently shows every typed location, whatever the chapter.

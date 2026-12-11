@@ -596,6 +596,8 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-blob-list li { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: end; }
 .map-blob-list label { display: grid; gap: .2rem; font-size: .84rem; font-weight: 600; }
 .map-form, .map-card-fields { display: grid; gap: .5rem; margin-top: .6rem; }
+.map-road-control { display: grid; gap: .3rem; margin-top: .6rem; }
+.map-road-control label { display: flex; align-items: center; gap: .45rem; min-height: 44px; font-size: .84rem; font-weight: 600; }
 .map-form label, .map-card-fields label { display: grid; gap: .2rem; font-size: .84rem; font-weight: 600; }
 .map-form input[type="number"] { width: 8rem; }
 .map-rules { margin: .4rem 0 0; padding: 0; list-style: none; font-size: .88rem; }

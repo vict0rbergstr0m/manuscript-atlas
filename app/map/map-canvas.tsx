@@ -409,10 +409,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>
-              {!city && world.roads.map(({ points, roadId }) => roadId && (
+              {!city && world.roads.map(({ points, roadId, junctionIndex }) => roadId && (
                 <g key={roadId}>
-                  {selectedRoad === roadId && <path className="road-sel" d={curve.basis(points)} />}
-                  <path className="road-hit" d={curve.basis(points)} onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectRoad?.(roadId)} />
+                  {selectedRoad === roadId && <path className="road-sel" d={curve.road(points, junctionIndex)} />}
+                  <path className="road-hit" d={curve.road(points, junctionIndex)} onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectRoad?.(roadId)} />
                 </g>
               ))}
               {zone && !city && <path className="zone" d={zone} />}

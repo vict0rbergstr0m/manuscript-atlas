@@ -108,7 +108,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
       for (let k = 1; k < r.points.length; k++) if (segDist(pts[i][0], pts[i][1], ...r.points[k - 1], ...r.points[k]) < r.width / 2 + 5) { onRiver[i] = 1; break; }
     }
   }
-  const roads = world.roads.map((r) => ({ points: r.points.map((p) => toV(...p)), fromId: r.fromId, toId: r.toId }));
+  const roads = world.roads.map((r) => ({ points: r.points.map((p) => toV(...p)), fromId: r.fromId, toId: r.toId, junctionIndex: r.junctionIndex }));
   const gates: CityMap["gates"] = [];
   for (const r of world.roads) {
     if (r.fromId !== c.id && r.toId !== c.id) continue;

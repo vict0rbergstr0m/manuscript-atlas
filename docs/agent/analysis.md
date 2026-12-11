@@ -126,6 +126,7 @@ Types, by `id`:
 
 - `realm` (kingdom, empire) and `region` (duchy, province, county): territories. Realms hold regions, regions hold settlements.
 - `city`, `town`, `village`, `port`, `castle`: settlements.
+- `crossroads`: a road junction, used as a preferred routing point. It is not a bridge or ford and does not imply a settlement.
 - `district`, `inn`, `temple`, `building`, `room`: places inside another place (a quarter, a tavern, a chapel, a house, a chamber). Their parent is usually a settlement, or a district or building.
 - `land`, `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
 

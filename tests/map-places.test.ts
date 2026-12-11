@@ -12,6 +12,22 @@ const request = (body: object) => new Request("http://localhost/map-places", {
 afterEach(() => vi.restoreAllMocks());
 
 describe("map batch requests", () => {
+  it("accepts road controls and crossroads while rejecting invalid toggle values", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await PATCH(request({ ...selection, placeId: "map-town", autoRoads: false }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "auto-roads", id: "map-town", autoRoads: false });
+    for (const feature of [
+      { action: "auto-roads", id: "f-village", autoRoads: false },
+      { action: "add", type: "crossroads", x: 50, y: 50 },
+    ]) {
+      expect((await PATCH(request({ ...selection, feature }))).status).toBe(200);
+      expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "feature", edit: feature });
+    }
+    apply.mockClear();
+    expect((await PATCH(request({ ...selection, placeId: "map-town", autoRoads: "false" }))).status).toBe(400);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("accepts atomic settlement settings and rejects invalid sizes", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     const settlement = { population: 12000, density: 6000 };

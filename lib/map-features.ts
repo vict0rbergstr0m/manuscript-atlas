@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { MapBlob, MapFeature } from "./schema/map";
-import type { FeatureType } from "./schema/place-types";
+import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
 import { isSizedSettlement, settlementSettingsSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
 
@@ -10,6 +10,12 @@ export function setSettlementSettings(target: SettlementValues & { type?: string
   if (!settlementSettingsSchema.safeParse(settings).success) throw new ManuscriptEditError("Choose a population from 50 to 1,000,000 and a density from 250 to 50,000 people per km².");
   if (settings.population !== undefined) target.population = settings.population;
   target.density = settings.density;
+}
+
+export function setAutomaticRoads(target: { type?: string; autoRoads?: boolean }, value: boolean) {
+  if (!isRoadEndpoint(target.type)) throw new ManuscriptEditError("Choose a settlement or building to change automatic road connections.");
+  if (typeof value !== "boolean") throw new ManuscriptEditError("Choose whether this place receives automatic roads.");
+  target.autoRoads = value;
 }
 
 /** A change to the extra blobs of a place or feature. `index` counts the extra blobs only; the place's own spot is not one of them. */
@@ -42,6 +48,7 @@ export type FeatureEdit =
   | { action: "add"; type: FeatureType; x: number; y: number }
   | { action: "move"; id: string; x: number; y: number }
   | { action: "settlement"; id: string; settings: SettlementSettings }
+  | { action: "auto-roads"; id: string; autoRoads: boolean }
   /** A null reach goes back to the default. */
   | { action: "reach"; id: string; reach: number | null }
   | { action: "remove"; id: string }
@@ -88,6 +95,7 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
   }
   if (edit.action === "move") Object.assign(point(edit.id), { x: edit.x, y: edit.y });
   else if (edit.action === "settlement") setSettlementSettings(point(edit.id), edit.settings);
+  else if (edit.action === "auto-roads") setAutomaticRoads(point(edit.id), edit.autoRoads);
   else if (edit.action === "blob") {
     const feature = point(edit.id), blobs = editBlobs(feature.blobs, edit.blob);
     if (blobs.length) feature.blobs = blobs;

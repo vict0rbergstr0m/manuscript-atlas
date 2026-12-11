@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, setSettlementSettings, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, setAutomaticRoads, setSettlementSettings, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -112,6 +112,7 @@ function editMapFeatures(layers: Layers, edit: FeatureEdit) {
   const added = layers.author.added.locations.at(-1)!;
   if (feature.population !== undefined) added.population = feature.population;
   if (feature.density !== undefined) added.density = feature.density;
+  if (feature.autoRoads !== undefined) added.autoRoads = feature.autoRoads;
   if (feature.blobs?.length) added.blobs = structuredClone(feature.blobs);
   editFeatures(context, { action: "remove", id: edit.id });
   moveRoads(context, edit.id, locationId);
@@ -195,6 +196,12 @@ export function applyAuthorEdit(layers: Layers, change:
   } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
   else if (change.kind === "unplace") unplace(layers, change.id);
   else if (change.kind === "reach") setReach(layers, change.id, change.reach);
+  else if (change.kind === "auto-roads") {
+    const own = ownLocation(layers, change.id);
+    const current = layers.view.map?.locations.find((entry) => entry.id === own.id);
+    setAutomaticRoads({ ...current }, change.autoRoads);
+    own.autoRoads = change.autoRoads;
+  }
   else if (change.kind === "settlement") {
     const own = ownLocation(layers, change.id);
     const current = layers.view.map?.locations.find((entry) => entry.id === own.id);

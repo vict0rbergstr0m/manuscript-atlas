@@ -17,8 +17,8 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
       <path className="sh2" d={coast} />
       {city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
       <path className="coast" d={coast} />
-      {city.roads.map(({ points }, index) => (
-        <g key={index}><path className="croadE" d={curve.basis(points)} /><path className="croad" d={curve.basis(points)} /></g>
+      {city.roads.map(({ points, junctionIndex }, index) => (
+        <g key={index}><path className="croadE" d={curve.road(points, junctionIndex)} /><path className="croad" d={curve.road(points, junctionIndex)} /></g>
       ))}
       {city.piers.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="0" y="-3" width="30" height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
       <path className="ground" fillRule="evenodd" d={[city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("")} />

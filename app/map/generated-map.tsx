@@ -16,7 +16,7 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
       <path className="sh2" d={coast} />
       {world.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
       <path className="coast" d={coast} />
-      {world.roads.map(({ points }, index) => <path key={index} className="road" d={curve.basis(points)} />)}
+      {world.roads.map(({ points, junctionIndex }, index) => <path key={index} className="road" d={curve.road(points, junctionIndex)} />)}
       {borders && world.borders.map(({ points, kind }, index) => <path key={index} className="bd" data-kind={kind} d={curve.open(points)} />)}
       <Bridges bridges={world.bridges} />
       {world.walls.map(({ placeId, kind, points, scale = 1 }) => (

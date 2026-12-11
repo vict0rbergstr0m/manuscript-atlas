@@ -4,18 +4,23 @@ export const placeTypes = [
   "realm", "region",
   "land", "sea", "lake", "forest", "mountains", "hills", "marsh",
   "city", "town", "village", "port", "castle",
+  "crossroads",
   "district", "inn", "temple", "building", "room",
 ] as const;
 export type PlaceType = typeof placeTypes[number];
 
 /** What an unnamed map feature can be: places that draw, with no name and no part in the story. */
-export const featureTypes = ["land", "sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle"] as const satisfies readonly PlaceType[];
+export const featureTypes = ["land", "sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle", "crossroads"] as const satisfies readonly PlaceType[];
 export type FeatureType = typeof featureTypes[number];
+
+export const roadEndpointTypes: readonly PlaceType[] = ["city", "town", "village", "port", "castle", "inn", "temple", "building", "room"];
+export const isRoadEndpoint = (type?: string) => roadEndpointTypes.some((entry) => entry === type);
 
 export const placeTypeLabels: Record<PlaceType, string> = {
   realm: "Realm or kingdom", region: "Region or province",
   land: "Land", sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
   city: "City", town: "Town", village: "Village", port: "Port", castle: "Castle",
+  crossroads: "Crossroads",
   district: "District", inn: "Inn or tavern", temple: "Temple", building: "Building", room: "Room",
 };
 
@@ -23,6 +28,7 @@ export const placeTypeGroups: [string, PlaceType[]][] = [
   ["Territories", ["realm", "region"]],
   ["Terrain", ["land", "sea", "lake", "forest", "mountains", "hills", "marsh"]],
   ["Settlements", ["city", "town", "village", "port", "castle"]],
+  ["Road network", ["crossroads"]],
   ["Inside a place", ["district", "inn", "temple", "building", "room"]],
 ];
 

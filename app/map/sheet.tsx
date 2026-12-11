@@ -13,6 +13,8 @@ export const curve = {
   open: (points: Pt[]) => openLine(points) ?? "",
   closed: (points: Pt[]) => closedLine(points) ?? "",
   basis: (points: Pt[]) => basisLine(points) ?? "",
+  road: (points: Pt[], junctionIndex?: number) => junctionIndex === undefined ? basisLine(points) ?? ""
+    : (basisLine(points.slice(0, junctionIndex + 1)) ?? "") + (basisLine(points.slice(junctionIndex)) ?? ""),
 };
 
 /** The glyph each type is drawn with, in the map and in lists. Types that do not draw show a house. */
@@ -20,6 +22,7 @@ export const typeIcons: Record<PlaceType, string> = {
   realm: "g-realm", region: "g-region",
   land: "g-land", sea: "g-sea", lake: "g-lake", forest: "g-tree", mountains: "g-peak", hills: "g-hill", marsh: "g-tuft",
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
+  crossroads: "g-crossroads",
   district: "g-district", inn: "g-inn", temple: "g-temple", building: "g-house", room: "g-house",
 };
 

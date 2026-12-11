@@ -9,7 +9,7 @@ import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
-import { featureTypes, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
+import { featureTypes, isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
 import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
@@ -40,7 +40,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean };
+type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean };
 
 function TypeOptions({ only }: { only?: PlaceType[] }) {
   return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
@@ -390,6 +390,19 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     return Boolean(await send("/map-places", { placeId: id, settlement: settings }, "Population and density saved."));
   }
 
+  async function saveAutomaticRoads(id: string, autoRoads: boolean) {
+    if (!editor || edit.busy) return;
+    const message = autoRoads ? "Automatic roads enabled." : "Automatic roads disabled. You can still draw roads here.";
+    const feature = featureById.get(id);
+    if (feature) {
+      await editFeature({ action: "auto-roads", id, autoRoads }, message, featureList.map((entry) => entry.id === id ? { ...feature, autoRoads } : entry));
+    } else {
+      const at = pending?.base === places ? pending.at : {};
+      setPending({ base: places, at: { ...at, [id]: { ...at[id], autoRoads } } });
+      if (!await send("/map-places", { placeId: id, autoRoads }, message)) setPending(undefined);
+    }
+  }
+
   /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
   async function editBlob(id: string, change: object, next: MapBlob[], message: string) {
     if (!editor || edit.busy) return;
@@ -623,6 +636,12 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     key={`${owner.id}:${owner.type}:${owner.population}:${owner.density}`} type={owner.type} values={owner} stats={world.settlements[owner.id]}
     unnamed={featureById.has(owner.id)}
     disabled={edit.busy} onSave={editor ? (settings) => saveSettlement(owner.id, settings) : undefined} />;
+  const roadControls = owner && isRoadEndpoint(owner.type) && <div className="map-road-control">
+    <label><input type="checkbox" checked={owner.autoRoads !== false} disabled={!editor || edit.busy}
+      onChange={(event) => void saveAutomaticRoads(owner.id, event.currentTarget.checked)} />Automatic roads</label>
+    <p className="muted small">Switch off to leave this place out of generated world-map connections. Manual roads and roads passing nearby are still allowed.</p>
+  </div>;
+  const crossroadsHelp = owner?.type === "crossroads" && <p className="muted small">Roads prefer to pass through this junction when the terrain-cost detour is at most 35%. Drag it to guide nearby routes, or connect it manually. It does not create land or force a road.</p>;
 
   const sidebar = (
     <aside className="map-sidebar">
@@ -654,6 +673,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
           )}
           {blobControls}
           {settlementControls}
+          {roadControls}
+          {crossroadsHelp}
           {editor && (
             <div className="map-edit-buttons">
               <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
@@ -710,6 +731,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             )}
             {blobControls}
             {settlementControls}
+            {roadControls}
+            {crossroadsHelp}
             {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
               <ul className="map-conditions" role="list" aria-label="Conditions from the text">
                 {selectedPlace.conditions.map((condition, index) => {
@@ -761,7 +784,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       {editor && !city && (
         <section className="panel" aria-labelledby="map-features-heading">
           <h3 id="map-features-heading">Unnamed features</h3>
-          <p className="muted">Drag a tile onto the map, as often as you like. Use Land to create islands, then select it to adjust Reach or add blobs. These features are not locations. Use Road to join two places.</p>
+          <p className="muted">Drag a tile onto the map, as often as you like. Use Land to create islands, or Crossroads to guide road routes. These features are not locations. Use Road to join two places, including those with automatic roads switched off.</p>
           <ul className="map-tray" role="list">
             {featureTypes.map((type) => (
               <li key={type} draggable={!edit.busy} onDragStart={(event) => startFeatureDrag(event, type)} title={`Drag ${featureName(type).toLowerCase()} onto the map`}>

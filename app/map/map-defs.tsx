@@ -38,6 +38,7 @@ export function MapDefs() {
         <g id="g-castle"><path d="M-10 7V-3H-12V-8H-9V-6H-7V-8H-4V-3H4V-8H7V-6H9V-8H12V-3H10V7Z" fill="#efe6d2" stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /><path d="M-2 7V2a2 2 0 0 1 4 0V7" fill={ink} /><path d="M0-3V-12L5-10.5L0-9" fill="#b3261e" stroke={ink} strokeWidth=".8" /></g>
         <g id="g-town"><circle r="6" fill="#efe6d2" stroke={ink} strokeWidth="1.7" /><circle r="2.4" fill="#b3261e" /></g>
         <g id="g-village"><circle r="3.6" fill="#b3261e" stroke={ink} strokeWidth="1.1" /></g>
+        <g id="g-crossroads"><circle r="7" fill="#efe6d2" stroke={ink} strokeWidth="1" /><path d="M-5 0H5M0-5V5" fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" /></g>
         <g id="g-anchor"><circle r="9.5" fill="#efe6d2" stroke={ink} strokeWidth="1" /><g fill="none" stroke={ink} strokeWidth="1.5" strokeLinecap="round"><circle cy="-5.5" r="1.8" /><path d="M0-3.7V6M-3.5-1H3.5M-5.5 2Q-4.5 6.5 0 6.5Q4.5 6.5 5.5 2" /></g></g>
         <g id="g-inn"><path d="M-4 7V-7H5" stroke={ink} strokeWidth="1.4" fill="none" /><rect x="0" y="-5" width="6.5" height="5.5" fill="#b3261e" stroke={ink} strokeWidth=".8" /></g>
         <g id="g-temple"><path d="M-7-1L0-7L7-1Z" fill="#efe6d2" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-5-1V6M-1.7-1V6M1.7-1V6M5-1V6M-7 6.5H7" stroke={ink} strokeWidth="1.1" /></g>

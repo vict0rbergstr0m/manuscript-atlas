@@ -18,6 +18,7 @@ const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("move"), id, x: coordinate, y: coordinate }),
   z.object({ action: z.literal("reach"), id, reach: coordinate.nullable() }),
   z.object({ action: z.literal("settlement"), id, settings: settlementSettingsSchema }),
+  z.object({ action: z.literal("auto-roads"), id, autoRoads: z.boolean() }),
   z.object({ action: z.literal("remove"), id }),
   z.object({ action: z.literal("blob"), id, blob: blobEdit }),
   z.object({ action: z.literal("road"), fromId: id, toId: id }),
@@ -36,6 +37,7 @@ const edits = z.union([
   pointSchema.extend({ locationId: z.string().min(1) }),
   selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
   selectionSchema.extend({ placeId: id, settlement: settlementSettingsSchema }),
+  selectionSchema.extend({ placeId: id, autoRoads: z.boolean() }),
   selectionSchema.extend({ placeId: z.string().min(1), blob: blobEdit }),
   selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
   selectionSchema.extend({
@@ -60,6 +62,7 @@ export async function PATCH(request: Request) {
   } else if ("feature" in data) change = { kind: "feature", edit: data.feature };
   else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
   else if ("settlement" in data) change = { kind: "settlement", id: data.placeId, settings: data.settlement };
+  else if ("autoRoads" in data) change = { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
   else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
   else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };

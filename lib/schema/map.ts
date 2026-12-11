@@ -24,8 +24,8 @@ export const blobSchema = z.object({ x: coordinate, y: coordinate, reach: z.numb
 export type MapBlob = z.infer<typeof blobSchema>;
 
 /** A village, lake, forest or the like that belongs to the map and not to the story. */
-const settlementFields = { population: populationSchema.nullable().optional(), density: densitySchema.nullable().optional() };
-const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional(), blobs: z.array(blobSchema).optional(), ...settlementFields });
+const placeSettingsFields = { population: populationSchema.nullable().optional(), density: densitySchema.nullable().optional(), autoRoads: z.boolean().optional() };
+const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional(), blobs: z.array(blobSchema).optional(), ...placeSettingsFields });
 /** A road between two locations or features, by ID. */
 const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId });
 export const mapFeatureSchema = z.union([featureSchema, roadSchema]);
@@ -54,7 +54,7 @@ export const mapSchema = z.object({
     /** Earlier names, so scene labels written with them still lead here. */
     formerNames: z.array(z.string().trim().min(1)).optional(),
     type: z.enum(placeTypes).optional(),
-    ...settlementFields,
+    ...placeSettingsFields,
     /** The location this one lies inside, such as a tavern in a district in a city. */
     parentId: recordId.optional(),
     /** For terrain: how far it reaches, as a percentage of the map's width. */

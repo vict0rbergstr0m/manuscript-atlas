@@ -7,7 +7,7 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
@@ -42,7 +42,7 @@ export type World = {
   coast: Coast[];
   rivers: Line[];
   /** `roadId` is the ID of the road the author drew, for roads that came from one. */
-  roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string }[];
+  roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string; junctionIndex?: number }[];
   bridges: Spot[];
   walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[]; scale?: number }[];
   houses: Spot[];
@@ -67,7 +67,7 @@ export type CityMap = {
   fields: { points: Pt[]; pattern: number }[];
   coast: Coast[];
   rivers: Line[];
-  roads: { points: Pt[]; fromId: string; toId: string }[];
+  roads: { points: Pt[]; fromId: string; toId: string; junctionIndex?: number }[];
   piers: Spot[];
   /** The wall outline; drawn only when walled, but always the ground the blocks fill. */
   wall: Pt[]; holes: Pt[][]; walled: boolean; towers: Pt[];
