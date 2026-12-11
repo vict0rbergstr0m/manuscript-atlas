@@ -99,3 +99,12 @@ The author asked for kingdoms: Celum, where the story is set, and its neighbour 
 
 ## Next after that: types and parents from the Update run (phase 6, 2026-12-11)
 The author's book has about 60 locations with no type. The analysis run proposes, for each location without an author-set type or parent, a `type` and a `parentId` drawn from how the text describes it ("the tavern in the northern slum"). The proposals show in the run diff for the author to accept or reject; author values always win, and the agent never adds or renames locations. Once this is built, run it once on the author's book and leave the result waiting for review in the app. Do not write types straight into the author file.
+
+## Location conditions (2026-12-11, after the Update run suggests types)
+A location can carry conditions relative to other places: `conditions: { to, distance?: { min?, max?, unit: "km" | "days", mode?: "foot" | "horse" | "cart" | "ship" }, direction?: "n"|"ne"|"e"|"se"|"s"|"sw"|"w"|"nw", relation?: "across-sea" | "upriver" | "downriver" | "coast" | "in" | "in-sight" , quote? }[]`.
+- Days convert with the travel speeds; distance is measured along the road-cost route, not a straight line. A direction is a 90° cone.
+- **Checks:** the rules log reports each condition as met or names the gap ("Rivale is 40 km west of Collis Regis; the text says east.").
+- **Allowed zone:** while dragging a place with conditions, the area meeting all of them is highlighted. Dropping outside is allowed and warns. Containment in a parent stays the only hard rule.
+- **Auto-placement:** an unplaced place with conditions gets an auto spot that meets them, marked auto-placed.
+- **Sources:** the author edits them on the place page; the Update run proposes them from the text with the quote, for review in the run diff (for example "A few days' ride away lay the town Collis Regis" → 2–4 days by horse from Mediara).
+- These conditions also cover phase 7's travel checks (a scene where characters cover more ground than the days allow).
