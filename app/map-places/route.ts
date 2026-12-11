@@ -23,6 +23,11 @@ const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("promote"), id, name: z.string().trim().min(1).max(200) }),
 ]);
 const size = z.number().positive().max(100000);
+const batchItem = z.union([
+  pointSchema.extend({ placeId: z.string().min(1) }),
+  selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
+  selectionSchema.extend({ feature: featureEdit }),
+]);
 const edits = z.union([
   selectionSchema.extend({ feature: featureEdit }),
   pointSchema.extend({ placeId: z.string().min(1) }),
@@ -34,6 +39,7 @@ const edits = z.union([
     settings: z.object({ seed: z.number().int().optional(), widthKm: size.optional(), heightKm: size.optional() })
       .refine(({ seed, widthKm, heightKm }) => seed !== undefined || widthKm !== undefined || heightKm !== undefined),
   }),
+  selectionSchema.extend({ batch: z.array(batchItem).min(1).max(500) }),
 ]);
 
 export async function PATCH(request: Request) {
@@ -42,7 +48,13 @@ export async function PATCH(request: Request) {
   if (!edit.success) return editError("Choose a place and a position, a reach from 0 to 100, an unnamed feature, or map settings.");
   const data = edit.data;
   let change: ManuscriptChange;
-  if ("feature" in data) change = { kind: "feature", edit: data.feature };
+  if ("batch" in data) {
+    change = { kind: "batch", changes: data.batch.map((item): ManuscriptChange => {
+      if ("feature" in item) return { kind: "feature", edit: item.feature };
+      if ("unplace" in item) return { kind: "unplace", id: item.placeId };
+      return { kind: "place", id: item.placeId, x: item.x, y: item.y, parentId: item.parentId };
+    }) };
+  } else if ("feature" in data) change = { kind: "feature", edit: data.feature };
   else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
   else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };

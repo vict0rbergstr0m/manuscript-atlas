@@ -300,8 +300,8 @@ function solve(input: MapInput): Solved {
   }
 
   const markers: Marker[] = [];
-  for (const s of sets) markers.push({ id: s.id, x: f1(s.x), y: f1(s.y), icon: icons[s.type], scale: 1 });
-  for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: f1(p.x), y: f1(p.y), icon: icons[p.type], scale: settle.has(p.id) ? 0.8 : 1 });
+  for (const s of sets) markers.push({ id: s.id, x: f1(s.x), y: f1(s.y), icon: icons[s.type], scale: 1, ...(s.auto ? { auto: true } : {}) });
+  for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: f1(p.x), y: f1(p.y), icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
 
   const labels: Label[] = [];
   for (const p of terr.filter((p) => !p.unnamed)) {

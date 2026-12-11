@@ -120,6 +120,25 @@ describe("map-gen city", () => {
     expect(toWorld(c, x, y)[1]).toBeCloseTo(70);
     expect(toCity(c, c.center.x, c.center.y)).toEqual([50, 50]);
   });
+
+  it("lays out unplaced inner places stably and gives rooms no spot", () => {
+    const inp: MapInput = { seed: 3, widthKm: 400, places: [
+      { id: "city", name: "Test City", type: "city", x: 50, y: 50 },
+      { id: "north", name: "North Ward", type: "district", parentId: "city", conditions: [{ to: "city", direction: "n" }] },
+      { id: "south", name: "South Ward", type: "district", parentId: "city" },
+      { id: "inn", name: "The Inn", type: "inn", parentId: "north" },
+      { id: "building", name: "Town Hall", type: "building", parentId: "south" },
+      { id: "room", name: "Back Room", type: "room", parentId: "building" },
+    ] };
+    const a = buildCity(inp, "city")!, b = buildCity(structuredClone(inp), "city")!;
+    expect(a.autoPlaced.north).toBeDefined();
+    expect(a.autoPlaced.south).toBeDefined();
+    expect(a.autoPlaced.inn).toBeDefined();
+    expect(a.autoPlaced.building).toBeDefined();
+    expect(a.autoPlaced.room).toBeUndefined();
+    expect(a.markers.map((marker) => marker.id)).not.toContain("room");
+    expect(a.markers.filter((marker) => marker.auto)).toEqual(b.markers.filter((marker) => marker.auto));
+  });
 });
 
 describe("map-gen containment", () => {
@@ -131,12 +150,12 @@ describe("map-gen containment", () => {
     { id: "free", name: "Wanderer", type: "inn", x: 52, y: 52 },
   ] });
 
-  it("places a child with no position inside its parent's wall", () => {
-    const w = buildWorld(base()), at = w.autoPlaced.inn, wall = w.walls.find((x) => x.placeId === "vell")!;
-    expect(at).toBeDefined();
-    expect(polygonContains(wall.points, [at.x * 10, at.y * 7])).toBe(true);
+  it("does not place inner children on the world map", () => {
+    const w = buildWorld(base()), wall = w.walls.find((x) => x.placeId === "vell")!;
+    expect(w.autoPlaced.inn).toBeUndefined();
     expect(w.autoPlaced.slum).toBeUndefined();
-    expect(w.markers.find((m) => m.id === "inn")).toMatchObject({ x: at.x * 10 });
+    expect(w.markers.find((m) => m.id === "inn")).toBeUndefined();
+    expect(wall).toBeDefined();
   });
 
   it("moves an outside point into the allowed area and leaves an inside one alone", () => {
@@ -278,15 +297,17 @@ describe("map-gen realms and regions", () => {
 });
 
 describe("map-gen city buildings", () => {
-  it("draws a marker and a label for a building and a room", () => {
+  it("draws a building and lists a room without giving it a marker or spot", () => {
     const inp: MapInput = { seed: 4, widthKm: 400, places: [
       { id: "port", name: "Port", type: "port", x: 50, y: 50 },
       { id: "office", name: "Harbor Office", type: "building", parentId: "port", x: 51, y: 52 },
       { id: "back", name: "Back Room", type: "room", parentId: "office", x: 50, y: 49 },
     ] };
     const c = buildCity(inp, "port")!;
-    expect(c.markers.map((m) => m.id)).toEqual(expect.arrayContaining(["office", "back"]));
-    expect(c.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Harbor Office", "Back Room"]));
+    expect(c.markers.map((m) => m.id)).toEqual(expect.arrayContaining(["office"]));
+    expect(c.markers.map((m) => m.id)).not.toContain("back");
+    expect(c.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Harbor Office"]));
+    expect(c.labels.map((l) => l.text)).not.toContain("Back Room");
   });
 });
 

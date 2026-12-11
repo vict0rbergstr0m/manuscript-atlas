@@ -8,8 +8,8 @@ import { connect, unionOutline, type Circle } from "./union";
 export const terrainTypes = ["sea", "lake", "forest", "mountains", "hills", "marsh"] as const;
 export type TerrainType = typeof terrainTypes[number];
 export const settlementTypes: PlaceType[] = ["city", "town", "village", "port", "castle"];
-/** Drawn inside a settlement; `building` and `room` exist for nesting only. */
-export const innerTypes: PlaceType[] = ["district", "inn", "temple"];
+/** Drawn inside a settlement. Rooms are listed in the city view but have no map spot of their own. */
+export const innerTypes: PlaceType[] = ["district", "inn", "temple", "building", "room"];
 export const isTerrain = (t: PlaceType) => (terrainTypes as readonly string[]).includes(t);
 export const isSettlement = (t: PlaceType) => settlementTypes.includes(t);
 export const isInner = (t: PlaceType) => innerTypes.includes(t);
@@ -23,6 +23,7 @@ export const POINT_AREA = 30;
 
 /** A place with a position, in sheet px. */
 export type Placed = { id: string; name: string; type: PlaceType; x: number; y: number; r: number; auto: boolean; unnamed?: boolean;
+  conditions?: MapPlace["conditions"];
   /** The place's own spot first, then its extra blobs, in sheet px. The first one's `r` is `r`, which is 0 for a place that has no reach of its own. */
   blobs: Circle[] };
 
@@ -121,7 +122,7 @@ export function layout(input: MapInput): Layout {
   // Unplaced children get a seeded spot in their nearest placed ancestor's area, shallowest first.
   const autoPlaced: Layout["autoPlaced"] = { ...input.condAuto };
   const depth = (id: string) => tree.ancestors(id).length;
-  const pending = input.places.filter((p) => !pos.has(p.id) && !isTerritory(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
+  const pending = input.places.filter((p) => !pos.has(p.id) && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
   for (const p of pending) {
     const anc = tree.ancestors(p.id).find((a) => pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
     if (anc === undefined) continue;
@@ -149,10 +150,11 @@ export function layout(input: MapInput): Layout {
   const placed: Placed[] = [];
   for (const p of input.places) {
     const at = pos.get(p.id);
-    if (at) placed.push({ id: p.id, name: p.name, type: p.type, x: at[0], y: at[1], r: reachPx(p), blobs: blobsOf(p, at, H), auto: p.id in autoPlaced, ...(p.unnamed ? { unnamed: true } : {}) });
+    if (at) placed.push({ id: p.id, name: p.name, type: p.type, x: at[0], y: at[1], r: reachPx(p), blobs: blobsOf(p, at, H), auto: p.id in autoPlaced,
+      ...(p.conditions?.length ? { conditions: p.conditions } : {}), ...(p.unnamed ? { unnamed: true } : {}) });
   }
   const hulls = new Map<string, Pt[]>(), regions = new Map<string, Region>();
-  for (const p of placed) { const h = hullOf(tree, pos, p.id, H); if (h) { hulls.set(p.id, h); regions.set(p.id, region(h)); } }
+  for (const p of placed) { const h = hullOf(tree, pos, p.id, H, new Set(Object.keys(autoPlaced))); if (h) { hulls.set(p.id, h); regions.set(p.id, region(h)); } }
   const settle = new Map<string, string>();
   for (const p of placed) { const s = tree.ancestors(p.id).find((a) => isSettlement(tree.byId.get(a)!.type)); if (s !== undefined) settle.set(p.id, s); }
   return { H, tree, placed, byId: new Map(placed.map((p) => [p.id, p])), pos, hulls, regions, settle, autoPlaced };

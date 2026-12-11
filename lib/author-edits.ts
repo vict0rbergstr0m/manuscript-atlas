@@ -173,7 +173,7 @@ function updateLook({ view, author }: Layers, change: { id: string; color?: stri
 
 /** Records a UI edit in the author's own files. */
 export function applyAuthorEdit(layers: Layers, change:
-  Exclude<ManuscriptChange, { kind: "portrait" | "look" }>
+  Exclude<ManuscriptChange, { kind: "portrait" | "look" | "batch" }>
   | { kind: "look"; id: string; color?: string | null; portrait?: string | null }) {
   if (change.kind === "words") updateWords(layers, change);
   else if (change.kind === "look") updateLook(layers, change);

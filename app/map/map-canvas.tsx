@@ -28,7 +28,7 @@ export function startFeatureDrag(event: DragEvent, type: FeatureType) {
 }
 
 /** A place that has a spot on the map, in percent of the sheet shown. A fixed one can be selected but not moved. */
-export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean; /** An unnamed feature. */ unnamed?: boolean };
+export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean; /** An unnamed feature. */ unnamed?: boolean; /** A deterministic suggested position, not pinned yet. */ auto?: boolean };
 export type Standing = { character: CharacterPosition; x: number; y: number; placeName: string };
 
 export function statusLabel(character: CharacterPosition) {
@@ -55,7 +55,7 @@ function fan(standing: Standing[]) {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -80,6 +80,11 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   roadFrom?: string;
   /** Centres the view on this point (percent of the sheet shown) whenever `at` changes. */
   focus?: Point & { at: number };
+  selectedIds?: Set<string>;
+  selectionMode?: boolean;
+  onSelectionMode?: (on: boolean) => void;
+  onToggleSelection?: (id: string) => void;
+  onSelectionBox?: (ids: string[]) => void;
   onSelectCharacter: (id: string) => void;
   onSelectPlace: (id: string) => void;
   onSelectRoad?: (id: string) => void;
@@ -109,6 +114,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const [blobGhost, setBlobGhost] = useState<Point & { index: number }>();
   const blobGrab = useRef<{ index: number; pointer: number; x: number; y: number; moved: boolean } | null>(null);
   const grab = useRef<{ id: string; pointer: number; x: number; y: number; moved: boolean; fixed?: boolean } | null>(null);
+  const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number }>();
+  const boxGrab = useRef<{ pointer: number; start: Point } | null>(null);
 
   const sheet = city ?? world, ratio = sheet.width / sheet.height;
   const baseWidth = Math.max(0, Math.min(size.width - 56, (size.height - 64) * ratio));
@@ -189,6 +196,14 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    if (editable && (selectionMode || event.shiftKey)) {
+      const point = pointAt(event.clientX, event.clientY);
+      if (!point) return;
+      boxGrab.current = { pointer: event.pointerId, start: point };
+      setSelectionBox({ x: point.x, y: point.y, width: 0, height: 0 });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
     const [a, b] = [...touches.current.values()];
@@ -199,6 +214,13 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }
 
   function dragPan(event: PointerEvent<HTMLDivElement>) {
+    if (boxGrab.current?.pointer === event.pointerId) {
+      const point = pointAt(event.clientX, event.clientY);
+      if (!point) return;
+      const start = boxGrab.current.start;
+      setSelectionBox({ x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) });
+      return;
+    }
     if (!touches.current.has(event.pointerId)) return;
     touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const start = pinch.current, [a, b] = [...touches.current.values()];
@@ -218,6 +240,16 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }
 
   function letGo(event: PointerEvent<HTMLDivElement>) {
+    if (boxGrab.current?.pointer === event.pointerId) {
+      const box = selectionBox;
+      boxGrab.current = null;
+      setSelectionBox(undefined);
+      if (box) {
+        const ids = spots.filter((spot) => spot.x >= box.x && spot.x <= box.x + box.width && spot.y >= box.y && spot.y <= box.y + box.height).map((spot) => spot.id);
+        onSelectionBox?.(ids);
+      }
+      return;
+    }
     touches.current.delete(event.pointerId);
     pinch.current = null;
     // A finger left on the map carries on as a pan from where it is.
@@ -247,7 +279,11 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     grab.current = null;
     setGhost(undefined);
     if (!held || held.pointer !== event.pointerId) return;
-    if (!held.moved) return roadMode ? onPickRoadEnd?.(held.id) : onSelectPlace(held.id);
+    if (!held.moved) {
+      if (roadMode) return onPickRoadEnd?.(held.id);
+      if (event.shiftKey) return onToggleSelection?.(held.id);
+      return onSelectPlace(held.id);
+    }
     const point = pointAt(event.clientX, event.clientY);
     if (point) onDropPlace(held.id, point);
   }
@@ -332,6 +368,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
         {standing.length > 0 && <button type="button" className="map-control" aria-pressed={people} onClick={() => showPeople(!people)}>Characters</button>}
         {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}
+        {editable && onSelectionMode && <button type="button" className="map-control" aria-pressed={selectionMode} onClick={() => onSelectionMode(!selectionMode)}>Select</button>}
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
@@ -376,6 +413,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               ))}
               {zone && !city && <path className="zone" d={zone} />}
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={handle * 1.25} />}
+              {selectionBox && <rect className="selection-box" x={selectionBox.x * kx} y={selectionBox.y * ky} width={selectionBox.width * kx} height={selectionBox.height * ky} />}
               {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={handle * 1.6} />}
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * kx} cy={selected.y * ky} r={reachPx} />}
               {blobs.map(({ x, y, r }, index) => {
@@ -390,13 +428,14 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
                   </g>
                 );
               })}
-              {spots.map(({ id, name, type, x, y, fixed, unnamed }) => (
+              {spots.map(({ id, name, type, x, y, fixed, unnamed, auto }) => (
                 <g key={id}>
                   {shows(id, type, unnamed) && ((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}
                   {(type === "realm" || type === "region") && (editable || id === selected?.id) && (
                     <use className="crown" data-selected={id === selected?.id || undefined} href={`#g-${type}`} transform={`translate(${x * kx} ${y * ky}) scale(1.3)`} />
                   )}
-                  {shows(id, type, unnamed) && <circle className="handle" cx={x * kx} cy={y * ky} r={handle} onPointerDown={(event) => pick(event, id, fixed)}
+                  {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={handle * 1.45} />}
+                  {shows(id, type, unnamed) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={handle} onPointerDown={(event) => pick(event, id, fixed)}
                     onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
                     onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
                     <title>{name}</title>

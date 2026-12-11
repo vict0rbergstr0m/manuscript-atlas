@@ -22,6 +22,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const { lay, mesh: wm, e: we, fw: wfw, world } = solveWorld(input);
   const c = lay.byId.get(cityId);
   if (!c || !OPENABLE.includes(c.type)) return null;
+  const cx = c.x, cy = c.y;
   const S = input.seed, Z = ZOOM, log: LogEntry[] = [];
   const rule = (text: string) => log.push({ level: "rule", text });
   const toV = (x: number, y: number): Pt => [(x - c.x) * Z + W / 2, (y - c.y) * Z + H / 2];
@@ -40,12 +41,52 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     e[i] = se / sw + (fbm(pts[i][0] / 70, pts[i][1] / 70, S + 40) - 0.5) * 0.07;
     fw[i] = sf / sw;
   }
-  const kids = lay.tree.descendants(c.id).map((id) => lay.byId.get(id)).filter((p): p is Placed => !!p && isInner(p.type));
+  const kids = lay.tree.descendants(c.id)
+    .map((id) => lay.tree.byId.get(id))
+    .filter((p): p is NonNullable<typeof p> => !!p && isInner(p.type));
   let hull = lay.hulls.get(c.id);
   const walled = !!hull;
   if (!hull && c.blobs.length > 1) hull = unionOutline(connect(c.blobs.map((b, i) => (i ? b : { ...b, r: Math.max(24, b.r) })))) ?? undefined;
   if (!hull) { hull = []; for (let a = 0; a < 16; a++) hull.push([c.x + Math.cos((a * Math.PI) / 8) * 24, c.y + Math.sin((a * Math.PI) / 8) * 24]); }
   const wall = hull.map((p) => toV(...p)), wallRegion = region(wall);
+  const cityAuto: Record<string, { x: number; y: number }> = {};
+  const stable: Map<string, Pt> = new Map();
+  const worldPoint = (p: { id: string; x?: number; y?: number }): Pt | undefined =>
+    p.x !== undefined && p.y !== undefined ? toV(p.x, p.y) : undefined;
+
+  const districts = kids.filter((p) => p.type === "district").sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const directionAngle: Record<string, number> = { n: -90, ne: -45, e: 0, se: 45, s: 90, sw: 135, w: 180, nw: -135 };
+  districts.forEach((district, index) => {
+    const placed = lay.byId.get(district.id);
+    if (placed) { stable.set(district.id, toV(placed.x, placed.y)); return; }
+    const direction = district.conditions?.find((condition) => condition.direction)?.direction;
+    const angle = direction ? directionAngle[direction] * Math.PI / 180 :
+      ((index / Math.max(1, districts.length)) * Math.PI * 2) - Math.PI / 2;
+    const radius = districts.length === 1 ? 150 : 145 + (idNum(district.id) % 25);
+    const point: Pt = [ctr[0] + Math.cos(angle) * radius, ctr[1] + Math.sin(angle) * radius * 0.72];
+    stable.set(district.id, point);
+    cityAuto[district.id] = { x: +(districtWorldX(point[0])).toFixed(4), y: +(districtWorldY(point[1])).toFixed(4) };
+  });
+
+  function districtWorldX(x: number) { return ((x - W / 2) / Z + cx) / 10; }
+  function districtWorldY(y: number) { return (((y - H / 2) / Z + cy) * 100) / lay.H; }
+
+  for (const place of kids) {
+    if (place.type === "district" || place.type === "room") continue;
+    const explicit = lay.byId.get(place.id);
+    if (explicit) { stable.set(place.id, toV(explicit.x, explicit.y)); continue; }
+    const parentDistrict = lay.tree.ancestors(place.id).find((id) => lay.tree.byId.get(id)?.type === "district");
+    const parentPoint = parentDistrict ? stable.get(parentDistrict) : undefined;
+    const siblings = kids.filter((sibling) => sibling.parentId === (place.parentId ?? "")).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    const index = siblings.findIndex((sibling) => sibling.id === place.id);
+    const angle = ((index / Math.max(1, siblings.length)) * Math.PI * 2) + (idNum(place.id) % 360) * Math.PI / 180;
+    const centre = parentPoint ?? ctr;
+    const point: Pt = [clampCity(centre[0] + Math.cos(angle) * 54), clampCity(centre[1] + Math.sin(angle) * 54)];
+    stable.set(place.id, point);
+    cityAuto[place.id] = { x: +districtWorldX(point[0]).toFixed(4), y: +districtWorldY(point[1]).toFixed(4) };
+  }
+
+  function clampCity(value: number) { return Math.max(20, Math.min(W - 20, value)); }
   const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(pts[i][0], pts[i][1]) ? 1 : 0));
   for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 40) e[i] = Math.max(e[i], 0.05);
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
@@ -104,7 +145,8 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   }
 
   // districts claim the ground inside the walls nearest to them
-  const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as Placed | undefined }, ...kids.filter((k) => k.type === "district").map((k) => { const [x, y] = toV(k.x, k.y); return { x, y, p: k as Placed | undefined }; })];
+  const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as (typeof kids[number] | undefined) },
+    ...districts.map((district) => { const point = stable.get(district.id) ?? ctr; return { x: point[0], y: point[1], p: district }; })];
   const region_ = new Int16Array(n).fill(-1);
   for (let i = 0; i < n; i++) if (inside[i]) {
     let b = 0, bd = Infinity;
@@ -114,7 +156,10 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     });
     region_[i] = b;
   }
-  const special = new Set(kids.filter((k) => k.type !== "district").map((k) => del.find(...toV(k.x, k.y))));
+  const special = new Set(kids.filter((k) => k.type !== "district" && k.type !== "room").map((k) => {
+    const point = stable.get(k.id);
+    return point ? del.find(...point) : del.find(...toV(k.x ?? c.x, k.y ?? c.y));
+  }));
 
   // open land outside the walls is farmed
   const fields: CityMap["fields"] = [];
@@ -179,16 +224,11 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const markers: Marker[] = [{ id: c.id, x: ctr[0], y: ctr[1], icon: icons[c.type], scale: 2 }];
   const labels: Label[] = [];
   for (const d of dseeds.slice(1)) labels.push({ id: d.p!.id, text: d.p!.name, x: f1(d.x), y: f1(d.y), kind: "district" });
-  for (const k of kids) if (k.type !== "district") {
-    const [x, y] = toV(k.x, k.y);
-    markers.push({ id: k.id, x: f1(x), y: f1(y), icon: icons[k.type], scale: 1.7 });
+  for (const k of kids) if (k.type !== "district" && k.type !== "room") {
+    const point = stable.get(k.id) ?? (k.x !== undefined && k.y !== undefined ? toV(k.x, k.y) : ctr);
+    const [x, y] = point;
+    markers.push({ id: k.id, x: f1(x), y: f1(y), icon: icons[k.type] ?? (k.type === "building" ? "g-building" : "g-district"), scale: 1.7, ...(cityAuto[k.id] ? { auto: true } : {}) });
     labels.push({ id: k.id, text: k.name, x: f1(x), y: f1(y + 28), kind: "inner", size: 15 });
-  }
-  // Buildings and rooms are not part of the street plan; they stand where they were placed.
-  for (const k of lay.tree.descendants(c.id).map((id) => lay.byId.get(id))) if (k && (k.type === "building" || k.type === "room")) {
-    const [x, y] = toV(k.x, k.y);
-    markers.push({ id: k.id, x: f1(x), y: f1(y), icon: k.type === "room" ? "g-house" : "g-building", scale: k.type === "room" ? 2.4 : 1.7 });
-    labels.push({ id: k.id, text: k.name, x: f1(x), y: f1(y + 24), kind: "inner", size: 14 });
   }
   for (const g of gates) {
     const dx = g.x - ctr[0], dy = g.y - ctr[1], L = Math.hypot(dx, dy) || 1, to = lay.byId.get(g.toId);
@@ -219,6 +259,6 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     piers,
     wall: wall.map(round1), walled,
     towers: walled ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
-    gardens, blocks, lots, gates, bridges, glyphs: gl, markers, labels: keepOnSheet(labels), ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, lots, gates, bridges,     glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

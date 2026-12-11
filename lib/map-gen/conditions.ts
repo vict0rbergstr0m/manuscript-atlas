@@ -2,7 +2,7 @@
 import { conditionDirections, describeCondition, directionWord, distanceWords, modeWord, type Condition } from "../schema/conditions";
 import { percentY, toSheet, type Pt } from "./geometry";
 import { Heap } from "./heap";
-import { areaOf, inArea, isTerrain, isTerritory, nearness } from "./layout";
+import { areaOf, inArea, isInner, isSettlement, isTerrain, isTerritory, nearness } from "./layout";
 import { cellsPath } from "./mesh";
 import { hash2, idNum } from "./noise";
 import { daysPhrase, travelDays, type TravelMode } from "./travel";
@@ -206,7 +206,9 @@ function usable(g: Solved, place: MapPlace, at: At) {
   });
 }
 
-const fits = (g: Solved, place: MapPlace, cell: number) => !g.water[cell] || place.type === "sea" || place.type === "lake";
+const fits = (g: Solved, place: MapPlace, cell: number) =>
+  (!g.water[cell] || place.type === "sea" || place.type === "lake") &&
+  (!isSettlement(place.type) || g.e[cell] < 0.68);
 
 /** The cells where a place meets all its conditions, as a path for drawing (sheet px). Null if it has no condition to measure. */
 export function conditionZone(g: Solved, placeId: string): { cells: number[]; d: string } | null {
@@ -237,7 +239,7 @@ export function conditionGaps(g: Solved, placeId: string, x: number, y: number):
  */
 export function withConditionSpots(input: MapInput, solveBase: (input: MapInput) => Solved): MapInput {
   const placed = (p: MapPlace) => Number.isFinite(p.x) && Number.isFinite(p.y);
-  const pending = input.places.filter((p) => p.conditions?.length && !placed(p) && !p.unnamed && !isTerritory(p.type)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const pending = input.places.filter((p) => p.conditions?.length && !placed(p) && !p.unnamed && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pending.length) return input;
   const g = solveBase(input), waiting = new Set(pending.map(({ id }) => id));
   const spots = new Map<string, { p: Pt; pct: { x: number; y: number } }>();

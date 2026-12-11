@@ -23,7 +23,7 @@ export type Glyph = { x: number; y: number; icon: string; scale: number; angle?:
 export type Spot = { x: number; y: number; angle: number };
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
-export type Marker = { id: string; x: number; y: number; icon: string; scale: number };
+export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean };
 export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
@@ -73,6 +73,8 @@ export type CityMap = {
   glyphs: Glyph[];
   markers: Marker[];
   labels: Label[];
+  /** Stable city-view spots for inner places that have no stored position. */
+  autoPlaced: Record<string, { x: number; y: number }>;
   ranks: Record<string, number>;
   log: LogEntry[];
 };

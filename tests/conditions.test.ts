@@ -87,13 +87,11 @@ describe("conditions: allowed zone and auto-placement", () => {
     expect(w.autoPlaced.rivale.y).toBeGreaterThan(w.autoPlaced.collis.y);
   });
 
-  it("leaves a place alone when its targets are not placed, and keeps a child in its parent", () => {
+  it("leaves a place alone when targets are missing and never auto-places inner types on the world", () => {
     expect(buildWorld(world([place("collis", "town", undefined, undefined, { conditions: [{ to: "ghost", direction: "e" }] })])).autoPlaced).toEqual({});
     const w = buildWorld(world([place("mediara", "city", 30, 50), place("tower", "city", 70, 50),
       place("inn", "inn", undefined, undefined, { parentId: "tower", conditions: [{ to: "mediara", direction: "e" }] })]));
-    const spot = w.autoPlaced.inn;
-    expect(spot).toBeDefined();
-    expect(Math.hypot((spot.x - 70) * 10, (spot.y - 50) * 7)).toBeLessThan(40);
+    expect(w.autoPlaced.inn).toBeUndefined();
   });
 });
 

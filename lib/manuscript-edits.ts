@@ -17,6 +17,7 @@ import { titleTerms } from "./schema/titles";
 export { ManuscriptEditError };
 
 export type ManuscriptChange =
+  | { kind: "batch"; changes: ManuscriptChange[] }
   | { kind: "portrait"; id: string; bytes: Buffer; extension: string }
   /** A null colour or portrait goes back to having none of your own. */
   | { kind: "look"; id: string; color?: string | null; portrait?: null }
@@ -143,31 +144,35 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
   let saved = false;
   let result: string | undefined;
   try {
-    if (change.kind === "plot") {
-      organizePlot(master, change);
-    } else if (change.kind === "place-description") {
-      updatePlaceDescription(master, change);
-    } else if (change.kind === "unplace") {
-      const location = mappedLocation(master, change.id);
-      delete location.x;
-      delete location.y;
-    } else if (change.kind === "reach") {
-      const location = mappedLocation(master, change.id);
-      if (change.reach === null) delete location.reach;
-      else location.reach = change.reach;
-    } else if (change.kind === "blob") {
-      const location = mappedLocation(master, change.id), blobs = editBlobs(location.blobs, change.edit);
-      if (blobs.length) location.blobs = blobs;
-      else delete location.blobs;
-    } else if (change.kind === "map-settings") {
-      mapSettings(master, change);
-    } else if (change.kind === "feature") {
-      if (change.edit.action === "promote") throw new ManuscriptEditError("Upgrade the project to add locations.");
-      master.map ??= { locations: [] };
-      const list = master.map.features ??= [];
-      result = editFeatures({ own: list, known: list, places: master.map.locations.map(({ id }) => id) }, change.edit);
-    } else {
-      placeLocation(master, change);
+    const changes: ManuscriptChange[] = change.kind === "batch" ? change.changes : [change];
+    for (const item of changes) {
+      if (item.kind === "batch") throw new ManuscriptEditError("Nested map edits are not supported.");
+      if (item.kind === "plot") {
+        organizePlot(master, item);
+      } else if (item.kind === "place-description") {
+        updatePlaceDescription(master, item);
+      } else if (item.kind === "unplace") {
+        const location = mappedLocation(master, item.id);
+        delete location.x;
+        delete location.y;
+      } else if (item.kind === "reach") {
+        const location = mappedLocation(master, item.id);
+        if (item.reach === null) delete location.reach;
+        else location.reach = item.reach;
+      } else if (item.kind === "blob") {
+        const location = mappedLocation(master, item.id), blobs = editBlobs(location.blobs, item.edit);
+        if (blobs.length) location.blobs = blobs;
+        else delete location.blobs;
+      } else if (item.kind === "map-settings") {
+        mapSettings(master, item);
+      } else if (item.kind === "feature") {
+        if (item.edit.action === "promote") throw new ManuscriptEditError("Upgrade the project to add locations.");
+        master.map ??= { locations: [] };
+        const list = master.map.features ??= [];
+        result = editFeatures({ own: list, known: list, places: master.map.locations.map(({ id }) => id) }, item.edit);
+      } else if (item.kind !== "words" && item.kind !== "record" && item.kind !== "finding" && item.kind !== "look" && item.kind !== "portrait") {
+        placeLocation(master, item);
+      }
     }
     await writeJsonFile(sourcePath, master, { expected: files.master });
     saved = true;
@@ -191,12 +196,17 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
   let saved = false;
   let result: string | undefined;
   try {
-    if (change.kind === "portrait") {
-      const image = await writeImage(sourcePath, change);
-      uploadedPath = image.destination;
-      applyAuthorEdit(layers, { kind: "look", id: change.id, portrait: image.name });
-    } else {
-      result = applyAuthorEdit(layers, change);
+    const changes: ManuscriptChange[] = change.kind === "batch" ? change.changes : [change];
+    for (const item of changes) {
+      if (item.kind === "batch") throw new ManuscriptEditError("Nested map edits are not supported.");
+      if (item.kind === "portrait") {
+        const image = await writeImage(sourcePath, item);
+        uploadedPath = image.destination;
+        applyAuthorEdit(layers, { kind: "look", id: item.id, portrait: image.name });
+      } else {
+        const next = applyAuthorEdit(layers, item);
+        if (typeof next === "string") result = next;
+      }
     }
     const latest = await readProjectFiles(sourcePath);
     if (projectRevision(latest, true) !== projectRevision(files, true)) throw new ManuscriptEditError(conflict);
