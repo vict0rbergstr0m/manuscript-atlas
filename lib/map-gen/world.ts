@@ -1,0 +1,289 @@
+import { polygonArea } from "d3-polygon";
+import { H, W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
+import { Heap } from "./heap";
+import { isInner, isSettlement, isTerrain, layout, type Layout, type Placed } from "./layout";
+import { cellsPath, cellsWhere, coastSegs, makeMesh, type Mesh } from "./mesh";
+import { fbm, hash2, idNum, rng } from "./noise";
+import { daysPhrase } from "./travel";
+import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
+
+export const icons: Record<string, string> = {
+  city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
+  district: "g-district", inn: "g-inn", temple: "g-temple",
+};
+
+/** Everything buildCity needs from the world pass, besides the plain output. */
+export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array };
+
+// A UI builds the world and then a city from the same input object, so share the work. Inputs are treated as immutable.
+const solved = new WeakMap<MapInput, Solved>();
+
+export function buildWorld(input: MapInput): World { return solveWorld(input).world; }
+
+export function solveWorld(input: MapInput): Solved {
+  const hit = solved.get(input);
+  if (hit) return hit;
+  const out = solve(input);
+  solved.set(input, out);
+  return out;
+}
+
+function solve(input: MapInput): Solved {
+  const lay = layout(input), mesh = makeMesh(input.seed), S = input.seed;
+  const { pts, del, n, nb, border } = mesh, kmPx = input.widthKm / 1000;
+  const log: LogEntry[] = [];
+  const rule = (text: string) => log.push({ level: "rule", text });
+  const warn = (text: string) => log.push({ level: "warn", text });
+  const km = (px: number) => `${Math.max(1, Math.round(px * kmPx))} km`;
+
+  const P = lay.placed, byId = lay.byId, settle = lay.settle;
+  const terr = P.filter((p) => isTerrain(p.type)), sets = P.filter((p) => isSettlement(p.type)), inner = P.filter((p) => isInner(p.type));
+  const drawn = sets.concat(inner);
+  const nameOf = (id: string) => byId.get(id)?.name ?? id;
+
+  for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
+  const hullList = [...lay.hulls.entries()];
+  for (const s of sets) {
+    if (!lay.hulls.has(s.id)) continue;
+    const ks = lay.tree.descendants(s.id).filter((id) => { const t = byId.get(id)?.type; return !!t && (isInner(t) || isSettlement(t)); });
+    if (ks.length) rule(`${s.name} holds ${ks.map(nameOf).join(", ")}, so its ${s.type === "city" ? "walls were" : "palisade was"} drawn around them.`);
+  }
+
+  // elevation, forest and marsh weight from terrain places
+  const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i];
+    let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16;
+    for (const p of terr) {
+      let d = Math.hypot(x - p.x, y - p.y);
+      if (d > p.r / 0.55) continue; // the noise can shrink a distance to 0.55x at most
+      const k = idNum(p.id) * 13.7;
+      d *= 1 + (fbm(x / 85 + k, y / 85 - k, S + 5) - 0.5) * 0.9;
+      const t = d / p.r;
+      if (t >= 1) continue;
+      const w = 1 - t * t * (3 - 2 * t);
+      if (p.type === "sea") v -= 1.15 * w;
+      else if (p.type === "lake") v -= 0.7 * w;
+      else if (p.type === "mountains") v += 0.8 * w * (0.7 + 0.6 * fbm(x / 40, y / 40, S + 9));
+      else if (p.type === "hills") v += 0.3 * w * (0.8 + 0.4 * fbm(x / 30, y / 30, S + 11));
+      else if (p.type === "marsh") mw[i] = Math.max(mw[i], w);
+      else fw[i] = Math.max(fw[i], w);
+    }
+    if (mw[i] > 0 && v > 0) v += (0.07 - v) * Math.min(1, mw[i] * 1.5);
+    e[i] = v;
+  }
+  for (const s of drawn) { const ci = del.find(s.x, s.y); if (e[ci] < 0 && !settle.has(s.id)) rule(`${s.name} stood in open water, so an island was raised under it.`); }
+
+  // ports pull the sea to them
+  for (const s of sets.filter((s) => s.type === "port")) {
+    let best = -1, bd = 230;
+    for (let i = 0; i < n; i++) if (e[i] < 0) { const d = Math.hypot(pts[i][0] - s.x, pts[i][1] - s.y); if (d < bd) { bd = d; best = i; } }
+    if (best < 0) { warn(`${s.name} is a port but no sea or lake is near. Add one or move it.`); continue; }
+    if (bd > 24) {
+      const [ax, ay] = pts[best], ex = s.x + ((ax - s.x) / bd) * 13, ey = s.y + ((ay - s.y) / bd) * 13;
+      for (let i = 0; i < n; i++) { const d = segDist(pts[i][0], pts[i][1], ex, ey, ax, ay); if (d < 12 + 6 * fbm(pts[i][0] / 20, pts[i][1] / 20, S + 3)) e[i] = Math.min(e[i], -0.05); }
+      rule(`${s.name} is a port, so an inlet was cut ${km(bd)} inland to reach it.`);
+    }
+  }
+
+  // settlements and walled ground are dry land
+  for (const s of drawn) {
+    const ci = del.find(s.x, s.y);
+    e[ci] = Math.max(e[ci], 0.06);
+    if (isSettlement(s.type) && s.type !== "port") for (const m of nb[ci]) e[m] = Math.max(e[m], 0.05);
+  }
+  for (const [id] of hullList) {
+    if (byId.get(id)!.type === "port") continue;
+    const rg = lay.regions.get(id)!;
+    for (let i = 0; i < n; i++) if (rg.has(pts[i][0], pts[i][1])) e[i] = Math.max(e[i], 0.06);
+  }
+  const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
+
+  // drainage: priority flood from water (or the sheet's edge) gives every land cell a downhill neighbour
+  const filled = new Float32Array(n), down = new Int32Array(n).fill(-1), seen = new Uint8Array(n), hp = new Heap();
+  for (let i = 0; i < n; i++) if (water[i] || border[i]) { seen[i] = 1; filled[i] = e[i]; hp.push(e[i], i); }
+  while (hp.size) {
+    const c = hp.pop();
+    for (const m of nb[c]) if (!seen[m]) { seen[m] = 1; filled[m] = Math.max(e[m], filled[c] + 1e-4); if (!water[m]) down[m] = c; hp.push(filled[m], m); }
+  }
+  const order: number[] = [];
+  for (let i = 0; i < n; i++) if (!water[i]) order.push(i);
+  order.sort((a, b) => filled[b] - filled[a]);
+  const flux = new Float32Array(n);
+  for (const i of order) { flux[i] += Math.max(0, e[i] - 0.42) * 10 + 0.04; const d = down[i]; if (d >= 0 && !water[d]) flux[d] += flux[i]; }
+  const RT = 38, river = Uint8Array.from(flux, (v, i) => (!water[i] && v > RT ? 1 : 0)), hasUp = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (river[i] && down[i] >= 0 && river[down[i]]) hasUp[down[i]] = 1;
+  const heads: number[] = [];
+  for (let i = 0; i < n; i++) if (river[i] && !hasUp[i]) heads.push(i);
+  heads.sort((a, b) => e[b] - e[a]);
+  const rseen = new Uint8Array(n), rivers: { pts: Pt[]; w: number; head: number }[] = [];
+  for (const h of heads) {
+    const line: Pt[] = [pts[h]];
+    let c = h;
+    for (;;) {
+      rseen[c] = 1;
+      const d = down[c];
+      if (d < 0) break;
+      line.push(pts[d]);
+      if (water[d] || rseen[d]) break; // a river that meets an older one stops there
+      c = d;
+    }
+    if (line.length > 1) rivers.push({ pts: line, w: Math.min(3.6, 1 + Math.sqrt(flux[c]) / 6), head: h });
+  }
+  for (const p of terr.filter((p) => p.type === "mountains" || p.type === "hills")) {
+    const c = rivers.filter((r) => Math.hypot(pts[r.head][0] - p.x, pts[r.head][1] - p.y) < p.r).length;
+    if (c) rule(`${c} river${c > 1 ? "s" : ""} ${c > 1 ? "run" : "runs"} down from ${p.name}, each following the steepest way to water or off the edge of the sheet.`);
+  }
+
+  // roads: a minimum spanning tree between settlements, each leg routed over the cheapest ground
+  const nodes = sets.concat(inner.filter((p) => p.type !== "district" && !settle.has(p.id)));
+  const roads: World["roads"] = [], bridgeCells = new Map<number, number>(), onRoad = new Uint8Array(n);
+  const route = (a: number, b: number) => {
+    const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
+    D[a] = 0; q.push(0, a);
+    while (q.size) {
+      const c = q.pop();
+      if (c === b) break;
+      const dc = D[c];
+      for (const m of nb[c]) {
+        if (water[m]) continue;
+        const L = Math.hypot(pts[m][0] - pts[c][0], pts[m][1] - pts[c][1]);
+        let k = 1 + 22 * Math.abs(e[m] - e[c]) + 5 * Math.max(0, e[m] - 0.5) + (fw[m] > 0.3 ? 0.5 : 0) + (mw[m] > 0.3 ? 1.2 : 0);
+        if (river[m] && !river[c]) k += 5;
+        if (onRoad[m]) k *= 0.45;
+        const nd = dc + L * k;
+        if (nd < D[m]) { D[m] = nd; pv[m] = c; q.push(nd, m); }
+      }
+    }
+    if (!isFinite(D[b])) return null;
+    const p: number[] = [];
+    for (let c = b; c !== -1; c = pv[c]) p.push(c);
+    return p.reverse();
+  };
+  const at = (p: Placed): Pt => [p.x, p.y];
+  const edges: [number, number][] = [];
+  if (nodes.length > 1) {
+    const inT = new Set([0]);
+    while (inT.size < nodes.length) {
+      let best: [number, number, number] | null = null;
+      for (const i of inT) for (let j = 0; j < nodes.length; j++) if (!inT.has(j)) { const d = dist(at(nodes[i]), at(nodes[j])); if (!best || d < best[2]) best = [i, j, d]; }
+      inT.add(best![1]); edges.push([best![0], best![1]]);
+    }
+  }
+  const obstacles = terr.filter((p) => ["mountains", "hills", "lake", "sea", "marsh"].includes(p.type));
+  for (const [i, j] of edges) {
+    const a = nodes[i], b = nodes[j], cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
+    if (!cells) { warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`); continue; }
+    for (const c of cells) onRoad[c] = 1;
+    const line = [at(a), ...cells.slice(1, -1).map((c) => pts[c]), at(b)].map(round1);
+    for (let k = 1; k < cells.length - 1; k++) if (river[cells[k]] && !river[cells[k - 1]]) {
+      const [x0, y0] = pts[cells[k - 1]], [x1, y1] = pts[cells[k + 1]];
+      bridgeCells.set(cells[k], Math.atan2(y1 - y0, x1 - x0));
+    }
+    let len = 0;
+    for (let k = 1; k < line.length; k++) len += dist(line[k], line[k - 1]);
+    const kmLen = Math.round(len * kmPx * 10) / 10;
+    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen });
+    rule(`${a.name} to ${b.name}: ${Math.round(kmLen)} km by road, about ${daysPhrase(kmLen / 30)} on foot, ${daysPhrase(kmLen / 60).replace(/ days?$/, "")} on horseback.`);
+    const ratio = len / dist(at(a), at(b));
+    if (ratio > 1.35) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const ob = [...obstacles].sort((p, q) => Math.hypot(p.x - mx, p.y - my) / p.r - Math.hypot(q.x - mx, q.y - my) / q.r)[0];
+      rule(`The road from ${a.name} to ${b.name} bends ${ob ? `around ${ob.name} ` : ""}and is ${Math.round((ratio - 1) * 100)}% longer than a straight line.`);
+    }
+  }
+  const bridges: Spot[] = [...bridgeCells].map(([c, a]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((a * 180) / Math.PI) }));
+  if (bridges.length) rule(`Roads cross rivers in ${bridges.length} place${bridges.length > 1 ? "s" : ""}, so ${bridges.length > 1 ? "bridges were" : "a bridge was"} drawn.`);
+
+  // where symbols may not go
+  const blocked = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i];
+    for (const s of drawn) if (Math.hypot(x - s.x, y - s.y) < 22) { blocked[i] = 1; break; }
+    if (!blocked[i]) for (const [id] of hullList) if (lay.regions.get(id)!.has(x, y)) { blocked[i] = 1; break; }
+  }
+  const gl: [number, number, string, number][] = [];
+  let treeline = 0;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i], h = hash2(i, 3, S), h2 = hash2(i, 5, S);
+    if (water[i]) { if (e[i] < -0.4 && h < 0.05) gl.push([x, y, "g-wave", 1]); continue; }
+    if (blocked[i]) continue;
+    if (e[i] > 0.68) {
+      if (fw[i] > 0.28) treeline++;
+      if (!onRoad[i] && h < 0.8) gl.push([x + (h2 - 0.5) * 6, y, "g-peak", Math.min(1.35, 0.7 + (e[i] - 0.68) * 1.1)]);
+      continue;
+    }
+    if (fw[i] > 0.28) {
+      if (!onRoad[i]) for (let t = 0; t < 2; t++) { const a = hash2(i, 10 + t, S), b = hash2(i, 20 + t, S); gl.push([x + (a - 0.5) * 12, y + (b - 0.5) * 10, a < 0.55 ? "g-tree" : "g-tree2", 0.75 + b * 0.3]); }
+      continue;
+    }
+    if (e[i] > 0.5) { if (h < 0.5) gl.push([x, y, "g-hill", 0.85]); continue; }
+    if (mw[i] > 0.3 && h < 0.6) gl.push([x, y, "g-tuft", 1]);
+  }
+  const mountains = terr.filter((p) => p.type === "mountains");
+  for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < p.r + q.r)) rule(`${p.name} thins out where the ground climbs past the tree line.`);
+  gl.sort((a, b) => a[1] - b[1]);
+
+  // houses fill walls and palisades, and cluster round open settlements
+  const houses: Spot[] = [], walls: World["walls"] = [];
+  for (const s of sets) {
+    const h = lay.hulls.get(s.id), R = rng(idNum(s.id) * 977 + S), house = (x: number, y: number) => houses.push({ x: f1(x), y: f1(y), angle: Math.round(R() * 50 - 25) });
+    if (h) {
+      const city = s.type === "city", rg = lay.regions.get(s.id)!;
+      walls.push({ placeId: s.id, kind: city ? "wall" : "palisade", points: h.map(round1) });
+      const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
+      const want = Math.min(80, Math.abs(polygonArea(h)) / (city ? 190 : 260));
+      const mem = [s, ...lay.tree.descendants(s.id).map((id) => byId.get(id)).filter((m): m is Placed => !!m)];
+      for (let k = 0, tries = 0; k < want && tries < 600; tries++) {
+        const x = x0 + R() * bw, y = y0 + R() * bh;
+        if (!rg.has(x, y) || water[del.find(x, y)]) continue;
+        if (mem.some((m) => Math.hypot(m.x - x, m.y - y) < (m === s ? 11 : 9))) continue;
+        house(x, y); k++;
+      }
+    } else {
+      const cnt = ({ town: 7, village: 4, port: 6 } as Record<string, number>)[s.type] || 0, rad = ({ town: 15, village: 11, port: 15 } as Record<string, number>)[s.type];
+      for (let k = 0, tries = 0; k < cnt && tries < 80; tries++) {
+        const a = R() * 6.283, d = 8 + R() * rad, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d;
+        if (water[del.find(x, y)]) continue;
+        house(x, y); k++;
+      }
+    }
+  }
+
+  const markers: Marker[] = [];
+  for (const s of sets) markers.push({ id: s.id, x: f1(s.x), y: f1(s.y), icon: icons[s.type], scale: 1 });
+  for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: f1(p.x), y: f1(p.y), icon: icons[p.type], scale: settle.has(p.id) ? 0.8 : 1 });
+
+  const labels: Label[] = [];
+  for (const p of terr) {
+    const sea = p.type === "sea" || p.type === "lake";
+    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y), kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, p.r / 7))) });
+  }
+  for (const s of sets) {
+    const h = lay.hulls.get(s.id);
+    if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...h.map((p) => p[1])) - 9), kind: "city" });
+    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement" });
+  }
+  for (const p of inner) {
+    const orphan = p.type === "district" && !settle.has(p.id);
+    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 4 : 17)), kind: "inner", ...(orphan ? { warn: true } : {}) });
+  }
+
+  const coast = coastLines(chain(coastSegs(mesh, water)));
+  const idx = (f: (i: number) => boolean) => cellsPath(mesh, cellsWhere(n, f));
+  const world: World = {
+    width: W, height: H,
+    areas: {
+      hill: [0.45, 0.62, 0.8].map((t) => idx((i) => !water[i] && e[i] > t)),
+      forest: idx((i) => !water[i] && fw[i] > 0.28 && e[i] <= 0.68),
+      marsh: idx((i) => !water[i] && mw[i] > 0.3),
+      water: idx((i) => !!water[i]),
+    },
+    coast,
+    rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
+    roads, bridges, walls, houses,
+    glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
+    markers, labels, autoPlaced: lay.autoPlaced, log,
+  };
+  return { world, lay, mesh, e, fw, water };
+}

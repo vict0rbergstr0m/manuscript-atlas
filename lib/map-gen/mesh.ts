@@ -1,0 +1,65 @@
+import { Delaunay } from "d3-delaunay";
+import { H, W, type Pt } from "./geometry";
+import { rng } from "./noise";
+
+export type Mesh = {
+  seed: number; cols: number; rows: number; n: number;
+  pts: Pt[]; del: Delaunay<Pt>; nb: number[][]; poly: Pt[][]; border: Uint8Array; cc: Float64Array;
+};
+
+// A mesh only depends on its seed and size, so a few recent ones are kept.
+const cache = new Map<string, Mesh>();
+
+/** A jittered grid of points and their Voronoi cells. */
+export function makeMesh(seed: number, cols = 64, rows = 44): Mesh {
+  const ck = `${seed}:${cols}:${rows}`, hit = cache.get(ck);
+  if (hit) return hit;
+  const R = rng(seed * 7919 + 13), sx = W / cols, sy = H / rows, pts: Pt[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) pts.push([(c + 0.5 + (R() - 0.5) * 0.85) * sx, (r + 0.5 + (R() - 0.5) * 0.85) * sy]);
+  const del = Delaunay.from(pts), vor = del.voronoi([0, 0, W, H]), n = pts.length;
+  const nb: number[][] = [], poly: Pt[][] = [], border = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    nb[i] = [...del.neighbors(i)];
+    poly[i] = Array.from(vor.cellPolygon(i), (p): Pt => [p[0], p[1]]);
+    const r = Math.floor(i / cols), c = i % cols;
+    if (!r || !c || r === rows - 1 || c === cols - 1) border[i] = 1;
+  }
+  // Circumcentres of hull triangles run off to infinity; pull them just outside the sheet.
+  const cc = Float64Array.from(vor.circumcenters, (v, i) => Math.max(-30, Math.min(i % 2 ? H + 30 : W + 30, v)));
+  const mesh = { seed, cols, rows, n, pts, del, nb, poly, border, cc };
+  if (cache.size >= 6) cache.delete(cache.keys().next().value!);
+  cache.set(ck, mesh);
+  return mesh;
+}
+
+/** SVG path of the given cells, for big area fills. */
+export function cellsPath(mesh: Mesh, list: ArrayLike<number>) {
+  let d = "";
+  for (let k = 0; k < list.length; k++) {
+    const poly = mesh.poly[list[k]];
+    d += "M";
+    for (let j = 0; j < poly.length; j++) d += (j ? "L" : "") + Math.round(poly[j][0] * 10) / 10 + "," + Math.round(poly[j][1] * 10) / 10;
+    d += "Z";
+  }
+  return d;
+}
+
+export function cellsWhere(n: number, f: (i: number) => boolean) {
+  const a: number[] = [];
+  for (let i = 0; i < n; i++) if (f(i)) a.push(i);
+  return a;
+}
+
+/** Voronoi edges that separate water cells from land cells. */
+export function coastSegs(mesh: Mesh, water: Uint8Array) {
+  const { triangles: tr, halfedges: he } = mesh.del, cc = mesh.cc, segs: [Pt, Pt][] = [];
+  for (let k = 0; k < he.length; k++) {
+    const j = he[k];
+    if (j < k) continue;
+    const p = tr[k], q = tr[k % 3 === 2 ? k - 2 : k + 1];
+    if (water[p] === water[q]) continue;
+    const t1 = Math.floor(k / 3), t2 = Math.floor(j / 3);
+    segs.push([[cc[2 * t1], cc[2 * t1 + 1]], [cc[2 * t2], cc[2 * t2 + 1]]]);
+  }
+  return segs;
+}

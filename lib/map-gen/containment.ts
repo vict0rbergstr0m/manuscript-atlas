@@ -1,0 +1,42 @@
+import { nearestOnOutline, toSheet, type Pt } from "./geometry";
+import { areaOf, buildTree, inArea, layout, type Area } from "./layout";
+import type { MapInput } from "./types";
+
+/** Where a place with a parent may be dropped: the parent's walls, or a circle around it. Sheet px; null if unconstrained. */
+export function allowedArea(input: MapInput, placeId: string): Area | null {
+  const tree = buildTree(input.places);
+  const lay = layout(input), anc = tree.ancestors(placeId).find((a) => lay.pos.has(a));
+  if (anc === undefined) return null;
+  // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
+  const exclude = new Set([placeId, ...tree.descendants(placeId)]);
+  return areaOf(tree, lay.pos, anc, exclude, true);
+}
+
+/** The nearest allowed point to (x, y) percent, and whether it had to move. */
+export function clampInto(area: Area, x: number, y: number) {
+  const [sx, sy] = toSheet(x, y);
+  if (inArea(area, sx, sy)) return { x, y, moved: false };
+  let to: Pt, c: Pt;
+  if (area.kind === "circle") {
+    const d = Math.hypot(sx - area.cx, sy - area.cy) || 1, r = Math.max(0, area.r - 2);
+    to = [area.cx + ((sx - area.cx) / d) * r, area.cy + ((sy - area.cy) / d) * r];
+  } else {
+    c = [area.points.reduce((s, p) => s + p[0], 0) / area.points.length, area.points.reduce((s, p) => s + p[1], 0) / area.points.length];
+    const edge = nearestOnOutline(area.points, sx, sy).at, d = Math.hypot(c[0] - edge[0], c[1] - edge[1]) || 1;
+    // A step inward so rounding never leaves the point on the outline.
+    to = [edge[0] + ((c[0] - edge[0]) / d) * 2, edge[1] + ((c[1] - edge[1]) / d) * 2];
+  }
+  return { x: Math.round(to[0]) / 10, y: Math.round((to[1] / 7) * 10) / 10, moved: true };
+}
+
+/** The city, town or port whose walls or ground hold the point or lie within 40 px of it. Joining by dropping. */
+export function joinTarget(input: MapInput, x: number, y: number): string | undefined {
+  const lay = layout(input), [sx, sy] = toSheet(x, y);
+  let best: string | undefined, bd = 40;
+  for (const p of lay.placed) {
+    if (!["city", "town", "port"].includes(p.type)) continue;
+    const h = lay.hulls.get(p.id), d = h ? (lay.regions.get(p.id)!.has(sx, sy) ? 0 : nearestOnOutline(h, sx, sy).d) : Math.max(0, Math.hypot(sx - p.x, sy - p.y) - 16);
+    if (d <= bd) { bd = d; best = p.id; }
+  }
+  return best;
+}
