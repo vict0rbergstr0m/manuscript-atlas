@@ -108,3 +108,6 @@ A location can carry conditions relative to other places: `conditions: { to, dis
 - **Auto-placement:** an unplaced place with conditions gets an auto spot that meets them, marked auto-placed.
 - **Sources:** the author edits them on the place page; the Update run proposes them from the text with the quote, for review in the run diff (for example "A few days' ride away lay the town Collis Regis" → 2–4 days by horse from Mediara).
 - These conditions also cover phase 7's travel checks (a scene where characters cover more ground than the days allow).
+
+## Terrain shaped from several blobs (2026-12-11, next after unnamed features and zoom)
+The author wants to shape the sea. A terrain location (sea, lake, forest, mountains, hills, marsh) and a terrain feature can carry extra blobs: `blobs: { x, y, reach }[]` next to its own x, y and reach, which stay the first blob. The engine paints the union of all blobs (each with the usual falloff and warped edge), so overlapping blobs merge into one coastline, range or wood. The label sits at the largest blob's pole of inaccessibility, and the log names it once. UI: the selected terrain's card has "Add blob"; its blobs show as handles that can be dragged, and each has a size slider and Remove. Saved through the map-places route. Existing single-point places are unchanged.
