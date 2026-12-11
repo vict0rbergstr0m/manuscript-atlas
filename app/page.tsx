@@ -9,7 +9,6 @@ import { buildPlaces } from "../lib/places";
 import { textFields } from "./editing/fields";
 import { Mine } from "./editing/parts";
 import { RecordForm } from "./editing/record-form";
-import { buildMap, buildMapEditor } from "./map-data";
 import { OverviewViews } from "./overview-views";
 import { ProjectStatus } from "./project-status";
 import { buildTimeline } from "./timeline-data";
@@ -37,6 +36,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const chapter = typeof query.chapter === "string" ? `?chapter=${encodeURIComponent(query.chapter)}` : "";
     redirect(`/${chapter}#character-network`);
   }
+  if (query.view === "map" || query.tab === "map") {
+    const carried = new URLSearchParams();
+    for (const key of ["chapter", "place"]) if (typeof query[key] === "string") carried.set(key, query[key]);
+    redirect(`/map${carried.size ? `?${carried}` : ""}`);
+  }
 
   const manuscript = await requireManuscript();
   const { filename, notes, revision, sourcePath, layers } = manuscript;
@@ -45,14 +49,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const snapshot = await manuscriptNotes(notes);
   const catalog = buildPlaces(data);
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes), catalog);
-  const map = buildMap(data, filename, catalog);
-  const showMap = query.view === "map" || query.tab === "map";
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
-  const highlightedPlace = typeof query.place === "string" ? query.place : undefined;
   const file = revision ? { manuscript: filename, revision } : undefined;
   const stale = layers && sourcePath ? await staleNotice(sourcePath) : undefined;
   const yours = layers?.provenance.records["book:book"]?.fields ?? {};
-  const mapEditor = file ? buildMapEditor(data, catalog, file) : undefined;
   const editing = editingFor(manuscript);
   const decisions = layers ? layers.provenance.orphans.length + Object.values(layers.provenance.records)
     .reduce((count, { fields }) => count + Object.values(fields).filter(({ conflict }) => conflict).length, 0) : 0;
@@ -95,9 +95,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </header>
       <ProjectStatus upgradable={Boolean(sourcePath && !layers && data.chapters.length)} warnings={layers?.warnings ?? []} stale={stale}
         decisions={decisions} />
-      <OverviewViews key={JSON.stringify([filename, showMap, initialChapter, highlightedPlace])}
-        timeline={model} map={map} mapEditor={mapEditor} plotEditor={file} noteError={snapshot.error}
-        showMap={showMap} initialChapter={initialChapter} highlightedPlace={highlightedPlace}>
+      <OverviewViews key={JSON.stringify([filename, initialChapter])}
+        timeline={model} plotEditor={file} noteError={snapshot.error} initialChapter={initialChapter}>
         {characters.length > 0 && (
           <section className="panel timeline-cast" aria-labelledby="characters-heading">
             <h2 id="characters-heading">Characters</h2>

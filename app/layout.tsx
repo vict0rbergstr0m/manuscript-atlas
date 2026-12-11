@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 /** Reading the book, looking things up, and running the project. */
 const navigation: [string, [href: string, label: string][]][] = [
-  ["Book", [["/", "Manuscript"], ["/story", "Story"], ["/prose", "Prose"]]],
+  ["Book", [["/", "Manuscript"], ["/story", "Story"], ["/prose", "Prose"], ["/map", "Map"]]],
   ["Reference", [["/characters", "Characters"], ["/places", "Locations"], ["/glossary", "Glossary"], ["/bible", "Bible"]]],
   ["Project", [["/updates", "Updates"], ["/manuscripts", "Open manuscript"]]],
 ];
