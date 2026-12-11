@@ -3,7 +3,6 @@ import { ranksOf } from "./detail";
 import { keepOnSheet } from "./labels";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
-import { connect, unionOutline } from "./union";
 import { cellsPath, cellsWhere, coastSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import type { CityMap, Glyph, Label, LogEntry, MapInput, Marker, Spot } from "./types";
@@ -44,13 +43,21 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const kids = lay.tree.descendants(c.id)
     .map((id) => lay.tree.byId.get(id))
     .filter((p): p is NonNullable<typeof p> => !!p && !p.hidden && isInner(p.type));
-  let hull = outlines.get(c.id) ?? lay.hulls.get(c.id);
+  const hull = outlines.get(c.id) ?? [];
   const walled = lay.hulls.has(c.id);
-  if (!hull && c.blobs.length > 1) hull = unionOutline(connect(c.blobs.map((b, i) => (i ? b : { ...b, r: Math.max(24, b.r) })))) ?? undefined;
-  if (!hull) { hull = []; for (let a = 0; a < 16; a++) hull.push([c.x + Math.cos((a * Math.PI) / 8) * 24, c.y + Math.sin((a * Math.PI) / 8) * 24]); }
   const wall = hull.map((p) => toV(...p)), wallRegion = region(wall);
+  if (!hull.length) log.push({ level: "warn", text: `${c.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.` });
   const cityAuto: Record<string, { x: number; y: number }> = {};
   const stable: Map<string, Pt> = new Map();
+  function suggestedPoint(wanted: Pt): Pt | undefined {
+    let best: Pt | undefined, distance = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (e[i] < 0 || !wallRegion.has(...pts[i])) continue;
+      const d = Math.hypot(pts[i][0] - wanted[0], pts[i][1] - wanted[1]);
+      if (d < distance) { distance = d; best = pts[i]; }
+    }
+    return best;
+  }
   const worldPoint = (p: { id: string; x?: number; y?: number }): Pt | undefined =>
     p.x !== undefined && p.y !== undefined ? toV(p.x, p.y) : undefined;
 
@@ -63,7 +70,8 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     const angle = direction ? directionAngle[direction] * Math.PI / 180 :
       ((index / Math.max(1, districts.length)) * Math.PI * 2) - Math.PI / 2;
     const radius = districts.length === 1 ? 150 : 145 + (idNum(district.id) % 25);
-    const point: Pt = [ctr[0] + Math.cos(angle) * radius, ctr[1] + Math.sin(angle) * radius * 0.72];
+    const point = suggestedPoint([ctr[0] + Math.cos(angle) * radius, ctr[1] + Math.sin(angle) * radius * 0.72]);
+    if (!point) return;
     stable.set(district.id, point);
     cityAuto[district.id] = { x: +(districtWorldX(point[0])).toFixed(4), y: +(districtWorldY(point[1])).toFixed(4) };
   });
@@ -81,14 +89,14 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     const index = siblings.findIndex((sibling) => sibling.id === place.id);
     const angle = ((index / Math.max(1, siblings.length)) * Math.PI * 2) + (idNum(place.id) % 360) * Math.PI / 180;
     const centre = parentPoint ?? ctr;
-    const point: Pt = [clampCity(centre[0] + Math.cos(angle) * 54), clampCity(centre[1] + Math.sin(angle) * 54)];
+    const point = suggestedPoint([clampCity(centre[0] + Math.cos(angle) * 54), clampCity(centre[1] + Math.sin(angle) * 54)]);
+    if (!point) continue;
     stable.set(place.id, point);
     cityAuto[place.id] = { x: +districtWorldX(point[0]).toFixed(4), y: +districtWorldY(point[1]).toFixed(4) };
   }
 
   function clampCity(value: number) { return Math.max(20, Math.min(W - 20, value)); }
   const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(pts[i][0], pts[i][1]) ? 1 : 0));
-  for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 40) e[i] = Math.max(e[i], 0.05);
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 
   // rivers and roads carried over from the world map
@@ -113,8 +121,9 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   }
 
   // main streets: each gate to the market square over the city's own cells
-  const plaza = del.find(...ctr), street = new Uint8Array(n), bridges: Spot[] = [];
+  const plazaPoint = suggestedPoint(ctr), plaza = plazaPoint ? del.find(...plazaPoint) : -1, street = new Uint8Array(n), bridges: Spot[] = [];
   for (const g of gates) {
+    if (plaza < 0) continue;
     const a = del.find(g.x + (ctr[0] - g.x) * 0.08, g.y + (ctr[1] - g.y) * 0.08);
     const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
     D[a] = 0; q.push(0, a);
@@ -146,7 +155,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
 
   // districts claim the ground inside the walls nearest to them
   const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as (typeof kids[number] | undefined) },
-    ...districts.map((district) => { const point = stable.get(district.id) ?? ctr; return { x: point[0], y: point[1], p: district }; })];
+    ...districts.flatMap((district) => { const point = stable.get(district.id); return point ? [{ x: point[0], y: point[1], p: district }] : []; })];
   const region_ = new Int16Array(n).fill(-1);
   for (let i = 0; i < n; i++) if (inside[i]) {
     let b = 0, bd = Infinity;
@@ -224,7 +233,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const markers: Marker[] = [{ id: c.id, x: ctr[0], y: ctr[1], icon: icons[c.type], scale: 2 }];
   const labels: Label[] = [];
   for (const d of dseeds.slice(1)) labels.push({ id: d.p!.id, text: d.p!.name, x: f1(d.x), y: f1(d.y), kind: "district" });
-  for (const k of kids) if (k.type !== "district" && k.type !== "room") {
+  for (const k of kids) if (k.type !== "district" && k.type !== "room" && stable.has(k.id)) {
     const point = stable.get(k.id) ?? (k.x !== undefined && k.y !== undefined ? toV(k.x, k.y) : ctr);
     const [x, y] = point;
     markers.push({ id: k.id, x: f1(x), y: f1(y), icon: icons[k.type] ?? (k.type === "building" ? "g-building" : "g-district"), scale: 1.7, ...(cityAuto[k.id] ? { auto: true } : {}) });

@@ -1,5 +1,5 @@
 import { polygonArea } from "d3-polygon";
-import { W, chain, coastLines, dist, f1, nearestOnOutline, region, round1, segDist, type Pt } from "./geometry";
+import { W, chain, coastLines, dist, f1, region, round1, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { ranksOf } from "./detail";
 import { keepOnSheet } from "./labels";
@@ -64,7 +64,6 @@ function solve(input: MapInput): Solved {
   const sentence = (text: string) => text.startsWith("an unnamed ") ? text[0].toUpperCase() + text.slice(1) : text;
   const rule = (text: string) => log.push({ level: "rule", text: sentence(text) });
   const warn = (text: string) => log.push({ level: "warn", text: sentence(text) });
-  const km = (px: number) => `${Math.max(1, Math.round(px * kmPx))} km`;
 
   const P = lay.placed, byId = lay.byId, settle = lay.settle;
   const terr = P.filter((p) => isTerrain(p.type)), sets = P.filter((p) => isSettlement(p.type)), inner = P.filter((p) => isInner(p.type));
@@ -73,13 +72,6 @@ function solve(input: MapInput): Solved {
 
   for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
   for (const p of P) if (p.blobs.length > 1) rule(`${p.name} is shaped from ${p.blobs.length} blobs.`);
-  const hullList = [...lay.hulls.entries()];
-  for (const s of sets) {
-    if (!lay.hulls.has(s.id)) continue;
-    const ks = lay.tree.descendants(s.id).filter((id) => { const t = byId.get(id)?.type; return !!t && (isInner(t) || isSettlement(t)); });
-    if (ks.length) rule(`${s.name} holds ${ks.map(nameOf).join(", ")}, so its ${s.type === "city" ? "walls were" : "palisade was"} drawn around them.`);
-  }
-
   // elevation, forest and marsh weight from terrain places
   const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -120,57 +112,31 @@ function solve(input: MapInput): Solved {
     }
     return total / weight;
   };
-  const islandCities = new Set(sets.filter((s) => e[del.find(s.x, s.y)] < 0).map(({ id }) => id));
   for (const s of sets) {
     if (!["city", "town", "port"].includes(s.type)) continue;
     const anchors = lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id));
     const circles = [...s.blobs.map((b, i) => ({ ...b, r: i ? b.r : Math.max(26, b.r) })),
       ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: 18 }; })];
-    const outline = settlementOutline(circles, s.id, S, elevation, !islandCities.has(s.id));
+    const outline = settlementOutline(circles, s.id, S, elevation);
     if (outline) {
       outlines.set(s.id, outline);
       if (lay.hulls.has(s.id)) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
       rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
+    } else {
+      lay.hulls.delete(s.id); lay.regions.delete(s.id);
+      warn(`${s.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.`);
     }
   }
-  for (const s of drawn) { const ci = del.find(s.x, s.y); if (e[ci] < 0 && !settle.has(s.id)) rule(`${s.name} stood in open water, so an island was raised under it.`); }
-
-  // ports pull the sea to them
-  for (const s of sets.filter((s) => s.type === "port")) {
-    let best = -1, bd = 230;
-    for (let i = 0; i < n; i++) if (e[i] < 0) { const d = Math.hypot(pts[i][0] - s.x, pts[i][1] - s.y); if (d < bd) { bd = d; best = i; } }
-    if (best < 0) { warn(`${s.name} is a port but no sea or lake is near. Add one or move it.`); continue; }
-    if (bd > 24) {
-      const [ax, ay] = pts[best], ex = s.x + ((ax - s.x) / bd) * 13, ey = s.y + ((ay - s.y) / bd) * 13;
-      for (let i = 0; i < n; i++) { const d = segDist(pts[i][0], pts[i][1], ex, ey, ax, ay); if (d < 12 + 6 * fbm(pts[i][0] / 20, pts[i][1] / 20, S + 3)) e[i] = Math.min(e[i], -0.05); }
-      rule(`${s.name} is a port, so an inlet was cut ${km(bd)} inland to reach it.`);
-    }
-  }
-
-  // settlements and walled ground are dry land
-  for (const s of drawn) {
-    const ci = del.find(s.x, s.y);
-    const submerged = e[ci] < 0;
-    e[ci] = Math.max(e[ci], 0.06);
-    if (submerged && isSettlement(s.type) && s.type !== "port") for (const m of nb[ci]) e[m] = Math.max(e[m], 0.05);
-  }
-  for (const s of sets) if (s.type !== "port") for (const b of s.blobs.slice(1)) for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - b.x, pts[i][1] - b.y) <= b.r) e[i] = Math.max(e[i], 0.05);
+  const hullList = [...lay.hulls.entries()];
   for (const [id] of hullList) {
-    const settlement = byId.get(id)!;
-    if (settlement.type === "port") continue;
-    if (!islandCities.has(id)) continue;
-    const rg = lay.regions.get(id)!, outline = rg.points, salt = idNum(id);
-    const xs = outline.map(([x]) => x), ys = outline.map(([, y]) => y);
-    const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 40;
-    let raised = false;
-    for (let i = 0; i < n; i++) {
-      const [x, y] = pts[i];
-      if (e[i] >= 0 || x < x0 || x > x1 || y < y0 || y > y1) continue;
-      const inside = rg.has(x, y), distance = inside ? 0 : nearestOnOutline(outline, x, y).d;
-      const margin = 14 + 36 * fbm(x / 43 + salt, y / 43, S + 71);
-      if (inside || distance < margin) { e[i] = 0.03; raised = true; }
+    const s = byId.get(id)!;
+    const ks = lay.tree.descendants(id).filter((child) => { const t = byId.get(child)?.type; return !!t && (isInner(t) || isSettlement(t)); });
+    if (ks.length) rule(`${s.name} holds ${ks.map(nameOf).join(", ")}, so its ${s.type === "city" ? "walls were" : "palisade was"} drawn around them.`);
+  }
+  for (const s of sets.filter((s) => s.type === "port")) {
+    if (!pts.some(([x, y], i) => e[i] < 0 && Math.hypot(x - s.x, y - s.y) < 28)) {
+      warn(`${s.name} is a port but no sea or lake is near. Add one or move it.`);
     }
-    if (raised) rule(`Ground was raised around ${settlement.name} where its walls meet water.`);
   }
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 

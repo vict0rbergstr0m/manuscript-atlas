@@ -125,3 +125,9 @@ Seen on the author's book: Collis Regis was never placed by hand, so it got an a
 - **Terrain sense:** auto spots for settlements avoid water and steep ground; terrain auto spots stay inside their parent.
 - **Showing it:** auto-placed markers look provisional (faded, dashed ring). Their card has "Pin here", and the list has "Pin all suggested spots", which save them as real positions.
 - **Multi-select:** on the Map page, a drag with Shift (or a "Select" mode button) draws a box, and Shift-click adds or removes one marker. The selection card lists what is chosen, with "Remove from map" (unplace locations, delete unnamed features and roads), "Move together" by dragging any selected marker, and "Pin" for auto-placed ones. Esc clears. Removing many asks once, naming how many places, features and roads will go.
+
+## Terrain-preserving settlements (2026-12-11, supersedes island raising and port inlets)
+
+- Cities should have substantial, uneven footprints rather than thin growth or circular walls.
+- Settlements form on existing land only. They never alter elevation, raise islands, or cut inlets; coasts and rivers stay unchanged.
+- A marker dropped in water stays where the author put it. The city grows on nearby land, or shows a warning when no land is close enough. The detailed city view must not invent a circular fallback or dry ground under the marker.

@@ -57,14 +57,14 @@ describe("map-gen world", () => {
     }
   });
 
-  it("raises an island under a settlement dropped in the sea", () => {
+  it("keeps the terrain unchanged under a settlement dropped in the sea", () => {
     const inp: MapInput = { seed: 5, widthKm: 400, places: [
       { id: "sea", name: "Deep Sea", type: "sea", x: 50, y: 50, reach: 30 },
       { id: "v", name: "Lonely", type: "village", x: 50, y: 50 },
     ] };
     const w = buildWorld(inp);
-    expect(w.log.some((l) => l.text === "Lonely stood in open water, so an island was raised under it.")).toBe(true);
-    expect(inWater(w.areas.water, 500, 350)).toBe(false);
+    expect(w.areas.water).toEqual(buildWorld({ ...inp, places: inp.places.slice(0, 1) }).areas.water);
+    expect(inWater(w.areas.water, 500, 350)).toBe(true);
     expect(inWater(w.areas.water, 380, 350)).toBe(true);
   });
 
@@ -90,26 +90,39 @@ describe("map-gen world", () => {
     expect(polygonContains(expanded.walls.find(({ placeId }) => placeId === "city")!.points, [530, 357])).toBe(true);
   });
 
-  it("raises an irregular local shore beyond a city placed in deep water", () => {
+  it("keeps an offshore marker and warns instead of creating land or a fallback city", () => {
     const sea: MapPlace = { id: "sea", name: "Sea", type: "sea", x: 50, y: 50, reach: 30 };
     const base = solveWorld({ seed: 5, widthKm: 400, places: [sea] });
     const withCity = solveWorld({ seed: 5, widthKm: 400, places: [sea, { id: "city", name: "City", type: "city", x: 50, y: 50 }] });
-    const wall = withCity.world.walls.find(({ placeId }) => placeId === "city")!.points;
-    const raisedOutside = withCity.mesh.pts.filter(([x, y], i) => base.water[i] && !withCity.water[i] && !polygonContains(wall, [x, y]));
-    expect(raisedOutside.length).toBeGreaterThan(5);
-    expect(raisedOutside.every(([x, y]) => Math.hypot(x - 500, y - 350) < 90)).toBe(true);
-    expect(withCity.water[withCity.mesh.del.find(500, 350)]).toBe(0);
-    expect(withCity.water[withCity.mesh.del.find(400, 350)]).toBe(1);
-    expect(withCity.world.log.some(({ text }) => text.includes("Ground was raised around City"))).toBe(true);
+    expect(withCity.e).toEqual(base.e);
+    expect(withCity.water).toEqual(base.water);
+    expect(withCity.world.markers.find(({ id }) => id === "city")).toMatchObject({ x: 500, y: 350 });
+    expect(withCity.world.walls).toEqual([]);
+    expect(withCity.world.log.some(({ level, text }) => level === "warn" && text.includes("no nearby land"))).toBe(true);
+    const detail = buildCity({ seed: 5, widthKm: 400, places: [sea, { id: "city", name: "City", type: "city", x: 50, y: 50 }] }, "city")!;
+    expect(detail.wall).toEqual([]);
+    expect(detail.blocks).toEqual([]);
+    expect(detail.log.some(({ level, text }) => level === "warn" && text.includes("no nearby land"))).toBe(true);
+    expect(inWater(detail.areas.water, 500, 350)).toBe(true);
   });
 
   it("grows a visibly non-convex city rather than another rounded hull", () => {
     const sources = [{ x: 500, y: 350, r: 26 }];
-    const outline = settlementOutline(sources, "city", 5, () => 0.3, true)!;
+    const outline = settlementOutline(sources, "city", 5, () => 0.3)!;
     const area = Math.abs(polygonArea(outline)), hullArea = Math.abs(polygonArea(polygonHull(outline)!));
     expect(area / hullArea).toBeLessThan(0.97);
-    expect(outline).toEqual(settlementOutline(sources, "city", 5, () => 0.3, true));
-    expect(outline).not.toEqual(settlementOutline(sources, "city", 6, () => 0.3, true));
+    expect(area).toBeGreaterThan(Math.PI * 26 ** 2 * 0.8);
+    expect(outline).toEqual(settlementOutline(sources, "city", 5, () => 0.3));
+    expect(outline).not.toEqual(settlementOutline(sources, "city", 6, () => 0.3));
+  });
+
+  it.each([1, 5, 11, 42])("keeps a substantial filled footprint across seeds (%s)", (seed) => {
+    const outline = settlementOutline([{ x: 500, y: 350, r: 26 }], "city", seed, () => 0.3)!;
+    const area = Math.abs(polygonArea(outline));
+    const width = Math.max(...outline.map(([x]) => x)) - Math.min(...outline.map(([x]) => x));
+    const height = Math.max(...outline.map(([, y]) => y)) - Math.min(...outline.map(([, y]) => y));
+    expect(area).toBeGreaterThan(Math.PI * 26 ** 2 * 0.8);
+    expect(area / (width * height)).toBeGreaterThan(0.55);
   });
 
   it.each(["city", "town", "port"] as const)("uses the grown footprint for a %s's detailed map", (type) => {
@@ -120,14 +133,35 @@ describe("map-gen world", () => {
 
   it("grows along the literal coastline and away from steep ground", () => {
     const sources = [{ x: 495, y: 350, r: 26 }];
-    const coast = settlementOutline(sources, "city", 5, (x) => x >= 500 ? -0.5 : 0.3, true)!;
+    const coast = settlementOutline(sources, "city", 5, (x) => x >= 500 ? -0.5 : 0.3)!;
     const east = Math.max(...coast.map(([x]) => x)), west = Math.min(...coast.map(([x]) => x));
     expect(east).toBeLessThan(501);
     expect(east).toBeGreaterThan(498);
     expect(495 - west).toBeGreaterThan((east - 495) * 2);
-    const mountain = settlementOutline(sources, "city", 5, (x) => 0.3 + Math.max(0, x - 500) * 0.12, true)!;
-    const plain = settlementOutline(sources, "city", 5, () => 0.3, true)!;
+    const mountain = settlementOutline(sources, "city", 5, (x) => 0.3 + Math.max(0, x - 500) * 0.12)!;
+    const plain = settlementOutline(sources, "city", 5, () => 0.3)!;
     expect(Math.max(...mountain.map(([x]) => x))).toBeLessThan(Math.max(...plain.map(([x]) => x)) - 5);
+  });
+
+  it("grows on nearby land when the marker is in water, without building across the sea", () => {
+    const outline = settlementOutline([{ x: 505, y: 350, r: 26 }], "city", 5, (x) => x >= 500 ? -0.5 : 0.3)!;
+    expect(outline).not.toBeNull();
+    expect(Math.max(...outline.map(([x]) => x))).toBeLessThan(501);
+    expect(Math.abs(polygonArea(outline))).toBeGreaterThan(500);
+  });
+
+  it.each(["city", "town", "port", "village", "castle"] as const)("never changes elevation, coastlines or rivers for a %s, including its blobs", (type) => {
+    const terrain: MapPlace[] = [
+      { id: "sea", name: "Sea", type: "sea", x: 40, y: 50, reach: 25 },
+      { id: "hills", name: "Hills", type: "hills", x: 70, y: 50, reach: 10 },
+    ];
+    const input: MapInput = { seed: 5, widthKm: 400, places: terrain };
+    const base = solveWorld(input);
+    const city = solveWorld({ ...input, places: [...terrain, { id: "city", name: "City", type, x: 50, y: 50, blobs: [{ x: 45, y: 50, reach: 3 }] }] });
+    expect(city.e).toEqual(base.e);
+    expect(city.water).toEqual(base.water);
+    expect(city.world.coast).toEqual(base.world.coast);
+    expect(city.world.rivers).toEqual(base.world.rivers);
   });
 
   it("does not reclaim water around a city placed on an existing shore", () => {
@@ -539,7 +573,7 @@ describe("map-gen unnamed features", () => {
     expect(canRouteRoad(inp, "celum", "waiting")).toBe(false);
     expect(canRouteRoad(inp, "celum", "shore")).toBe(true);
     expect(canRouteRoad(inp, "celum", "celum")).toBe(false);
-    // A settlement can raise land at a sea marker, but the sea is still not a road endpoint.
+    // Neither sea markers nor offshore settlements are road endpoints.
     expect(canRouteRoad(inp, "sea", "island")).toBe(false);
     const waterRoad = buildWorld({ ...inp, roads: [{ id: "r", fromId: "sea", toId: "celum" }] });
     expect(waterRoad.roads.some((road) => road.roadId === "r")).toBe(false);
@@ -580,11 +614,11 @@ describe("map-gen blobs", () => {
     expect(buildWorld(bay("sea")).log.some((l) => l.text.includes("blobs"))).toBe(false);
   });
 
-  it("lets a blob of a sea pull a port's coast to it", () => {
+  it("lets sea blobs move the coast without a port cutting an inlet", () => {
     const port: MapPlace = { id: "p", name: "Quay", type: "port", x: 50, y: 50 };
     const plain = buildWorld({ seed: 7, widthKm: 400, places: [{ id: "t", name: "The Reach", type: "sea", x: 30, y: 50, reach: 5 }, port] });
     const shaped = buildWorld({ seed: 7, widthKm: 400, places: [{ id: "t", name: "The Reach", type: "sea", x: 30, y: 50, reach: 5, blobs: [{ x: 48, y: 50, reach: 4 }] }, port] });
-    expect(plain.log.some((l) => l.text.includes("an inlet was cut"))).toBe(true);
+    expect(plain.log.some((l) => l.text.includes("no sea or lake is near"))).toBe(true);
     expect(shaped.log.some((l) => l.text.includes("an inlet was cut"))).toBe(false);
   });
 
