@@ -316,7 +316,8 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   // follows those. It may not define the author's records itself.
   const { added, merged, removed } = context.authorEdits;
   const characters = new Set([...book.characters, ...added.characters].map(({ id }) => id));
-  const locations = new Set([...context.locations.map(({ id }) => id), ...[...Object.keys(merged), ...removed]
+  // A place known only from scene labels is no location yet, so scenes cannot point at it; the places proposals can.
+  const locations = new Set([...context.locations.filter(({ label }) => !label).map(({ id }) => id), ...[...Object.keys(merged), ...removed]
     .flatMap((key) => key.startsWith("location:") ? [key.slice("location:".length)] : [])]);
   const categories = new Set(context.categories.map(({ id }) => id));
   const ownIds = new Set(book.plotlines.map(({ id }) => id));
@@ -494,24 +495,30 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   });
 }
 
-/** Proposed types and parents: known locations only, a parent that exists, and no place inside itself. */
+/** Proposed types, parents and conditions: known places only, a parent that exists, no place inside itself, conditions that name a quote and another place. */
 function checkPlaces(book: BookOutput, context: RunContext, report: (at: (string | number)[], message: string) => void) {
   const known = new Map(context.locations.map((location) => [location.id, location]));
   const parents = new Map(context.locations.map(({ id, parentId }) => [id, parentId]));
   const seen = new Set<string>();
   const proposals = book.locations ?? [];
-  proposals.forEach(({ id, type, parentId }, index) => {
+  proposals.forEach(({ id, type, parentId, conditions }, index) => {
     const at = ["locations", index];
-    if (!known.has(id)) return report([...at, "id"], `"${id}" is not a location in context.json. You cannot add locations; leave it out.`);
+    if (!known.has(id)) return report([...at, "id"], `"${id}" is not a location or place in context.json. You cannot add places; leave it out.`);
     if (seen.has(id)) report([...at, "id"], `The location "${id}" is listed twice.`);
     seen.add(id);
-    if (type === undefined && parentId === undefined) report(at, `Give a type or a parentId for "${id}", or leave it out.`);
+    if (type === undefined && parentId === undefined && !conditions?.length) report(at, `Give a type, a parentId or conditions for "${id}", or leave it out.`);
     // What the author chose stays; the app shows the proposal as not applied, so it is not an error.
     const set = new Set(known.get(id)!.authorSet);
     if (parentId !== undefined && !set.has("parentId")) {
-      if (!known.has(parentId)) return report([...at, "parentId"], `"${parentId}" is not a location in context.json. Use the ID of an existing location, or leave the parent out.`);
+      if (!known.has(parentId)) return report([...at, "parentId"], `"${parentId}" is not a location or place in context.json. Use the ID of one that is, or leave the parent out.`);
       parents.set(id, parentId);
     }
+    conditions?.forEach((condition, position) => {
+      const where = [...at, "conditions", position];
+      if (condition.to === id) report([...where, "to"], `"${id}" cannot be measured from itself.`);
+      else if (!known.has(condition.to)) report([...where, "to"], `"${condition.to}" is not a location or place in context.json. Measure from one that is, or leave the condition out.`);
+      if (!condition.quote) report([...where, "quote"], "Give the words of the text the condition rests on.");
+    });
   });
   // Walk the tree as it would be, so a loop through several places is found too.
   proposals.forEach(({ id, parentId }, index) => {

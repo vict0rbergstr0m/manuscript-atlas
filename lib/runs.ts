@@ -5,6 +5,7 @@ import { queueWrite, readOptionalFile, writeJsonFile, WriteConflict } from "./at
 import { categoriesHash } from "./categories-hash";
 import { projectFileTexts } from "./chapter-inventory";
 import { chapterStates, readProject } from "./project-setup";
+import { buildPlaces } from "./places";
 import { checkRun, sha256, type Problem } from "./run-check";
 import { findingsFileSchema, findingsPath, isProseKind } from "./schema/findings";
 import { analysisSchema, layerPaths } from "./schema/layers";
@@ -12,7 +13,7 @@ import { readerMarkdown } from "./reader-text";
 import { merge, sameValue, splitTitles } from "./schema/merge";
 import { authorPlaceFields, buildAnalysis } from "./schema/run-apply";
 import { conflictId, reviewRun, settleConflicts } from "./schema/run-diff";
-import { requestSchema, runGuides, runIdPattern, type RunKind, type RunRequest } from "./schema/run";
+import { requestSchema, runGuides, runIdPattern, type RunContext, type RunKind, type RunRequest } from "./schema/run";
 import { diffParagraphs, formatDiff, readerLines } from "./text-diff";
 import { readRegularFile } from "./vault";
 
@@ -153,6 +154,9 @@ function prompt(request: RunRequest, runDirectory: string, appDirectory: string)
     required.length
       ? `3. Write these ${required.length} chapters from the copies named under "read" in request.json: ${required.map(({ id }) => id).join(", ")}.`
       : "3. No chapter text changed. Do not write chapter files unless a scene must change; refit the whole-book records to the categories.",
+    ...(request.places ? [
+      `   This run covers the places too: read every chapter copy named under \"read\" in request.json, whether or not it is listed above, and propose \`locations\` (types, parents and conditions, each condition with its quote) as \"Place types and parents\" and \"Place conditions\" in the guide describe. You may use the IDs of places marked \"label\" in context.json. Without chapter changes, write no chapter files and keep every other record from context.json \"previous\" as it is.`,
+    ] : []),
     ...(backfill.length ? [
       `   The text of these is unchanged: ${backfill.map(({ id }) => id).join(", ")}. Keep their records from context.json \"previous\" and add the story details, with a storyDay or storyPeriod for every scene (see \"Story details\" in the guide). Then complete threads, facts, and objects from the whole book.`,
     ] : []),
@@ -176,6 +180,8 @@ export type RunPlan = {
   prompt: (request: RunRequest, runDirectory: string, appDirectory: string) => string;
   /** Update runs: add what changed since the last analysis. */
   diffs?: boolean;
+  /** The agent also reads the whole book for place types, parents and conditions. */
+  places?: boolean;
   /** Folders the agent writes into, under the run folder. */
   output: string[];
 };
@@ -255,6 +261,7 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
       contextHash: sha256(context),
       categoriesHash: categoriesHash(setup.categories),
       chapters: listed,
+      ...(plan.places ? { places: true } : {}),
     };
     for (const guide of ["common", runGuides[kind]]) {
       await write(`${guide}.md`, await readRegularFile(path.join(process.cwd(), "docs", "agent", `${guide}.md`)));
@@ -273,8 +280,11 @@ export function validateCommand(runDirectory: string, appDirectory: string) {
   return `   npm --prefix ${JSON.stringify(appDirectory)} run --silent atlas -- validate ${JSON.stringify(runDirectory)}`;
 }
 
-/** `backfill` also has unchanged chapters read again to add the story details, which costs a full read. */
-export function prepareRun(masterPath: string, kind: "initial" | "update", now = new Date(), { backfill = false } = {}) {
+/**
+ * `backfill` also has unchanged chapters read again to add the story details, which costs a full read.
+ * `places` has the agent read the whole book for place types, parents and conditions, even with no chapter changed.
+ */
+export function prepareRun(masterPath: string, kind: "initial" | "update", now = new Date(), { backfill = false, places = false } = {}) {
   return queueWrite(async () => {
     const status = await updateStatus(masterPath);
     const { setup, analysis, author, raw } = status;
@@ -285,7 +295,7 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
     }
     if (!full && !status.analysed) throw new RunError("There is no analysis yet. Prepare the first run instead.");
     const again = new Set(!full && backfill ? status.lackingStory.map(({ id }) => id) : []);
-    if (!full && !status.changed.length && !status.categoriesChanged && !again.size) {
+    if (!full && !status.changed.length && !status.categoriesChanged && !again.size && !places) {
       throw new RunError("Nothing changed since the analysis, so there is nothing to update.");
     }
 
@@ -307,16 +317,21 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
         };
       },
       diffs: !full,
+      places: places && !full,
       output: ["out/chapters"],
       prompt,
       context: {
         categories: setup.categories,
         guidance: setup.guidance,
         dismissedFindings: author.findingStatus,
-        locations: (data.map?.locations ?? []).map(({ id, name, aliases, type, parentId }) => {
-          const authorSet = [...authorPlaceFields(author).get(id) ?? []];
-          return { id, name, aliases, type, parentId, ...(authorSet.length ? { authorSet } : {}) };
-        }),
+        locations: [
+          ...(data.map?.locations ?? []).map(({ id, name, aliases, type, parentId, conditions }) => {
+            const authorSet = [...authorPlaceFields(author).get(id) ?? []];
+            return { id, name, aliases, type, parentId, conditions, ...(authorSet.length ? { authorSet } : {}) };
+          }),
+          // Places that so far only appear as scene labels: a proposal for one makes it a location.
+          ...[...buildPlaces(data).places.values()].filter(({ mapLocationId }) => !mapLocationId).map(({ id, name }) => ({ id, name, label: true })),
+        ],
         authorEdits: { overrides: author.overrides, added: author.added, removed: author.removed, merged: author.merged,
           timeline: author.timeline },
         // Colours and portraits are the author's alone.
@@ -326,6 +341,9 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
     });
   });
 }
+
+/** The places of a run's context that so far only appear as scene labels, by ID. */
+const labelNames = (context?: RunContext) => new Map((context?.locations ?? []).filter(({ label }) => label).map(({ id, name }) => [id, name]));
 
 export async function findRun(masterPath: string, id: string) {
   const run = (await listRuns(masterPath)).find((entry) => entry.request.id === id);
@@ -355,7 +373,7 @@ export async function loadRun(masterPath: string, id: string) {
   const check = await checkRun(directory);
   result.problems = check.problems;
   if (check.output) {
-    const next = analysisSchema.parse(buildAnalysis(raw, run.request, check.output, new Date().toISOString(), authorPlaceFields(author)));
+    const next = analysisSchema.parse(buildAnalysis(raw, run.request, check.output, new Date().toISOString(), authorPlaceFields(author), labelNames(check.context)));
     result.review = reviewRun(setup, author, analysisSchema.parse(raw), next, check.output.book.retired, check.output.book.locations);
   }
   return result;
@@ -390,7 +408,7 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
         : "The output has problems, so it was not applied.");
     }
 
-    const next = buildAnalysis(raw, run.request, check.output, now.toISOString(), authorPlaceFields(author));
+    const next = buildAnalysis(raw, run.request, check.output, now.toISOString(), authorPlaceFields(author), labelNames(check.context));
     const parsed = analysisSchema.parse(next);
     const { conflicts } = reviewRun(setup, author, analysisSchema.parse(raw), parsed, check.output.book.retired, check.output.book.locations);
     const backup = await backUp(masterPath, "apply", now, [

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, featureInput, joinTarget, settlementTypes, toCity, toWorld, ZOOM, type MapInput } from "../../lib/map-gen";
+import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, clampInto, defaultReach, featureInput, joinTarget, settlementTypes, toCity, toWorld, ZOOM, type MapInput } from "../../lib/map-gen";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
+import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
 import { featureTypes, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
@@ -94,6 +95,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const [roadId, selectRoad] = useState<string>();
   const [roadMode, setRoadMode] = useState(false);
   const [roadFrom, setRoadFrom] = useState<string>();
+  /** The place being dragged, from the list or on the map. */
+  const [carrying, setCarrying] = useState<string>();
   const [promoting, setPromoting] = useState<{ id: string; name: string }>();
   const [pendingFeatures, setPendingFeatures] = useState<{ base: MapFeature[]; next: MapFeature[] }>();
   const [query, setQuery] = useState("");
@@ -114,13 +117,15 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const extra = featureInput(featureList, mappedPlaceId);
     return {
       seed, widthKm, ...(heightKm ? { heightKm } : {}),
-      places: [...list.flatMap(({ id, name, type, parentId, x, y, reach, blobs }) => type ? [{
-        id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}), ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}),
+      places: [...list.flatMap(({ id, name, type, parentId, x, y, reach, blobs, conditions }) => type ? [{
+        id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}), ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}), ...(conditions?.length ? { conditions } : {}),
       }] : []), ...extra.places],
       roads: extra.roads,
     };
   }, [list, seed, widthKm, heightKm, featureList]);
   const world = useMemo(() => buildWorld(input), [input]);
+  // While a place with conditions is dragged, the ground that meets them is shaded.
+  const zone = useMemo(() => carrying ? allowedZone(input, carrying) : null, [input, carrying]);
   // A place that is not a placed city, town or port has no map of its own, and the world shows instead.
   const city = useMemo(() => cityId ? buildCity(input, cityId) : null, [input, cityId]);
   const cityPlace = city ? byId.get(cityId!) : undefined;
@@ -253,6 +258,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         message = `Now inside ${byId.get(target)?.name ?? "it"}`;
       }
     }
+    // Dropping outside what the text says is allowed, and says so.
+    const gaps = conditionGaps(input, id, x, y);
+    if (gaps.length) message += ` ${gaps.join(" ")}`;
     setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x, y } } });
     selectPlace(id);
     const saved = await send("/map-places", { placeId: id, x, y, parentId }, message);
@@ -469,7 +477,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
-    reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined}
+    reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={setCarrying}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onRoadMode={toggleRoadMode} onPickRoadEnd={pickRoadEnd}
     blobs={blobSpots} onMoveBlob={moveBlob}
@@ -494,6 +502,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             {edit.notice.text}{edit.notice.conflict && <> <button type="button" className="quiet-button" onClick={edit.reload}>Refresh data</button></>}
           </p>}
       </div>
+      {carrying && zone && !city && (
+        <p className="map-notice" role="status">
+          {byId.get(carrying)?.name}: the shaded ground meets what the text says about it.{zone.cells === 0 && " No ground meets all of it."} You can still drop it elsewhere.
+        </p>
+      )}
 
       {selectedFeature ? (
         <section className="panel map-place-card" id="map-place-card" aria-label="Selected unnamed feature">
@@ -565,6 +578,20 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               </label>
             )}
             {blobControls}
+            {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
+              <ul className="map-conditions" role="list" aria-label="Conditions from the text">
+                {selectedPlace.conditions.map((condition, index) => {
+                  const check = world.conditionChecks.find((entry) => entry.placeId === selectedPlace.id && entry.index === index);
+                  return (
+                    <li key={index} data-ok={check?.ok ?? undefined}>
+                      <span aria-label={check?.ok ? "Met" : check?.ok === false ? "Not met" : "Not measured"}>{check?.ok ? "✓" : check?.ok === false ? "⚠" : "–"}</span>
+                      <span>{describeCondition(condition, nameOf(condition.to))}</span>
+                      {check?.ok !== true && check && <small className="muted">{check.text}</small>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {chapters && <PlaceAppearances chapters={chapters} />}
             {canOpen && <div className="map-edit-buttons"><Link className="map-control" href={cityHref(selectedPlace.id)}>Open city map</Link></div>}
             {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
@@ -631,7 +658,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             return (
               <li key={place.id} data-status={state} data-locked={locked || undefined} data-context={(filtering && !matched.has(place.id)) || undefined} aria-current={place.id === placeId}
                 style={{ paddingInlineStart: `${0.3 + (place.depth - (cityPlace?.depth ?? 0)) * 1.1}rem` }}
-                draggable={draggable} onDragStart={draggable ? (event) => startPlaceDrag(event, place.id) : undefined}>
+                draggable={draggable} onDragStart={draggable ? (event) => { startPlaceDrag(event, place.id); setCarrying(place.id); } : undefined}
+                onDragEnd={draggable ? () => setCarrying(undefined) : undefined}>
                 {place.type && <TypeIcon type={place.type} />}
                 <button type="button" onClick={() => pickFromList(place)}>{place.name}</button>
                 {state === "needs-type" && editor?.records ? (

@@ -8,6 +8,7 @@ import { isProseKind } from "../../../../lib/schema/findings";
 import { ProseRun } from "./prose-run";
 import { conflictId, type Conflict, type Section } from "../../../../lib/schema/run-diff";
 import { fieldLabel, showValue, type ValueNames } from "../../../../lib/edit-labels";
+import { buildPlaces } from "../../../../lib/places";
 import { merge } from "../../../../lib/schema/merge";
 import { readProject } from "../../../../lib/project-setup";
 import { ApplyForm, CopyPrompt } from "../../forms";
@@ -26,7 +27,9 @@ async function load(masterPath: string, id: string) {
     const names: ValueNames = {
       categories: entries(setup.categories, ({ id, name }) => [id, name]),
       characters: entries(data.characters, ({ id, name }) => [id, name]),
-      locations: entries(data.map?.locations ?? [], ({ id, name }) => [id, name]),
+      // A place of scene labels has the ID its location would get, so a run that makes it one can name it.
+      locations: { ...entries([...buildPlaces(data).places.values()].filter(({ mapLocationId }) => !mapLocationId), ({ id, name }) => [id, name]),
+        ...entries(data.map?.locations ?? [], ({ id, name }) => [id, name]) },
       chapters: entries(data.chapters, ({ id, title }) => [id, title]),
       scenes: entries(data.scenes, ({ id, title }) => [id, title]),
     };
@@ -122,7 +125,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
                 </li>
               ))}
             </ul>
-          ) : <p>No chapter text changed; this run refits the plots to your categories.</p>}
+          ) : <p>{request.places ? "No chapter text changed; this run is for place types, parents and conditions." : "No chapter text changed; this run refits the plots to your categories."}</p>}
           <p className="muted small">The agent reads copies kept in {run.directory}.</p>
         </section>
 

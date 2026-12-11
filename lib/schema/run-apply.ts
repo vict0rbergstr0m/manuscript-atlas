@@ -6,10 +6,10 @@ type Master = Partial<Manuscript> & { schemaVersion?: number; analysis?: { chapt
 type Scene = Manuscript["scenes"][number];
 export type RunOutput = { book: BookOutput; chapters: Map<string, ChapterOutput> };
 
-export const placeFields = ["type", "parentId"] as const;
+export const placeFields = ["type", "parentId", "conditions"] as const;
 export type PlaceField = typeof placeFields[number];
 
-/** Which of a location's type and parent the author chose (or cleared), by location ID. Added locations are the author's entirely. */
+/** Which of a location's type, parent and conditions the author chose (or cleared), by location ID. Added locations are the author's entirely. */
 export function authorPlaceFields(author: Pick<Author, "overrides" | "map" | "added">) {
   const own = new Map<string, Set<PlaceField>>();
   const mark = (id: string, field: PlaceField) => own.set(id, (own.get(id) ?? new Set()).add(field));
@@ -26,7 +26,7 @@ export function authorPlaceFields(author: Pick<Author, "overrides" | "map" | "ad
  * chapters are carried forward. `previous` is the master's own JSON, so unknown fields survive.
  */
 export function buildAnalysis(previous: Master, request: RunRequest, { book, chapters }: RunOutput, at: string,
-  own: Map<string, Set<PlaceField>> = new Map()) {
+  own: Map<string, Set<PlaceField>> = new Map(), labels: Map<string, string> = new Map()) {
   const retired = new Map(book.retired.map((entry) => [entry.id, entry.replacedBy]));
   const written = new Set([...chapters.values()].flatMap((chapter) => chapter.scenes.map(({ id }) => id)));
   const characterIds = new Set(book.characters.map(({ id }) => id));
@@ -90,17 +90,32 @@ export function buildAnalysis(previous: Master, request: RunRequest, { book, cha
     glossary,
     analysis: { ...previous.analysis, chapters: records, categoriesHash: request.categoriesHash, runId: request.id },
   };
-  // Proposed types and parents go onto locations the master already has, and never over what the author chose.
-  if (proposals?.length && previous.map) {
+  // Proposed types, parents and conditions go onto locations the master already has, and never over what the author chose.
+  // A place known only from scene labels (`labels`, by its place ID) becomes a location named as the label, as the app's own promotion
+  // does: same ID, so the scenes that name it stay linked. Places the author made (`own`) stay the author's.
+  if (proposals?.length && (previous.map || labels.size)) {
+    type Location = NonNullable<Manuscript["map"]>["locations"][number];
     const byId = new Map(proposals.map((proposal) => [proposal.id, proposal]));
-    const locations = previous.map.locations.map((location) => {
+    const apply = (location: Location) => {
       const proposal = byId.get(location.id);
       if (!proposal) return location;
       const changed = { ...location };
       for (const field of placeFields) if (proposal[field] !== undefined && !own.get(location.id)?.has(field)) (changed as Record<string, unknown>)[field] = proposal[field];
       return changed;
-    });
-    next.map = { ...previous.map, locations };
+    };
+    const old = previous.map?.locations ?? [], known = new Set(old.map(({ id }) => id));
+    const created = new Map<string, Location>();
+    const label = (id: string) => {
+      if (!known.has(id) && !created.has(id) && !own.has(id) && labels.has(id)) created.set(id, { id, name: labels.get(id)! });
+    };
+    for (const { id } of proposals) label(id);
+    for (const [id, location] of [...created]) created.set(id, apply(location));
+    // What an applied parent or condition points at must exist too.
+    for (const location of [...old.map(apply), ...created.values()].filter(({ id }) => byId.has(id))) {
+      if (location.parentId) label(location.parentId);
+      for (const { to } of location.conditions ?? []) label(to);
+    }
+    next.map = { ...previous.map, locations: [...old.map(apply), ...created.values()] };
   }
   // A run without these lists had none to keep: the check refuses to drop an existing record.
   for (const [name, list] of Object.entries({ threads, facts, objects })) {

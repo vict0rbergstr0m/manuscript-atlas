@@ -26,7 +26,7 @@ async function attempt<T>(form: FormData, task: (masterPath: string) => Promise<
 
 export async function prepare(_previous: string, form: FormData): Promise<string> {
   const kind = form.get("kind") === "initial" ? "initial" : "update";
-  const result = await attempt(form, (master) => prepareRun(master, kind, new Date(), { backfill: form.get("backfill") === "on" }));
+  const result = await attempt(form, (master) => prepareRun(master, kind, new Date(), { backfill: form.get("backfill") === "on", places: form.get("places") === "on" }));
   if ("error" in result) return result.error;
   revalidatePath("/updates");
   redirect(`/updates/runs/${result.value}`);

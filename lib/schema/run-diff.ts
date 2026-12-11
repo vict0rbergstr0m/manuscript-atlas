@@ -69,7 +69,7 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
     section("Setups and payoffs", previous.threads ?? [], next.threads ?? [], title, gone),
     section("Who knows what", previous.facts ?? [], next.facts ?? [], (record) => record.fact, gone),
     section("Objects", previous.objects ?? [], next.objects ?? [], (record) => record.name, gone),
-    section("Place types and parents", previous.map?.locations ?? [], next.map?.locations ?? [], (record) => record.name, gone),
+    section("Place types, parents and conditions", previous.map?.locations ?? [], next.map?.locations ?? [], (record) => record.name, gone),
     section("Place aliases", aliases(previous), aliases(next), (record) => record.id, gone),
   ].filter(({ added, changed, removed }) => added.length || changed.length || removed.length);
 

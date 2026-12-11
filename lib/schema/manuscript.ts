@@ -2,6 +2,7 @@ import { z } from "zod";
 import { characterLocationsSchema, mapSchema, placeDescriptionSchema } from "./map";
 import { checkPlotlines, plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { factSchema, objectSchema, sceneStoryShape, threadSchema } from "./story";
+import { conditionProblems } from "./conditions";
 import { brokenParents } from "./place-types";
 
 const readingScore = z.object({
@@ -170,6 +171,9 @@ function checkLinks(data: Manuscript) {
   if (locationIds.size !== locations.length) errors.push("Map location IDs must be unique.");
   for (const id of brokenParents(locations)) {
     errors.push(`Map location "${locations.find((location) => location.id === id)!.name}" lies inside a missing place or inside itself.`);
+  }
+  for (const location of locations) {
+    if (location.conditions) for (const problem of conditionProblems(location.id, location.conditions, locationIds)) errors.push(`Map location "${location.name}": ${problem}`);
   }
   for (const chapter of chapters) {
     for (const score of [chapter.readingExperience?.tension, chapter.readingExperience?.pace]) {

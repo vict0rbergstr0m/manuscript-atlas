@@ -5,6 +5,7 @@ import { keepOnSheet } from "./labels";
 import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
+import { checkConditions, withConditionSpots } from "./conditions";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
@@ -15,7 +16,10 @@ export const icons: Record<string, string> = {
 };
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
-export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim };
+export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim;
+  /** The cell each land cell drains to, -1 at water and the sheet's edge. */ down: Int32Array;
+  /** What it costs to walk from a cell to its neighbour, the roads' cost. */ step: (c: number, m: number) => number;
+  /** Km in one sheet px. */ kmPx: number };
 
 // A UI builds the world and then a city from the same input object, so share the work. Inputs are treated as immutable.
 const solved = new WeakMap<MapInput, Solved>();
@@ -25,7 +29,8 @@ export function buildWorld(input: MapInput): World { return solveWorld(input).wo
 export function solveWorld(input: MapInput): Solved {
   const hit = solved.get(input);
   if (hit) return hit;
-  const out = solve(input);
+  // Places with conditions and no spot get one in the zone that meets them, from a first pass without them.
+  const out = solve(withConditionSpots(input, solve));
   solved.set(input, out);
   return out;
 }
@@ -330,7 +335,11 @@ function solve(input: MapInput): Solved {
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
     roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
-    markers, labels: keepOnSheet(labels.concat(land.labels), W, H), autoPlaced: lay.autoPlaced, log,
+    markers, labels: keepOnSheet(labels.concat(land.labels), W, H), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };
-  return { world, lay, mesh, e, fw, water, claim: land.claim };
+  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, down, step: (c, m) => step(c, m), kmPx };
+  const checks = checkConditions(out);
+  log.push(...checks.log);
+  world.conditionChecks = checks.items;
+  return out;
 }

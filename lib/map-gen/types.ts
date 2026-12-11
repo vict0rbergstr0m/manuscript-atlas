@@ -1,3 +1,4 @@
+import type { Condition } from "../schema/conditions";
 import type { MapBlob } from "../schema/map";
 import type { PlaceType } from "../schema/place-types";
 import type { Pt } from "./geometry";
@@ -5,11 +6,16 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean };
+export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+  /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
 /** `heightKm` is 70% of `widthKm` when missing. y is a percent of the sheet's height, so the sheet's shape follows the two. */
-export type MapInput = { seed: number; widthKm: number; heightKm?: number; places: MapPlace[]; roads?: MapRoad[] };
+export type MapInput = { seed: number; widthKm: number; heightKm?: number; places: MapPlace[]; roads?: MapRoad[];
+  /** Spots (percent) that conditions chose for places that had none; set by the engine, which then treats the places as placed and auto-placed. */ condAuto?: Record<string, { x: number; y: number }> };
+
+/** How one condition of a placed place fares: `ok` is null when its target is not on the map. */
+export type ConditionCheck = { placeId: string; index: number; ok: boolean | null; text: string };
 
 export type LogEntry = { level: "rule" | "warn"; text: string };
 /** All angles are degrees. All coordinates in outputs are sheet pixels (1000 wide, 700 high unless the map is shaped differently) unless named percent. */
@@ -42,6 +48,7 @@ export type World = {
   labels: Label[];
   /** Spots chosen for places that had none, in percent. */
   autoPlaced: Record<string, { x: number; y: number }>;
+  conditionChecks: ConditionCheck[];
   log: LogEntry[];
 };
 

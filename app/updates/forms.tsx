@@ -3,10 +3,12 @@
 import { useActionState, useRef, useState, type ReactNode } from "react";
 import { apply, prepare, restore } from "./actions";
 
-export function PrepareForm({ filename, kind, label, secondary, backfill }: {
+export function PrepareForm({ filename, kind, label, secondary, backfill, places }: {
   filename: string; kind: "initial" | "update"; label: string; secondary?: boolean;
   /** "offer" shows the choice to read unchanged chapters too; "always" is a run just for that. */
   backfill?: "offer" | "always";
+  /** "offer" shows the choice to have the AI read the book for place types, parents and conditions too; "always" is a run just for that. */
+  places?: "offer" | "always";
 }) {
   const [error, action, busy] = useActionState(prepare, "");
   return (
@@ -14,6 +16,13 @@ export function PrepareForm({ filename, kind, label, secondary, backfill }: {
       <input type="hidden" name="filename" value={filename} />
       <input type="hidden" name="kind" value={kind} />
       {backfill === "always" && <input type="hidden" name="backfill" value="on" />}
+      {places === "always" && <input type="hidden" name="places" value="on" />}
+      {places === "offer" && (
+        <label className="upgrade-check">
+          <input type="checkbox" name="places" />
+          <span>Also propose place types, parents and conditions (the AI reads the whole book for places)</span>
+        </label>
+      )}
       {backfill === "offer" && (
         <label className="upgrade-check">
           <input type="checkbox" name="backfill" />

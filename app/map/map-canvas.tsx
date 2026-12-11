@@ -55,7 +55,7 @@ function fan(standing: Standing[]) {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -66,6 +66,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   selected?: Spot & { reach?: number };
   /** The road (by the ID the author's file gives it) that is selected. */
   selectedRoad?: string;
+  /** While a place is dragged: the ground that meets its conditions, as a path in sheet px. */
+  zone?: string;
+  /** The place being dragged with the pointer, or none once it is let go. */
+  onCarry?: (id?: string) => void;
   /** The terrain reach being tried with the slider, in percent. */
   reachDraft?: number;
   /** The extra blobs of the selected place: spot in percent of the sheet shown, reach in sheet px. Drag handles show only when editable. */
@@ -152,6 +156,9 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     // zoomed only reads refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const carrying = ghost?.id;
+  useEffect(() => { onCarry?.(carrying); }, [carrying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!focus) return;
@@ -319,6 +326,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
                   <path className="road-hit" d={curve.basis(points)} onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectRoad?.(roadId)} />
                 </g>
               ))}
+              {zone && !city && <path className="zone" d={zone} />}
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={handle * 1.25} />}
               {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={handle * 1.6} />}
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * kx} cy={selected.y * ky} r={reachPx} />}

@@ -1,5 +1,6 @@
 import { nearestOnOutline, percentY, sheetHeight, toSheet, type Pt } from "./geometry";
 import { areaOf, buildTree, inArea, isSettlement, isTerritory, layout, type Area } from "./layout";
+import { conditionGaps as gapsAt, conditionZone } from "./conditions";
 import { solveWorld } from "./world";
 import type { PlaceType } from "../schema/place-types";
 import type { MapInput } from "./types";
@@ -53,4 +54,15 @@ export function joinTarget(input: MapInput, x: number, y: number, drop?: { id: s
     if (d <= bd) { bd = d; best = p.id; }
   }
   return best;
+}
+
+/** The ground that meets all of a place's conditions, given where the other places stand now: the cells (a path in sheet px for drawing, and their count). Null when it has no condition to measure. */
+export function allowedZone(input: MapInput, placeId: string): { d: string; cells: number } | null {
+  const zone = conditionZone(solveWorld(input), placeId);
+  return zone && { d: zone.d, cells: zone.cells.length };
+}
+
+/** What a place would not meet standing at (x, y) percent, one sentence each. Empty when it meets all of them. */
+export function conditionGaps(input: MapInput, placeId: string, x: number, y: number): string[] {
+  return gapsAt(solveWorld(input), placeId, x, y);
 }

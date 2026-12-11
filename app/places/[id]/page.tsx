@@ -4,10 +4,13 @@ import { editing as editingFor } from "../../../lib/editing";
 import { requireManuscript } from "../../../lib/manuscript";
 import { placeTree } from "../../../lib/place-tree";
 import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
+import { describeCondition } from "../../../lib/schema/conditions";
+import { mappedPlaceId } from "../../../lib/schema/place-names";
 import { placeTypeGroups, placeTypeLabels } from "../../../lib/schema/place-types";
 import { chapterOptions, textFields } from "../../editing/fields";
 import { Added, before, ManageRecord, ReadOnlyHint } from "../../editing/parts";
 import { RecordForm } from "../../editing/record-form";
+import { PlaceConditions } from "./conditions";
 import { PlaceAppearances, placeDescription, type Appearance } from "../../place-details";
 
 export default async function PlacePage({ params, searchParams }: PageProps<"/places/[id]">) {
@@ -64,6 +67,14 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const mapHref = (city || place.mapLocationId && pin?.x !== undefined)
     ? `/map?${new URLSearchParams({ ...(mapChapter ? { chapter: mapChapter } : {}), ...(city ? { city } : {}), place: city ? place.id : place.mapLocationId! })}`
     : undefined;
+
+  // The conditions are stored against locations; the page works in place IDs.
+  const conditions = (pin?.conditions ?? []).flatMap((condition) => {
+    const target = places.get(mappedPlaceId(condition.to));
+    return target ? [{ condition: { ...condition, to: target.id }, text: describeCondition(condition, target.name) }] : [];
+  });
+  const conditionTargets = [...places.values()].filter((other) => other.id !== place.id)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map((other) => ({ value: other.id, label: other.name }));
 
   return (
     <div className="wide">
@@ -129,10 +140,13 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
             </>
           ) : <ReadOnlyHint editing={editing} />}
         </aside>
+        <div className="stack">
+        {(conditions.length > 0 || editing.editor) && <PlaceConditions editor={editing.editor} placeKey={key} items={conditions} places={conditionTargets} />}
         <section className="panel place-chapters" aria-labelledby="place-chapters">
           <h2 id="place-chapters">Chapters and scenes</h2>
           <PlaceAppearances chapters={withInside} />
         </section>
+        </div>
       </div>
     </div>
   );

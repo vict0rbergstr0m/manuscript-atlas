@@ -32,6 +32,14 @@ export function pruneReferences(data: Manuscript, warnings: string[]) {
     delete location.parentId;
   }
   const locationIds = new Set(data.map?.locations.map(({ id }) => id));
+  for (const location of data.map?.locations ?? []) {
+    if (!location.conditions) continue;
+    const kept = location.conditions.filter(({ to }) => to !== location.id && locationIds.has(to));
+    if (kept.length === location.conditions.length) continue;
+    warnings.push(`Location "${location.name}" had a condition about a missing place, so it was dropped.`);
+    if (kept.length) location.conditions = kept;
+    else delete location.conditions;
+  }
   const sceneChapters = new Map(data.scenes.map(({ id, chapterId }) => [id, chapterId]));
 
   function knownCharacters(ids: string[], owner: string) {

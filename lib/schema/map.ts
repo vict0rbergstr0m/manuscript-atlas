@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conditionSchema } from "./conditions";
 import { featureTypes, placeTypes } from "./place-types";
 import { recordId } from "./plotlines";
 
@@ -55,6 +56,8 @@ export const mapSchema = z.object({
     reach: z.number().min(0).max(100).optional(),
     /** More ground for a terrain place, realm, region or settlement, next to its own position. */
     blobs: z.array(blobSchema).optional(),
+    /** What the text says about where it lies, relative to other places. */
+    conditions: z.array(conditionSchema).optional(),
   })),
 });
 

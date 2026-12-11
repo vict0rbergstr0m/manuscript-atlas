@@ -1,5 +1,6 @@
 import "server-only";
 import { buildPlaces } from "./places";
+import { conditionProblems } from "./schema/conditions";
 import type { EditAction } from "./schema/edit-actions";
 import { categoryId, type Author, type Setup } from "./schema/layers";
 import type { Manuscript } from "./schema/manuscript";
@@ -32,7 +33,7 @@ const editable: Record<Kind | "book", string[]> = {
   scene: ["title", "povId", "characterIds", "time", "place", "locationId", "goal", "change", "readerNote", "excerpt",
     ...Object.keys(sceneStoryShape)],
   character: ["title", "name", "aliases", "role", "startingSituation", "goal", "pressure", "latestState"],
-  location: ["name", "aliases", "type", "parentId"],
+  location: ["name", "aliases", "type", "parentId", "conditions"],
   glossary: ["term", "definition", "aliases", "details", "visibleFromChapterId"],
   plot: ["title", "category", "characterIds"],
   act: ["title"],
@@ -46,7 +47,7 @@ const listFields = new Set(["aliases", "mentionedPlaces", "characterIds"]);
 /** Fields where nothing is better left out than kept empty. */
 const clearable = new Set(["aliases", "mentionedPlaces", "primaryLocationId", "povId", "time", "place", "locationId", "excerpt",
   "details", "visibleFromChapterId", "category", "genre", "tense", "pov", ...Object.keys(sceneStoryShape),
-  "setup", "closedSceneId", "payoff", "readerSceneId", "type", "parentId"]);
+  "setup", "closedSceneId", "payoff", "readerSceneId", "type", "parentId", "conditions"]);
 const addedLists = { character: "characters", location: "locations", glossary: "glossary", plot: "plotlines",
   thread: "threads", fact: "facts", object: "objects" } as const;
 type Addable = keyof typeof addedLists;
@@ -67,9 +68,32 @@ function text(input: unknown) {
   return typeof input === "string" ? input.replace(/\r\n?/g, "\n").trim() : input;
 }
 
+/** A place's conditions as the form sent them: numbers read, empty parts left out. An empty list clears them. */
+function normalizeConditions(input: unknown) {
+  if (!Array.isArray(input)) throw new ManuscriptEditError("Enter a list of conditions.");
+  const number = (value: unknown, what: string) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    const read = Number(value);
+    if (!Number.isFinite(read) || read < 0 || read > 100000) throw new ManuscriptEditError(`${what} must be a number from 0 up.`);
+    return read;
+  };
+  const list = input.map((entry: Values) => {
+    const { to, distance, direction, relation, quote } = entry ?? {};
+    const min = number(distance && (distance as Values).min, "The minimum distance"), max = number(distance && (distance as Values).max, "The maximum distance");
+    const unit = distance && (distance as Values).unit, mode = distance && (distance as Values).mode;
+    return {
+      to: text(to),
+      ...(min !== undefined || max !== undefined ? { distance: { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), unit, ...(mode ? { mode } : {}) } } : {}),
+      ...(direction ? { direction } : {}), ...(relation ? { relation } : {}), ...(text(quote) ? { quote: text(quote) } : {}),
+    };
+  });
+  return list.length ? list : null;
+}
+
 /** What a form sent, as the record stores it. */
 function normalize(kind: Kind | "book", field: string, input: unknown): unknown {
   if (input === null || input === undefined) return null;
+  if (field === "conditions") return normalizeConditions(input);
   if (listFields.has(field)) {
     if (!Array.isArray(input)) throw new ManuscriptEditError(`Enter a list for ${field}.`);
     const list = [...new Set(input.map(text).filter((entry) => typeof entry === "string" && entry))];
@@ -144,6 +168,11 @@ function parentLocation(layers: Layers, placeId: unknown) {
 function checkPlaceField({ view }: Layers, field: string, value: unknown, self?: string) {
   if (value === null) return;
   if (field === "type" && !placeTypes.includes(value as typeof placeTypes[number])) throw new ManuscriptEditError("Choose a type from the list.");
+  if (field === "conditions") {
+    const problem = conditionProblems(self ?? "", value, new Set((view.map?.locations ?? []).map(({ id }) => id)))[0];
+    if (problem) throw new ManuscriptEditError(problem);
+    return;
+  }
   if (field !== "parentId") return;
   const locations = view.map?.locations ?? [];
   if (!locations.some(({ id }) => id === value)) throw new ManuscriptEditError("That place is no longer in the project.");
@@ -251,6 +280,10 @@ function setValues(layers: Layers, requested: string, values: Values) {
     key = resolve(layers, requested);
     // The form names the parent by its place page.
     if (typeof fields.parentId === "string" && fields.parentId.trim()) fields = { ...fields, parentId: parentLocation(layers, fields.parentId.trim()) };
+    // So do the places a condition is measured from.
+    if (Array.isArray(fields.conditions)) {
+      fields = { ...fields, conditions: fields.conditions.map((entry: Values) => typeof entry?.to === "string" && entry.to.trim() ? { ...entry, to: parentLocation(layers, entry.to.trim()) } : entry) };
+    }
   }
 
   if (key === bookKey) view.book ??= {};

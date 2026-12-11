@@ -1,4 +1,5 @@
 /** How record fields and their values are written out for the author. */
+import { describeCondition, type Condition } from "./schema/conditions";
 import { placeTypeLabels, type PlaceType } from "./schema/place-types";
 import { timeOfDayLabels } from "./schema/story";
 
@@ -22,7 +23,7 @@ const labels: Record<string, string> = {
   timeOfDay: "Time of day", storyPeriod: "Period before the story", approximate: "About", setup: "Setup", payoff: "Payoff",
   status: "Status", openedSceneId: "Set up in", closedSceneId: "Paid off in", readerSceneId: "Reader learns it in", fact: "Fact",
   knows: "Who knows", events: "Whereabouts", characterId: "Character", sceneId: "Scene", how: "How", holderId: "Held by", state: "State",
-  type: "Type", parentId: "Inside",
+  type: "Type", parentId: "Inside", conditions: "Conditions",
   "readingExperience.tension": "Tension", "readingExperience.pace": "Pace", readingExperience: "Tension and pace",
 };
 
@@ -44,6 +45,9 @@ export function showValue(value: unknown, field: string, names: ValueNames): str
     : field === "locationId" || field === "primaryLocationId" || field === "parentId" ? names.locations
     : field === "visibleFromChapterId" ? names.chapters
     : field === "category" ? names.categories : undefined;
+  if (field === "conditions" && Array.isArray(value)) {
+    return value.map((entry) => describeCondition(entry as Condition, names.locations[(entry as Condition).to] ?? (entry as Condition).to)).join(" · ") || "(none)";
+  }
   if (Array.isArray(value)) {
     return value.map((entry) => typeof entry === "object" ? showValue(entry, field, names) : lookup?.[String(entry)] ?? String(entry))
       .join(", ") || "(none)";

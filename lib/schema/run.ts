@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conditionSchema } from "./conditions";
 import { bookFactsSchema, manuscriptSchema } from "./manuscript";
 import { placeTypes } from "./place-types";
 import { plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
@@ -18,6 +19,8 @@ export const requestSchema = z.object({
   id: z.string().regex(runIdPattern),
   kind: z.enum(Object.keys(runGuides) as [RunKind, ...RunKind[]]),
   createdAt: z.string(),
+  /** A run only for the places: types, parents and conditions, with no chapter to write. */
+  places: z.boolean().optional(),
   /** File name of the master, beside the runs folder. */
   master: z.string().regex(/^[^/\\]+\.json$/i),
   /** SHA-256 of each file the agent must leave alone; null when it did not exist. */
@@ -49,11 +52,16 @@ export type RunRequest = z.infer<typeof requestSchema>;
 
 export const contextSchema = z.looseObject({
   categories: z.array(z.object({ id: recordId, name: z.string(), description: z.string() })),
-  /** `type` and `parentId` are what the author sees now; `authorSet` names the ones the author chose, which the agent must not propose. */
+  /**
+   * `type`, `parentId` and `conditions` are what the author sees now; `authorSet` names the ones the author chose, which the agent must not
+   * propose. `label` marks a place that so far only appears as a scene's place name: a proposal for it makes it a location.
+   */
   locations: z.array(z.object({
     id: recordId, name: z.string(),
     type: z.enum(placeTypes).optional(), parentId: recordId.optional(),
-    authorSet: z.array(z.enum(["type", "parentId"])).optional(),
+    conditions: z.array(conditionSchema).optional(),
+    authorSet: z.array(z.enum(["type", "parentId", "conditions"])).optional(),
+    label: z.boolean().optional(),
   })),
   authorEdits: z.looseObject({
     added: z.looseObject({
@@ -86,9 +94,9 @@ export const chapterOutputSchema = z.strictObject({
 });
 export type ChapterOutput = z.infer<typeof chapterOutputSchema>;
 
-/** What the text says about where a place lies. Only these two fields of an existing location can be proposed. */
+/** What the text says about where a place lies. Only these fields of an existing location, or of a place known only from scene labels, can be proposed. */
 const placeTypeOutput = z.enum(placeTypes, { error: (issue) => `Unknown place type ${JSON.stringify(issue.input)}. Use one of: ${placeTypes.join(", ")}.` });
-export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional() });
+export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional(), conditions: z.array(conditionSchema).optional() });
 export type PlaceProposal = z.infer<typeof placeProposalSchema>;
 
 export const bookOutputSchema = z.strictObject({

@@ -13,7 +13,7 @@ Read [common.md](common.md) first.
   - `removed`: records the author hides. Keep yours as before; do not retire them for this reason, and do not bring them back under a new ID.
 - `categories`: the author's arc categories, each with what belongs in it.
 - `guidance`: see [common.md](common.md).
-- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`. Each shows its `type` and `parentId` as the author sees them now, and `authorSet` lists the ones the author chose. See "Place types and parents" below.
+- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`. Each shows its `type`, `parentId` and `conditions` as the author sees them now, and `authorSet` lists the ones the author chose. Entries with `"label": true` are places that so far only appear as the `place` of scenes: use their IDs only in `locations` proposals below (never as a scene's `locationId`); proposing for one makes it a location. See "Place types and parents" and "Place conditions" below.
 - `dismissedFindings`: points the author has already rejected. Do not raise them again.
 
 ## Scope
@@ -131,7 +131,24 @@ Types, by `id`:
 
 `parentId` is the location this one lies inside: an inn in a district, a district in a city, a city in a region or realm. Use it only when the text says so. A parent must be another location in the list, never the place itself, and parents must not form a loop (A inside B inside A). The validator rejects unknown types, unknown parents, and loops.
 
-Write the proposals as `locations` in `out/book.json` (below). On an update, list only places you are proposing for or changing; those you leave out keep their values.
+Write the proposals as `locations` in `out/book.json` (below). The ID of a `label` place can be proposed for, and used as a `parentId` or a condition's `to`, like any other. On an update, list only places you are proposing for or changing; those you leave out keep their values.
+
+## Place conditions
+
+Where the text says where a place lies relative to another, propose `conditions` on it, in the same `locations` entry. Each condition is measured from another place (`to`, an ID from `locations`) and carries `quote`, the words of the text it rests on. The app checks the map against them and, where a place has no spot, puts it where they hold.
+
+```json
+{ "id": "collis-regis", "conditions": [
+  { "to": "mediara", "distance": { "min": 2, "max": 4, "unit": "days", "mode": "horse" }, "direction": "e", "quote": "A few days' ride east lay the town Collis Regis" }
+] }
+```
+
+- `distance`: `min` and/or `max`, with `unit` `"days"` or `"km"`, and `mode` `"foot"`, `"horse"`, `"cart"` or `"ship"` (the way the text travels it; days default to foot). The app converts at 30 km a day on foot, 40 by cart, 60 on horseback and 150 by ship, and measures along roads or sea, not in a straight line. Turn vague words into a range wide enough to hold what the text means: "a few days' ride" is 2–4 days by horse, "a day's walk" is 0.5–1.5 days on foot, "an hour away" is up to 0.2 days. Use `km` only when the text gives kilometres or miles (1 mile is 1.6 km).
+- `direction`: `n`, `ne`, `e`, `se`, `s`, `sw`, `w` or `nw`, as seen from `to`: "east of", "north of", "up the coast to the northeast". It means a 90° cone, so use it only when the text names a direction.
+- `relation`: `across-sea` ("across the sea from"), `coast` (on the coast of `to`, a sea or lake), `upriver` or `downriver` (along a river's flow from `to`), `in` (inside `to`: a forest, a city, a kingdom), `in-sight` (close enough to see: under about 30 km, with no mountain between).
+- A condition needs at least one of `distance`, `direction` and `relation`. Use only what the text supports: if it gives a direction but no distance, give only the direction. Do not guess a distance from a map you imagine.
+- One entry per fact, and keep each `quote` short and exact. Skip a place whose `authorSet` has `conditions`: the author's conditions are never overridden, and a condition about the same place as one of the author's is not needed.
+- `to` cannot be the place itself, and must be an ID from `locations`. The validator rejects both, and bad numbers (a `min` above the `max`, a negative distance).
 
 ### `out/book.json`
 
@@ -152,12 +169,12 @@ Write the proposals as `locations` in `out/book.json` (below). On an update, lis
   "acts": [],
   "glossary": [{ "id": "ledger", "term": "Salt ledger", "definition": "A book of debts.", "visibleFromChapterId": "arrival" }],
   "placeAliases": { "The quay": ["the dock"] },
-  "locations": [{ "id": "quay", "type": "port", "parentId": "vell" }],
+  "locations": [{ "id": "quay", "type": "port", "parentId": "vell", "conditions": [{ "to": "grey-reach", "relation": "coast", "quote": "the quay on the Grey Reach" }] }],
   "retired": [{ "id": "old-id", "reason": "Why it is gone", "replacedBy": "new-id" }]
 }
 ```
 
-Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, `objects` (above), and `locations` (place types and parents) may be left out when there are none.
+Every top-level key shown above is required; use empty lists and an empty object where there is nothing. `threads`, `facts`, `objects` (above), and `locations` (place types, parents and conditions) may be left out when there are none.
 
 - **Book facts.** `genre`, `tense`, and `pov` are your reading of the text. The author does not supply them.
 - **Titles.** `title` holds the rank, honorific or order the book puts before a name ("Sir", "Reverend Guard"), and `name` is the name without it: `"title": "Sir", "name": "Davos"`. Leave `title` out when there is none, and keep descriptions of people who are not named whole in `name` ("The head nurse", "Tobi's father"). The app puts the two together and matches "Title Name", so `aliases` is for the other forms.

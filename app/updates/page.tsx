@@ -85,9 +85,11 @@ function Overview({ filename, status, runs, backups }: { filename: string } & No
           )}
           <div className="manuscript-actions">
             {canUpdate && <PrepareForm filename={filename} kind="update" label="Prepare update run"
-              backfill={lackingStory.length ? "offer" : undefined} />}
+              backfill={lackingStory.length ? "offer" : undefined} places="offer" />}
             {!canUpdate && lackingStory.length > 0 && <PrepareForm filename={filename} kind="update" backfill="always"
               label="Add story details (reads the whole book)" />}
+            {analysed && !canUpdate && <PrepareForm filename={filename} kind="update" places="always" secondary
+              label="Propose place types, parents and conditions (reads the whole book)" />}
             <PrepareForm filename={filename} kind="initial" secondary={analysed}
               label={analysed ? "Prepare full analysis" : "Prepare first run"} />
           </div>

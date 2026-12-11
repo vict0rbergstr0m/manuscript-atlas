@@ -119,7 +119,7 @@ export function layout(input: MapInput): Layout {
   for (const p of input.places) if (pos.has(p.id)) { const h = hullOf(tree, pos, p.id, H); if (h) first.set(p.id, h); }
 
   // Unplaced children get a seeded spot in their nearest placed ancestor's area, shallowest first.
-  const autoPlaced: Layout["autoPlaced"] = {};
+  const autoPlaced: Layout["autoPlaced"] = { ...input.condAuto };
   const depth = (id: string) => tree.ancestors(id).length;
   const pending = input.places.filter((p) => !pos.has(p.id) && !isTerritory(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
   for (const p of pending) {

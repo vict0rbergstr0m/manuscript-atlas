@@ -531,6 +531,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .handle { fill: transparent; stroke: none; }
 .atlas-sheet .handle-dot { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
 .atlas-sheet .blob-handle { fill: #fbf3df; fill-opacity: .9; stroke: #b3261e; stroke-width: 1.6; cursor: grab; }
+.atlas-sheet .zone { fill: #2f7d4f; fill-opacity: .28; stroke: none; pointer-events: none; }
 .atlas-sheet .ghost { fill: #b3261e; fill-opacity: .25; stroke: #b3261e; stroke-width: 1.4; pointer-events: none; }
 .atlas-sheet .road-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
 .atlas-sheet .road-sel { fill: none; stroke: #b3261e; stroke-width: 5; stroke-opacity: .35; stroke-linecap: round; pointer-events: none; }
@@ -568,6 +569,10 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-count .quiet-button { min-height: 0; padding: 0 .2rem; font-size: .82rem; }
 .map-list li[data-context] { opacity: .55; }
 .map-blobs { display: grid; gap: .5rem; margin-top: .6rem; }
+.map-conditions, .place-conditions { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; font-size: .88rem; }
+.map-conditions li, .place-conditions li { display: grid; grid-template-columns: auto 1fr; gap: .1rem .5rem; align-items: baseline; }
+.map-conditions small, .place-conditions small, .place-conditions blockquote { grid-column: 2; margin: 0; }
+.place-conditions blockquote { font-style: italic; color: var(--muted, inherit); }
 .map-blob-list { display: grid; gap: .5rem; list-style: none; margin: 0; padding: 0; }
 .map-blob-list li { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: end; }
 .map-blob-list label { display: grid; gap: .2rem; font-size: .84rem; font-weight: 600; }

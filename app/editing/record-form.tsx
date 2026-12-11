@@ -45,7 +45,7 @@ function sent(field: Field, value: unknown) {
   return value;
 }
 
-function useAction(editor: FileEditor) {
+export function useAction(editor: FileEditor) {
   const edit = useManuscriptEdit();
   const run = (action: EditAction, message: string) => edit.save("/edit", {
     method: "PATCH",

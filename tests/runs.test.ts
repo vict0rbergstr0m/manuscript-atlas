@@ -240,7 +240,7 @@ describe("place types and parents", () => {
     expect(found).toContain('locations.3.parentId: "vell" inside "slum" makes a loop');
     expect(found).toContain('locations.4.parentId: "slum" inside "vell" makes a loop');
     expect(found).toContain('locations.5.parentId: "inn" cannot be inside itself');
-    expect(found).toContain('locations.6: Give a type or a parentId for "vell"');
+    expect(found).toContain('locations.6: Give a type, a parentId or conditions for "vell"');
     expect(found).toContain('The location "slum" is listed twice');
   });
 
@@ -255,7 +255,7 @@ describe("place types and parents", () => {
     await propose(id, [{ id: "vell", type: "city" }, { id: "slum", type: "district", parentId: "vell" }, { id: "inn", type: "inn", parentId: "slum" }]);
     const { review, problems: found } = await loadRun(master, id);
     expect(found).toEqual([]);
-    const section = review!.sections.find(({ title }) => title === "Place types and parents")!;
+    const section = review!.sections.find(({ title }) => title === "Place types, parents and conditions")!;
     expect(section.changed.map(({ label, fields }) => [label, fields.map(({ field, before, after }) => `${field}: ${before} -> ${after}`)])).toEqual([
       ["Vell", ["type: undefined -> city"]],
       ["Northern slum", expect.arrayContaining(["type: undefined -> district", "parentId: undefined -> vell"])],

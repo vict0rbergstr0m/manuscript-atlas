@@ -181,7 +181,7 @@ describe("added records", () => {
     await addAll();
     const id = await prepareRun(master, "initial", at());
     const context = await read(`runs/${id}/context.json`);
-    expect(context.locations).toContainEqual({ id: "a-light-house", name: "Light house", authorSet: ["type", "parentId"] });
+    expect(context.locations).toContainEqual({ id: "a-light-house", name: "Light house", authorSet: ["type", "parentId", "conditions"] });
     expect(context.authorEdits.added.plotlines[0].id).toBe("a-pilot");
     const written = chapters();
     written[0].scenes[0] = { ...written[0].scenes[0], povId: "a-cy-vell", characterIds: ["ada", "a-cy-vell"], locationId: "a-light-house" };

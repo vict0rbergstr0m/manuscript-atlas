@@ -423,6 +423,14 @@ function repoint(data: Manuscript, kind: Kind, from: string, into: string) {
       else delete target.parentId;
     } else if (!target.parentId && source.parentId && source.parentId !== into) target.parentId = source.parentId;
     for (const location of data.map!.locations) if (location.parentId === from && location !== target) location.parentId = into;
+    // Conditions measured from the place that went now measure from the one that remains; its own come along.
+    if (!target.conditions && source.conditions) target.conditions = source.conditions;
+    for (const location of data.map!.locations) {
+      if (!location.conditions?.some(({ to }) => to === from)) continue;
+      const kept = location.conditions.map((condition) => condition.to === from ? { ...condition, to: into } : condition).filter(({ to }) => to !== location.id);
+      if (kept.length) location.conditions = kept;
+      else delete location.conditions;
+    }
     moveDescription(data, mappedPlaceId(from), mappedPlaceId(into));
     for (const scene of data.scenes) if (scene.locationId === from) scene.locationId = into;
     for (const chapter of data.chapters) {
