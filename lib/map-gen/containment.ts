@@ -1,9 +1,10 @@
-import { nearestOnOutline, percentY, sheetHeight, toSheet, type Pt } from "./geometry";
+import { nearestOnOutline, sheetHeight, toSheet, type Pt } from "./geometry";
 import { areaOf, buildTree, inArea, isSettlement, isTerritory, layout, type Area } from "./layout";
 import { conditionGaps as gapsAt, conditionZone } from "./conditions";
 import { solveWorld } from "./world";
 import type { PlaceType } from "../schema/place-types";
 import type { MapInput } from "./types";
+import { isSizedSettlement } from "../schema/settlement";
 
 /** Where a place with a parent may be dropped: the parent's walls, or a circle around it. Sheet px; null if unconstrained, as for children of a realm or region, which shape its land instead. */
 export function allowedArea(input: MapInput, placeId: string): Area | null {
@@ -13,10 +14,10 @@ export function allowedArea(input: MapInput, placeId: string): Area | null {
   // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
   const exclude = new Set([placeId, ...tree.descendants(placeId)]);
   const parent = tree.byId.get(anc)!;
-  if (parent.type === "city" && !parent.blobs?.length) {
+  if (isSizedSettlement(parent.type)) {
     const without = { ...input, places: input.places.filter(({ id }) => !exclude.has(id)) };
-    const outline = solveWorld(without).lay.hulls.get(anc);
-    if (outline) return { kind: "polygon", points: outline };
+    const footprint = solveWorld(without).footprints.get(anc);
+    return { kind: "polygon", points: footprint?.outline ?? [], holes: footprint?.holes };
   }
   return areaOf(tree, lay.pos, anc, lay.H, exclude, true);
 }
@@ -38,12 +39,16 @@ export function clampInto(area: Area, x: number, y: number, h?: number) {
     const d = Math.hypot(sx - area.cx, sy - area.cy) || 1, r = Math.max(0, area.r - 2);
     to = [area.cx + ((sx - area.cx) / d) * r, area.cy + ((sy - area.cy) / d) * r];
   } else {
+    if (!area.points.length) throw new Error("This settlement has no dry footprint to contain a location.");
     c = [area.points.reduce((s, p) => s + p[0], 0) / area.points.length, area.points.reduce((s, p) => s + p[1], 0) / area.points.length];
-    const edge = nearestOnOutline(area.points, sx, sy).at, d = Math.hypot(c[0] - edge[0], c[1] - edge[1]) || 1;
-    // A step inward so rounding never leaves the point on the outline.
-    to = [edge[0] + ((c[0] - edge[0]) / d) * 2, edge[1] + ((c[1] - edge[1]) / d) * 2];
+    const boundary = [area.points, ...area.holes ?? []].map((points) => nearestOnOutline(points, sx, sy)).sort((a, b) => a.d - b.d)[0];
+    const edge = boundary.at, d = Math.hypot(c[0] - edge[0], c[1] - edge[1]) || 1, inset = Math.min(2, d * 0.02);
+    const candidates = Array.from({ length: 32 }, (_, i): Pt => [edge[0] + Math.cos(i * Math.PI / 16) * inset, edge[1] + Math.sin(i * Math.PI / 16) * inset])
+      .filter(([x, y]) => inArea(area, x, y)).sort((a, b) => Math.hypot(a[0] - sx, a[1] - sy) - Math.hypot(b[0] - sx, b[1] - sy));
+    if (!candidates.length) throw new Error("No dry point could be found inside this settlement.");
+    to = candidates[0];
   }
-  return { x: Math.round(to[0]) / 10, y: percentY(to[1], h), moved: true };
+  return { x: +(to[0] / 10).toFixed(8), y: +((to[1] * 100) / (h ?? 700)).toFixed(8), moved: true };
 }
 
 /** Joining by dropping. For a settlement: the region, else the realm, whose land holds the point (the place itself no longer counts). Otherwise the city, town or port whose walls or ground hold the point or lie within 40 px of it. */
@@ -52,11 +57,13 @@ export function joinTarget(input: MapInput, x: number, y: number, drop?: { id: s
     const s = solveWorld({ ...input, places: input.places.filter((p) => p.id !== drop.id) }), [sx, sy] = toSheet(x, y, sheetHeight(input.widthKm, input.heightKm));
     return s.claim.ids[s.claim.deep[s.mesh.del.find(sx, sy)]];
   }
-  const lay = solveWorld(input).lay, [sx, sy] = toSheet(x, y, lay.H);
+  const { lay, footprints } = solveWorld(input), [sx, sy] = toSheet(x, y, lay.H);
   let best: string | undefined, bd = 40;
   for (const p of lay.placed) {
     if (p.unnamed || !["city", "town", "port"].includes(p.type)) continue;
-    const h = lay.hulls.get(p.id), d = h ? (lay.regions.get(p.id)!.has(sx, sy) ? 0 : nearestOnOutline(h, sx, sy).d) : Math.max(0, Math.hypot(sx - p.x, sy - p.y) - 16);
+    const footprint = footprints.get(p.id);
+    if (!footprint?.outline.length) continue;
+    const d = footprint.has(sx, sy) ? 0 : nearestOnOutline(footprint.outline, sx, sy).d;
     if (d <= bd) { bd = d; best = p.id; }
   }
   return best;

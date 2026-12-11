@@ -1,12 +1,13 @@
 import type { Condition } from "../schema/conditions";
 import type { MapBlob } from "../schema/map";
 import type { PlaceType } from "../schema/place-types";
+import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
@@ -17,10 +18,14 @@ export type MapInput = { seed: number; widthKm: number; heightKm?: number; place
 /** How one condition of a placed place fares: `ok` is null when its target is not on the map. */
 export type ConditionCheck = { placeId: string; index: number; ok: boolean | null; text: string };
 
-export type LogEntry = { level: "rule" | "warn"; text: string };
+export type LogEntry = { level: "rule" | "warn"; text: string; placeId?: string };
 /** All angles are degrees. All coordinates in outputs are sheet pixels (1000 wide, 700 high unless the map is shaped differently) unless named percent. */
 export type Glyph = { x: number; y: number; icon: string; scale: number; angle?: number };
-export type Spot = { x: number; y: number; angle: number };
+export type Spot = { x: number; y: number; angle: number; scale?: number };
+export type SettlementInfo = {
+  population: number; density: number; targetAreaKm2: number; areaKm2: number;
+  outline: Pt[]; holes: Pt[][];
+};
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
 export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean };
@@ -32,13 +37,14 @@ export type Border = { points: Pt[]; kind: "realm" | "region" };
 
 export type World = {
   width: number; height: number;
+  settlements: Record<string, SettlementInfo>;
   areas: { hill: string[]; forest: string; marsh: string; water: string };
   coast: Coast[];
   rivers: Line[];
   /** `roadId` is the ID of the road the author drew, for roads that came from one. */
   roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string }[];
   bridges: Spot[];
-  walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[] }[];
+  walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[]; scale?: number }[];
   houses: Spot[];
   territories: Territory[];
   borders: Border[];
@@ -64,7 +70,7 @@ export type CityMap = {
   roads: { points: Pt[]; fromId: string; toId: string }[];
   piers: Spot[];
   /** The wall outline; drawn only when walled, but always the ground the blocks fill. */
-  wall: Pt[]; walled: boolean; towers: Pt[];
+  wall: Pt[]; holes: Pt[][]; walled: boolean; towers: Pt[];
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];

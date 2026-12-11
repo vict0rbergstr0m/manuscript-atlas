@@ -4,6 +4,7 @@ import { bookFactsSchema, manuscriptSchema } from "./manuscript";
 import { placeTypes } from "./place-types";
 import { plotConnectionSchema, plotlineSchema, recordId } from "./plotlines";
 import { factSchema, objectSchema, threadSchema } from "./story";
+import { populationSchema } from "./settlement";
 
 /** Files of an AI run, in `runs/<id>/` beside the master. */
 
@@ -60,7 +61,8 @@ export const contextSchema = z.looseObject({
     id: recordId, name: z.string(),
     type: z.enum(placeTypes).optional(), parentId: recordId.optional(),
     conditions: z.array(conditionSchema).optional(),
-    authorSet: z.array(z.enum(["type", "parentId", "conditions"])).optional(),
+    population: populationSchema.nullable().optional(),
+    authorSet: z.array(z.enum(["type", "parentId", "conditions", "population"])).optional(),
     label: z.boolean().optional(),
   })),
   authorEdits: z.looseObject({
@@ -96,7 +98,7 @@ export type ChapterOutput = z.infer<typeof chapterOutputSchema>;
 
 /** What the text says about where a place lies. Only these fields of an existing location, or of a place known only from scene labels, can be proposed. */
 const placeTypeOutput = z.enum(placeTypes, { error: (issue) => `Unknown place type ${JSON.stringify(issue.input)}. Use one of: ${placeTypes.join(", ")}.` });
-export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional(), conditions: z.array(conditionSchema).optional() });
+export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional(), conditions: z.array(conditionSchema).optional(), population: populationSchema.optional() });
 export type PlaceProposal = z.infer<typeof placeProposalSchema>;
 
 export const bookOutputSchema = z.strictObject({

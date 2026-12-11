@@ -228,6 +228,51 @@ describe("place types and parents", () => {
   }
   const propose = (id: string, locations: object[]) => answer(id, bookOutput({ locations } as never), [tideOutput()]);
 
+  it("reviews and applies population estimates, then protects and reverts a manual map override", async () => {
+    const id = await withPlaces();
+    await propose(id, [{ id: "vell", type: "town", population: 8000 }]);
+    expect(await problems(id)).toEqual([]);
+    const review = (await loadRun(master, id)).review!;
+    expect(review.sections.flatMap(({ changed }) => changed).find(({ id }) => id === "vell")?.fields)
+      .toContainEqual({ field: "population", before: undefined, after: 8000 });
+    await apply(id);
+    const estimate = await open();
+    expect(estimate.data.map!.locations.find(({ id }) => id === "vell")!.population).toBe(8000);
+    await saveManuscriptEdit(master, estimate.revision!, { kind: "settlement", id: "map-vell", settings: { population: 12000, density: 6000 } });
+    const manual = await open();
+    expect(manual.data.map!.locations.find(({ id }) => id === "vell")).toMatchObject({ population: 12000, density: 6000 });
+    expect(manual.layers?.provenance.records["location:vell"].fields.population.conflict).toBe(false);
+    const next = await prepareRun(master, "update", at(), { places: true });
+    expect((await read(`runs/${next}/context.json`)).locations.find(({ id }: { id: string }) => id === "vell"))
+      .toMatchObject({ population: 12000, authorSet: expect.arrayContaining(["population"]) });
+    await answer(next, bookOutput({ locations: [{ id: "vell", population: 9000 }] }), []);
+    expect(await problems(next)).toEqual([]);
+    expect((await loadRun(master, next)).review!.kept).toContainEqual({
+      id: "vell", label: "Vell", fields: [{ field: "population", mine: 12000, proposed: 9000 }],
+    });
+    await apply(next);
+    expect((await open()).data.map!.locations.find(({ id }) => id === "vell")!.population).toBe(12000);
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "settlement", id: "map-vell", settings: { population: null, density: null } });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "vell")!.population).toBe(8000);
+    // Editing on the location page changes exactly the same population.
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "record", action: { type: "set", key: "place:map-vell", values: { population: 15000 } } });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "vell")!.population).toBe(15000);
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "record", action: { type: "set", key: "place:map-vell", values: { population: null } } });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "settlement", id: "map-vell", settings: { density: 8000 } });
+    const cleared = await open();
+    expect(cleared.data.map!.locations.find(({ id }) => id === "vell")!.population).toBeUndefined();
+    expect(cleared.data.map!.locations.find(({ id }) => id === "vell")!.density).toBe(8000);
+    expect(cleared.layers?.provenance.records["location:vell"].fields.population).toMatchObject({ aiValue: 8000, conflict: false });
+  });
+
+  it("rejects population estimates for non-settlements and invalid populations", async () => {
+    const id = await withPlaces();
+    await propose(id, [{ id: "inn", type: "inn", population: 500 }]);
+    expect((await problems(id)).join("\n")).toContain("Estimate population only");
+    await propose(id, [{ id: "vell", type: "town", population: -1 }]);
+    expect((await problems(id)).join("\n")).toContain("population");
+  });
+
   it("rejects unknown places, types and parents, and loops", async () => {
     const id = await withPlaces();
     await propose(id, [
@@ -240,7 +285,7 @@ describe("place types and parents", () => {
     expect(found).toContain('locations.3.parentId: "vell" inside "slum" makes a loop');
     expect(found).toContain('locations.4.parentId: "slum" inside "vell" makes a loop');
     expect(found).toContain('locations.5.parentId: "inn" cannot be inside itself');
-    expect(found).toContain('locations.6: Give a type, a parentId or conditions for "vell"');
+    expect(found).toContain('locations.6: Give a type, a parentId, conditions or an estimated population for "vell"');
     expect(found).toContain('The location "slum" is listed twice');
   });
 
@@ -255,7 +300,7 @@ describe("place types and parents", () => {
     await propose(id, [{ id: "vell", type: "city" }, { id: "slum", type: "district", parentId: "vell" }, { id: "inn", type: "inn", parentId: "slum" }]);
     const { review, problems: found } = await loadRun(master, id);
     expect(found).toEqual([]);
-    const section = review!.sections.find(({ title }) => title === "Place types, parents and conditions")!;
+    const section = review!.sections.find(({ title }) => title === "Place types, parents, conditions and population")!;
     expect(section.changed.map(({ label, fields }) => [label, fields.map(({ field, before, after }) => `${field}: ${before} -> ${after}`)])).toEqual([
       ["Vell", ["type: undefined -> city"]],
       ["Northern slum", expect.arrayContaining(["type: undefined -> district", "parentId: undefined -> vell"])],

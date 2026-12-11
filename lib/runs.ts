@@ -155,7 +155,7 @@ function prompt(request: RunRequest, runDirectory: string, appDirectory: string)
       ? `3. Write these ${required.length} chapters from the copies named under "read" in request.json: ${required.map(({ id }) => id).join(", ")}.`
       : "3. No chapter text changed. Do not write chapter files unless a scene must change; refit the whole-book records to the categories.",
     ...(request.places ? [
-      `   This run covers the places too: read every chapter copy named under \"read\" in request.json, whether or not it is listed above, and propose \`locations\` (types, parents and conditions, each condition with its quote) as \"Place types and parents\" and \"Place conditions\" in the guide describe. You may use the IDs of places marked \"label\" in context.json. Without chapter changes, write no chapter files and keep every other record from context.json \"previous\" as it is.`,
+      `   This run covers the places too: read every chapter copy named under \"read\" in request.json, whether or not it is listed above, and propose \`locations\` (types, parents, estimated populations and conditions, each condition with its quote) as \"Place types and parents\", \"Estimated population\" and \"Place conditions\" in the guide describe. You may use the IDs of places marked \"label\" in context.json. Without chapter changes, write no chapter files and keep every other record from context.json \"previous\" as it is.`,
     ] : []),
     ...(backfill.length ? [
       `   The text of these is unchanged: ${backfill.map(({ id }) => id).join(", ")}. Keep their records from context.json \"previous\" and add the story details, with a storyDay or storyPeriod for every scene (see \"Story details\" in the guide). Then complete threads, facts, and objects from the whole book.`,
@@ -325,9 +325,9 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
         guidance: setup.guidance,
         dismissedFindings: author.findingStatus,
         locations: [
-          ...(data.map?.locations ?? []).map(({ id, name, aliases, type, parentId, conditions }) => {
+          ...(data.map?.locations ?? []).map(({ id, name, aliases, type, parentId, conditions, population }) => {
             const authorSet = [...authorPlaceFields(author).get(id) ?? []];
-            return { id, name, aliases, type, parentId, conditions, ...(authorSet.length ? { authorSet } : {}) };
+            return { id, name, aliases, type, parentId, conditions, population, ...(authorSet.length ? { authorSet } : {}) };
           }),
           // Places that so far only appear as scene labels: a proposal for one makes it a location.
           ...[...buildPlaces(data).places.values()].filter(({ mapLocationId }) => !mapLocationId).map(({ id, name }) => ({ id, name, label: true })),

@@ -125,7 +125,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
                 </li>
               ))}
             </ul>
-          ) : <p>{request.places ? "No chapter text changed; this run is for place types, parents and conditions." : "No chapter text changed; this run refits the plots to your categories."}</p>}
+          ) : <p>{request.places ? "No chapter text changed; this run is for place types, parents, conditions and population estimates." : "No chapter text changed; this run refits the plots to your categories."}</p>}
           <p className="muted small">The agent reads copies kept in {run.directory}.</p>
         </section>
 

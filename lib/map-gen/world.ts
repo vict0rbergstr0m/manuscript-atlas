@@ -9,7 +9,8 @@ import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
-import { settlementOutline } from "./settlement";
+import { settlementFootprint, type SettlementFootprint } from "./settlement";
+import { isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 
 export const icons: Record<string, string> = {
@@ -21,6 +22,7 @@ const waterPlace = (place: Placed) => place.type === "sea" || place.type === "la
 /** Everything buildCity needs from the world pass, besides the plain output. */
 export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim;
   outlines: Map<string, Pt[]>;
+  footprints: Map<string, SettlementFootprint>;
   /** The cell each land cell drains to, -1 at water and the sheet's edge. */ down: Int32Array;
   /** What it costs to walk from a cell to its neighbour, the roads' cost. */ step: (c: number, m: number) => number;
   /** Km in one sheet px. */ kmPx: number };
@@ -62,8 +64,8 @@ function solve(input: MapInput): Solved {
   const log: LogEntry[] = [];
   // An unnamed feature is "an unnamed village", which starts a sentence with a capital.
   const sentence = (text: string) => text.startsWith("an unnamed ") ? text[0].toUpperCase() + text.slice(1) : text;
-  const rule = (text: string) => log.push({ level: "rule", text: sentence(text) });
-  const warn = (text: string) => log.push({ level: "warn", text: sentence(text) });
+  const rule = (text: string, placeId?: string) => log.push({ level: "rule", text: sentence(text), placeId });
+  const warn = (text: string, placeId?: string) => log.push({ level: "warn", text: sentence(text), placeId });
 
   const P = lay.placed, byId = lay.byId, settle = lay.settle;
   const terr = P.filter((p) => isTerrain(p.type)), sets = P.filter((p) => isSettlement(p.type)), inner = P.filter((p) => isInner(p.type));
@@ -107,7 +109,8 @@ function solve(input: MapInput): Solved {
   for (const p of terr.filter((p) => p.type === "land")) rule(`${p.name} raises dry ground through the sea; its reach and blobs shape the shoreline.`);
 
   // Urban outlines follow the ground, whether or not the settlement has walls.
-  const outlines = new Map<string, Pt[]>();
+  const outlines = new Map<string, Pt[]>(), footprints = new Map<string, SettlementFootprint>();
+  const settlements: World["settlements"] = {};
   const elevation = (x: number, y: number) => {
     const i = del.find(x, y);
     let total = 0, weight = 0;
@@ -118,19 +121,29 @@ function solve(input: MapInput): Solved {
     return total / weight;
   };
   for (const s of sets) {
-    if (!["city", "town", "port"].includes(s.type)) continue;
+    if (!isSizedSettlement(s.type)) continue;
+    const size = settlementSize(s.type, lay.tree.byId.get(s.id));
+    const targetArea = size.areaKm2 / (kmPx * kmPx), radius = Math.sqrt(targetArea / Math.PI);
     const anchors = lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id));
-    const circles = [...s.blobs.map((b, i) => ({ ...b, r: i ? b.r : Math.max(26, b.r) })),
-      ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: 18 }; })];
-    const outline = settlementOutline(circles, s.id, S, elevation);
-    if (outline) {
+    const circles = [{ x: s.x, y: s.y, r: radius }, ...s.blobs.slice(1),
+      ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: radius }; })];
+    const footprint = settlementFootprint(circles, s.id, S, elevation, targetArea, W, H);
+    footprints.set(s.id, footprint);
+    const { outline, holes } = footprint;
+    const areaKm2 = footprint.area * kmPx * kmPx;
+    settlements[s.id] = { population: size.population, density: size.density, targetAreaKm2: size.areaKm2, areaKm2, outline, holes };
+    if (outline.length) {
       outlines.set(s.id, outline);
       if (lay.hulls.has(s.id)) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
       rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
     } else {
       lay.hulls.delete(s.id); lay.regions.delete(s.id);
-      warn(`${s.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.`);
+      warn(`${s.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.`, s.id);
     }
+    const areaLabel = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 5 });
+    rule(`${s.name}: ${size.population.toLocaleString("en-US")} people at ${size.density.toLocaleString("en-US")} per km² need ${areaLabel(size.areaKm2)} km²; ${areaLabel(areaKm2)} km² formed.`, s.id);
+    if (areaKm2 < size.areaKm2 * 0.95) warn(`${s.name} has too little connected dry ground within reach: about ${Math.floor(areaKm2 * size.density).toLocaleString("en-US")} people fit at the chosen density. Add land, move the marker, or adjust population or density.`, s.id);
+    if (circles.slice(1).some((c) => !footprint.has(c.x, c.y))) warn(`${s.name} cannot include every shape guide or saved inner location within its population and density budget. Saved positions have not moved.`, s.id);
   }
   const hullList = [...lay.hulls.entries()];
   for (const [id] of hullList) {
@@ -270,7 +283,7 @@ function solve(input: MapInput): Solved {
   const blocked = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
-    for (const s of drawn) if (s.blobs.some((b, k) => Math.hypot(x - b.x, y - b.y) < (k ? Math.max(22, b.r) : 22))) { blocked[i] = 1; break; }
+    for (const s of drawn) if (footprints.has(s.id) ? footprints.get(s.id)!.has(x, y) : s.blobs.some((b, k) => Math.hypot(x - b.x, y - b.y) < (k ? Math.max(22, b.r) : 22))) { blocked[i] = 1; break; }
     if (!blocked[i]) for (const [id] of hullList) if (lay.regions.get(id)!.has(x, y)) { blocked[i] = 1; break; }
   }
   const gl: [number, number, string, number][] = [];
@@ -298,6 +311,22 @@ function solve(input: MapInput): Solved {
   // houses fill walls and palisades, and cluster round open settlements
   const houses: Spot[] = [], walls: World["walls"] = [];
   for (const s of sets) {
+    const footprint = footprints.get(s.id);
+    if (footprint) {
+      const h = footprint.outline;
+      if (!h.length) continue;
+      if (lay.hulls.has(s.id)) walls.push({ placeId: s.id, kind: s.type === "city" ? "wall" : "palisade", points: h, scale: Math.min(1, Math.sqrt(footprint.area) / 60) });
+      const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+      const bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0, size = settlements[s.id];
+      const R = rng(idNum(s.id) * 977 + S), want = Math.min(60, Math.max(3, Math.round(Math.sqrt(size.population) / 8)));
+      const scale = Math.min(0.8, Math.sqrt(footprint.area / want) / 10);
+      for (let k = 0, tries = 0; k < want && tries < want * 20; tries++) {
+        const x = x0 + R() * bw, y = y0 + R() * bh;
+        if (!footprint.has(x, y) || !footprint.has(x - scale * 4, y - scale * 4) || !footprint.has(x + scale * 4, y + scale * 4)) continue;
+        houses.push({ x, y, angle: Math.round(R() * 50 - 25), scale }); k++;
+      }
+      continue;
+    }
     const h = lay.hulls.get(s.id), R = rng(idNum(s.id) * 977 + S), house = (x: number, y: number) => houses.push({ x: f1(x), y: f1(y), angle: Math.round(R() * 50 - 25) });
     if (h) {
       const city = s.type === "city", rg = lay.regions.get(s.id)!;
@@ -331,8 +360,8 @@ function solve(input: MapInput): Solved {
   }
 
   const markers: Marker[] = [];
-  for (const s of sets) markers.push({ id: s.id, x: f1(s.x), y: f1(s.y), icon: icons[s.type], scale: 1, ...(s.auto ? { auto: true } : {}) });
-  for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: f1(p.x), y: f1(p.y), icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
+  for (const s of sets) markers.push({ id: s.id, x: s.x, y: s.y, icon: icons[s.type], scale: 1, ...(s.auto ? { auto: true } : {}) });
+  for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: p.x, y: p.y, icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
 
   const labels: Label[] = [];
   for (const p of terr.filter((p) => !p.unnamed)) {
@@ -357,6 +386,7 @@ function solve(input: MapInput): Solved {
   const idx = (f: (i: number) => boolean) => cellsPath(mesh, cellsWhere(n, f));
   const world: World = {
     width: W, height: H,
+    settlements,
     areas: {
       hill: [0.45, 0.62, 0.8].map((t) => idx((i) => !water[i] && e[i] > t)),
       forest: idx((i) => !water[i] && fw[i] > 0.28 && e[i] <= 0.68),
@@ -369,7 +399,7 @@ function solve(input: MapInput): Solved {
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
     markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };
-  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, outlines, down, step: (c, m) => step(c, m), kmPx };
+  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, outlines, footprints, down, step: (c, m) => step(c, m), kmPx };
   const checks = checkConditions(out);
   log.push(...checks.log);
   world.conditionChecks = checks.items;

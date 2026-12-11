@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
-import { cull, defaultReach, labelScale, opacityAt, rankOf, scaleBar, thresholds, ZOOM, type Candidate, type CityMap, type World } from "../../lib/map-gen";
+import { cull, defaultReach, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
 import { GeneratedCity } from "./generated-city";
@@ -56,7 +56,7 @@ function fan(standing: Standing[]) {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onReset, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -97,6 +97,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   onOpenPlace?: (id: string) => void;
   /** Back from a city to the world map. */
   onLeaveCity?: () => void;
+  onReset?: () => void;
   onDropPlace: (id: string, point: Point) => void;
   onDropFeature?: (type: FeatureType, point: Point) => void;
 }) {
@@ -193,7 +194,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     if (!keep && (x < 0 || x > 1 || y < 0 || y > 1)) return;
     x = clamp(x, 0, 1);
     y = clamp(y, 0, 1);
-    return { x: Math.round(x * 10000) / 100, y: Math.round(y * 10000) / 100 };
+    return { x: +(x * 100).toFixed(8), y: +(y * 100).toFixed(8) };
   }
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
@@ -359,7 +360,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     return () => clearTimeout(timer);
   }, [camera, size]); // eslint-disable-line react-hooks/exhaustive-deps
   const kx = sheet.width / 100, ky = sheet.height / 100;
-  const bar = width > 0 ? scaleBar(widthKm / (city ? ZOOM : 1) / sheet.width / scale) : undefined;
+  const bar = width > 0 ? scaleBar(widthKm / (city?.zoom ?? 1) / sheet.width / scale) : undefined;
   const startOf = roadFrom ? spots.find(({ id }) => id === roadFrom) : undefined;
   const canDropFeatures = editable && !city && Boolean(onDropFeature);
 
@@ -374,7 +375,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         {editable && onSelectionMode && <button type="button" className="map-control" aria-pressed={selectionMode} onClick={() => onSelectionMode(!selectionMode)}>Select</button>}
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
-        <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
+        <button type="button" className="map-control" onClick={() => { setCamera(homeCamera); onReset?.(); }}>Reset map</button>
       </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined}

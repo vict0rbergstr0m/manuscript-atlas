@@ -106,7 +106,9 @@ function inside(g: Solved, target: string, cell: number, p: Pt) {
     return owner !== undefined && (owner === target || g.lay.tree.ancestors(owner).includes(target));
   }
   if (isTerrain(t.type)) return nearness(t.blobs, p[0], p[1]) <= 1;
-  const area = areaOf(g.lay.tree, g.lay.pos, target, g.lay.H);
+  const footprint = g.footprints.get(target);
+  if (footprint) return footprint.has(...p);
+  const area = areaOf(g.lay.tree, g.lay.pos, target, g.lay.H, undefined, false, g.kmPx * 1000);
   return !!area && inArea(area, p[0], p[1]);
 }
 
@@ -266,11 +268,12 @@ export function withConditionSpots(input: MapInput, solveBase: (input: MapInput)
 function bestSpot(g: Solved, place: MapPlace, rules: ReturnType<typeof usable>, at: At, seed: number, taken: Pt[]) {
   const { pts, n } = g.mesh, H = g.lay.H, tree = g.lay.tree;
   const parent = tree.ancestors(place.id).find((a) => g.lay.pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
-  const area = parent === undefined ? null : areaOf(tree, g.lay.pos, parent, H, new Set([place.id, ...tree.descendants(place.id)]), true);
+  const footprint = parent === undefined ? undefined : g.footprints.get(parent);
+  const area = parent === undefined || footprint ? null : areaOf(tree, g.lay.pos, parent, H, new Set([place.id, ...tree.descendants(place.id)]), true, g.kmPx * 1000);
   const others = [...g.lay.pos.values(), ...taken], salt = idNum(place.id);
   let best = -1, bestScore = Infinity;
   for (let i = 0; i < n; i++) {
-    if (!fits(g, place, i) || (area && !inArea(area, pts[i][0], pts[i][1]))) continue;
+    if (!fits(g, place, i) || (footprint && !footprint.has(...pts[i])) || (area && !inArea(area, pts[i][0], pts[i][1]))) continue;
     const from: End = { id: place.id, name: place.name, p: pts[i], cell: i };
     let score = 0, ok = true;
     for (const { condition, to } of rules) {

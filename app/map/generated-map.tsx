@@ -19,11 +19,12 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
       {world.roads.map(({ points }, index) => <path key={index} className="road" d={curve.basis(points)} />)}
       {borders && world.borders.map(({ points, kind }, index) => <path key={index} className="bd" data-kind={kind} d={curve.open(points)} />)}
       <Bridges bridges={world.bridges} />
-      {world.walls.map(({ placeId, kind, points }) => (
+      {world.walls.map(({ placeId, kind, points, scale = 1 }) => (
         <g key={placeId}>
-          <path className={kind === "wall" ? "wall" : "pal"} d={curve.closed(points)} />
+          <path className={kind === "wall" ? "wall" : "pal"} style={{ strokeWidth: (kind === "wall" ? 3.2 : 1.6) * scale }}
+            fillRule="evenodd" d={[points, ...world.settlements[placeId]?.holes ?? []].map((loop) => curve.closed(loop)).join("")} />
           {kind === "wall" && points.filter((_, index) => index % Math.max(1, Math.floor(points.length / 10)) === 0)
-            .map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="3.4" />)}
+            .map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r={3.4 * scale} />)}
         </g>
       ))}
       <Houses houses={world.houses} />

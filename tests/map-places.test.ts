@@ -12,6 +12,23 @@ const request = (body: object) => new Request("http://localhost/map-places", {
 afterEach(() => vi.restoreAllMocks());
 
 describe("map batch requests", () => {
+  it("accepts atomic settlement settings and rejects invalid sizes", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    const settlement = { population: 12000, density: 6000 };
+    expect((await PATCH(request({ ...selection, placeId: "map-town", settlement }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "settlement", id: "map-town", settings: settlement });
+    expect((await PATCH(request({ ...selection, placeId: "map-town", settlement: { density: 8000 } }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "settlement", id: "map-town", settings: { density: 8000 } });
+    const feature = { action: "settlement", id: "f-town", settings: { population: null, density: null } };
+    expect((await PATCH(request({ ...selection, feature }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "feature", edit: feature });
+    apply.mockClear();
+    for (const invalid of [{ population: 0, density: 5000 }, { population: 500.5, density: 5000 }, { population: 500, density: 0 }, { population: 500, density: 50001 }]) {
+      expect((await PATCH(request({ ...selection, placeId: "map-town", settlement: invalid }))).status).toBe(400);
+    }
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("accepts placing land through the existing feature endpoint", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     const feature = { action: "add", type: "land", x: 50, y: 50 };

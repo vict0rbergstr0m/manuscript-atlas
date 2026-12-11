@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import { solveWorld } from "../lib/map-gen/world";
-import { settlementOutline } from "../lib/map-gen/settlement";
+import { settlementFootprint } from "../lib/map-gen/settlement";
+import type { Circle } from "../lib/map-gen/union";
+import { settlementSize, sliderPosition, sliderValue } from "../lib/schema/settlement";
 import type { PlaceType } from "../lib/schema/place-types";
+import { curve } from "../app/map/sheet";
 
 // The prototype's sample sheet (px on 1000 x 700), as percent places with explicit parents.
 const slug = (s: string) => s.toLowerCase().replace(/\W+/g, "-");
@@ -27,6 +30,8 @@ const sample = (seed = 7, widthKm = 400): MapInput => ({
 const polys = (d: string): Pt[][] => d.split("M").filter(Boolean).map((s) => s.replace("Z", "").split("L").map((p) => p.split(",").map(Number) as Pt));
 const inWater = (d: string, x: number, y: number) => polys(d).some((p) => polygonContains(p, [x, y]));
 const placeAt = (inp: MapInput, id: string): Pt => { const p = inp.places.find((q) => q.id === id)!; return [p.x! * 10, p.y! * 7]; };
+const settlementOutline = (circles: Circle[], id: string, seed: number, elevation: (x: number, y: number) => number) =>
+  settlementFootprint(circles, id, seed, elevation, Math.PI * circles[0].r ** 2, 1000, 700).outline;
 
 describe("map-gen world", () => {
   it("gives identical output for identical input", () => {
@@ -75,19 +80,20 @@ describe("map-gen world", () => {
     const a = buildWorld(land), b = buildWorld(coast);
     const wall = a.walls.find(({ placeId }) => placeId === "city")!.points;
     const radii = wall.map(([x, y]) => Math.hypot(x - 500, y - 350));
-    expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(5);
+    expect((Math.max(...radii) - Math.min(...radii)) / Math.max(...radii)).toBeGreaterThan(0.1);
     expect(b.walls.find(({ placeId }) => placeId === "city")!.points).not.toEqual(wall);
     expect(b.markers.find(({ id }) => id === "city")).toMatchObject({ x: 500, y: 350 });
     const detail = buildCity(coast, "city")!;
     const worldWall = b.walls.find(({ placeId }) => placeId === "city")!.points;
     expect(detail.wall).toHaveLength(worldWall.length);
     detail.wall.forEach(([x, y], i) => {
-      expect(Math.abs(x - ((worldWall[i][0] - 500) * 4 + 500))).toBeLessThan(0.3);
-      expect(Math.abs(y - ((worldWall[i][1] - 350) * 4 + 350))).toBeLessThan(0.3);
+      expect(Math.abs(x - ((worldWall[i][0] - 500) * detail.zoom + 500))).toBeLessThan(0.3);
+      expect(Math.abs(y - ((worldWall[i][1] - 350) * detail.zoom + 350))).toBeLessThan(0.3);
     });
     const child: MapPlace = { id: "ward", name: "Ward", type: "district", parentId: "city", x: 53, y: 51 };
     const expanded = buildWorld({ ...coast, places: [...coast.places, child] });
-    expect(polygonContains(expanded.walls.find(({ placeId }) => placeId === "city")!.points, [530, 357])).toBe(true);
+    expect(polygonContains(expanded.walls.find(({ placeId }) => placeId === "city")!.points, [530, 357])).toBe(false);
+    expect(expanded.log.some((entry) => entry.level === "warn" && entry.text.includes("Saved positions have not moved"))).toBe(true);
   });
 
   it("keeps an offshore marker and warns instead of creating land or a fallback city", () => {
@@ -249,6 +255,78 @@ describe("land features", () => {
     const city = solveWorld(input([sea, island, { id: "city", name: "City", type: "city", x: 50, y: 50 }]));
     expect(city.e).toEqual(base.e);
     expect(city.outlines.has("city")).toBe(true);
+  });
+});
+
+describe("population-sized settlements", () => {
+  const place: MapPlace = { id: "city", name: "City", type: "city", x: 50, y: 50 };
+  const world = (population: number, density: number, widthKm = 400) =>
+    buildWorld({ seed: 5, widthKm, places: [{ ...place, population, density }] });
+
+  it("measures population/density area instead of a fixed pixel radius", () => {
+    const base = world(30000, 10000).settlements.city;
+    expect(base.areaKm2).toBeCloseTo(3, 1);
+    expect(world(60000, 10000).settlements.city.areaKm2 / base.areaKm2).toBeCloseTo(2, 1);
+    expect(world(30000, 20000).settlements.city.areaKm2 / base.areaKm2).toBeCloseTo(0.5, 1);
+    for (const width of [40, 1000, 100000]) {
+      const info = world(30000, 10000, width).settlements.city;
+      expect(Math.abs(info.areaKm2 - 3) / 3).toBeLessThan(0.05);
+      expect(Math.abs(polygonArea(info.outline)) * (width / 1000) ** 2).toBeCloseTo(info.areaKm2, 4);
+    }
+  });
+
+  it("keeps small villages measurable and uses type presets only when no estimate exists", () => {
+    for (const seed of [5, 17]) for (const type of ["city", "town", "port", "village"] as const) {
+      const input: MapInput = { seed, widthKm: 400, heightKm: 400, places: [{ ...place, type }] };
+      const expected = settlementSize(type).areaKm2, actual = buildWorld(input).settlements.city.areaKm2;
+      expect(Math.abs(actual - expected) / expected).toBeLessThan(0.05);
+    }
+    const tiny = world(50, 50000, 100000).settlements.city;
+    expect(tiny.outline.length).toBeGreaterThan(3);
+    expect(Math.abs(tiny.areaKm2 - 0.001) / 0.001).toBeLessThan(0.05);
+    expect(curve.closed(tiny.outline)).toMatch(/500\.000[0-9]/);
+  });
+
+  it("counts holes as water, not inhabited area, and reports a finite island's shortfall", () => {
+    const lake = (x: number, y: number) => Math.hypot(x - 53, y - 50) < 1 ? -1 : 0.3;
+    const shape = settlementFootprint([{ x: 50, y: 50, r: 10 }], "city", 5, lake, 300, 100, 100);
+    expect(shape.holes.length).toBeGreaterThan(0);
+    expect(shape.has(53, 50)).toBe(false);
+    expect(Math.abs(shape.area - 300) / 300).toBeLessThan(0.05);
+    expect(Math.abs(polygonArea(shape.outline))).toBeGreaterThan(shape.area);
+    const island = settlementFootprint([{ x: 50, y: 50, r: 5 }], "city", 5,
+      (x, y) => Math.hypot(x - 50, y - 50) < 1 ? 0.3 : -1, 100, 100, 100);
+    expect(island.area).toBeGreaterThan(0);
+    expect(island.area).toBeLessThan(5);
+  });
+
+  it("keeps the fitted detail scale and conversions accurate for tiny cities", () => {
+    const input: MapInput = { seed: 5, widthKm: 100000, heightKm: 70000, places: [{ ...place, population: 50, density: 50000 }] };
+    const city = buildCity(input, "city")!;
+    expect(city.zoom).toBeGreaterThan(4);
+    expect(city.wall.length).toBeGreaterThan(3);
+    const point = [50.000001, 50.000002] as const;
+    const detail = toCity(city, ...point), back = toWorld(city, ...detail);
+    expect(back[0]).toBeCloseTo(point[0], 10);
+    expect(back[1]).toBeCloseTo(point[1], 10);
+    expect(buildCity({ ...input, places: [{ ...input.places[0], population: 100 }] }, "city", city.zoom)!.zoom).toBe(city.zoom);
+    expect(sliderValue(sliderPosition(5000, 250, 50000), 250, 50000)).toBe(5000);
+    const area = allowedArea({ ...input, places: [...input.places, { id: "inn", name: "Inn", type: "inn", parentId: "city" }] }, "inn")!;
+    const inside = clampInto(area, 51, 51);
+    expect(inside.moved).toBe(true);
+    expect(clampInto(area, inside.x, inside.y).moved).toBe(false);
+  });
+
+  it("keeps settlement capacity warnings available on both map views", () => {
+    const input: MapInput = { seed: 5, widthKm: 400, places: [
+      { id: "sea", name: "Sea", type: "sea", x: 50, y: 50 },
+      place,
+    ] };
+    const world = buildWorld(input), city = buildCity(input, "city")!;
+    const warning = world.log.find(({ text }) => text.includes("too little connected dry ground"));
+    expect(warning).toBeDefined();
+    expect(city.log).toContainEqual(warning);
+    expect(joinTarget(input, 50, 50)).toBeUndefined();
   });
 });
 
@@ -508,7 +586,7 @@ describe("map-gen map size", () => {
     expect(toWorld(c, x, y)[0]).toBeCloseTo(55);
     expect(toWorld(c, x, y)[1]).toBeCloseTo(70);
     expect(c.width / c.height).toBeCloseTo(10 / 7);
-    expect(clampInto(allowedArea(inp, "the-lantern")!, 52, 61, 1000).moved).toBe(false);
+    expect(clampInto(allowedArea(inp, "the-lantern")!, c.center.x, c.center.y, 1000).moved).toBe(false);
   });
 });
 
@@ -686,43 +764,42 @@ describe("map-gen blobs", () => {
     { id: "inn", name: "The Lantern", type: "inn", parentId: "vell", x: 31, y: 50 },
   ] });
 
-  it("holds the children of a settlement in the union of its blobs", () => {
+  it("holds new child placements within the area budget, not distant blobs", () => {
     const far = [{ x: 60, y: 50, reach: 4 }], plain = allowedArea(town(), "inn")!, area = allowedArea(town(far), "inn")!;
-    expect(area.kind).toBe("circles");
+    expect(area.kind).toBe("polygon");
     expect(clampInto(plain, 60, 50).moved).toBe(true);
-    expect(clampInto(area, 60, 50)).toEqual({ x: 60, y: 50, moved: false });
-    // The ground between the two blobs is held too, and a point beside them is brought back to the nearest blob.
-    expect(clampInto(area, 45, 50).moved).toBe(false);
+    expect(clampInto(area, 60, 50).moved).toBe(true);
+    expect(clampInto(area, 30, 50).moved).toBe(false);
     const out = clampInto(area, 60, 90);
     expect(out.moved).toBe(true);
     expect(out.y).toBeLessThan(90);
     expect(clampInto(area, out.x, out.y).moved).toBe(false);
-    // The wall and the houses cover both blobs.
     const w = buildWorld(town(far)), wall = w.walls.find((x) => x.placeId === "vell")!;
-    expect(polygonContains(wall.points, at(60, 50))).toBe(true);
-    expect(polygonContains(wall.points, at(45, 50))).toBe(true);
+    expect(polygonContains(wall.points, at(60, 50))).toBe(false);
+    expect(w.markers.find(({ id }) => id === "inn")).toMatchObject({ x: 310, y: 350 });
     expect(polygonContains(buildWorld(town()).walls[0].points, at(60, 50))).toBe(false);
-    expect(w.houses.some((h) => Math.hypot(h.x - 600, h.y - 350) < 40)).toBe(true);
+    expect(w.settlements.vell.areaKm2).toBeCloseTo(3, 1);
+    expect(w.log.some((entry) => entry.level === "warn" && entry.text.includes("shape guide"))).toBe(true);
   });
 
-  it("clamps into a village's blobs, and spreads its houses over them", () => {
+  it("gives villages a measured footprint instead of unbounded blob house clusters", () => {
     const inp: MapInput = { seed: 3, widthKm: 400, places: [{ id: "v", name: "Merrow", type: "village", x: 30, y: 50, blobs: [{ x: 60, y: 50, reach: 4 }] }, { id: "c", name: "Shed", type: "building", parentId: "v" }] };
     const area = allowedArea(inp, "c")!;
-    expect(area.kind).toBe("circles");
-    expect(clampInto(area, 60, 51).moved).toBe(false);
+    expect(area.kind).toBe("polygon");
+    expect(clampInto(area, 60, 51).moved).toBe(true);
     expect(clampInto(area, 45, 50).moved).toBe(true);
-    expect(buildWorld(inp).houses.some((h) => Math.hypot(h.x - 600, h.y - 350) < 45)).toBe(true);
+    const world = buildWorld(inp);
+    expect(world.houses.some((h) => Math.hypot(h.x - 600, h.y - 350) < 45)).toBe(false);
+    expect(world.settlements.v.areaKm2).toBeCloseTo(0.5, 1);
   });
 
   it("shapes the city view from the blobs", () => {
     const wallOf = (blobs?: { x: number; y: number; reach: number }[]) => buildCity({ seed: 5, widthKm: 400, places: [{ id: "t", name: "Reedmouth", type: "town", x: 50, y: 50, ...(blobs ? { blobs } : {}) }] }, "t")!;
-    const plain = wallOf(), shaped = wallOf([{ x: 54, y: 50, reach: 3 }]);
-    const [x, y] = [500 + 40 * 4, 350 + 0];
-    expect(polygonContains(plain.wall, [x, y])).toBe(false);
-    expect(polygonContains(shaped.wall, [x, y])).toBe(true);
-    expect(shaped.blocks.some((b) => Math.hypot(b[0][0] - x, b[0][1] - y) < 70)).toBe(true);
+    const plain = wallOf(), shaped = wallOf([{ x: 50.1, y: 50, reach: 0.1 }]);
+    expect(shaped.wall).not.toEqual(plain.wall);
+    expect(shaped.blocks.length).toBeGreaterThan(0);
     expect(shaped.log.some((l) => l.text.includes("shaped from 2 blobs"))).toBe(true);
-    expect(wallOf([{ x: 54, y: 50, reach: 3 }])).toEqual(shaped);
+    expect(wallOf([{ x: 50.1, y: 50, reach: 0.1 }])).toEqual(shaped);
   });
 });
 

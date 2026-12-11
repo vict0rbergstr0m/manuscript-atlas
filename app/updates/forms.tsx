@@ -20,7 +20,7 @@ export function PrepareForm({ filename, kind, label, secondary, backfill, places
       {places === "offer" && (
         <label className="upgrade-check">
           <input type="checkbox" name="places" />
-          <span>Also propose place types, parents and conditions (the AI reads the whole book for places)</span>
+          <span>Also propose place types, parents, conditions and population estimates (the AI reads the whole book for places)</span>
         </label>
       )}
       {backfill === "offer" && (

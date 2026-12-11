@@ -7,6 +7,7 @@ import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
 import { describeCondition } from "../../../lib/schema/conditions";
 import { mappedPlaceId } from "../../../lib/schema/place-names";
 import { placeTypeGroups, placeTypeLabels } from "../../../lib/schema/place-types";
+import { isSizedSettlement } from "../../../lib/schema/settlement";
 import { chapterOptions, textFields } from "../../editing/fields";
 import { Added, before, ManageRecord, ReadOnlyHint } from "../../editing/parts";
 import { RecordForm } from "../../editing/record-form";
@@ -98,6 +99,10 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
           <dl className="fields">
             {place.aliases.length > 0 && <div><dt>Also called</dt><dd>{place.aliases.join(", ")}</dd></div>}
             {type && <div><dt>Type</dt><dd>{placeTypeLabels[type]}</dd></div>}
+            {isSizedSettlement(type) && <div><dt>Estimated population</dt><dd>
+              {pin?.population == null ? "Not estimated yet" : pin.population.toLocaleString("en-US")}
+              <p className="muted small">Analysis can estimate this from the manuscript. Manual changes here or on the map take precedence.</p>
+            </dd></div>}
             {parent && <div><dt>Inside</dt><dd><Link href={placeHref(parent, originId, throughId)}>{places.get(parent)!.name}</Link></dd></div>}
             {tree.children(place.id).length > 0 && (
               <div>
@@ -125,6 +130,10 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
                   { type: "select", name: "type", label: "Type", value: type ?? "", ...before(editing, record, "type"),
                     options: [{ value: "", label: "Not set" }, ...placeTypeGroups.flatMap(([, list]) => list)
                       .map((value) => ({ value, label: placeTypeLabels[value] }))] },
+                  ...(isSizedSettlement(type) ? [{
+                    type: "number" as const, name: "population", label: "Estimated population", value: String(pin?.population ?? ""),
+                    min: 50, max: 1000000, step: 1, ...before(editing, record, "population"),
+                  }] : []),
                   // Not itself or anything inside it, which would make a loop.
                   { type: "select", name: "parentId", label: "Inside", value: parent ?? "", ...before(editing, record, "parentId"),
                     options: [{ value: "", label: "Nowhere" }, ...[...places.values()]

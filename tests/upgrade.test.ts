@@ -360,6 +360,36 @@ describe("feature edits", () => {
   const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
   const features = async () => (await open()).data.map?.features ?? [];
 
+  it.each([false, true])("persists named and unnamed populations, density and promotion (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "town" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const analysis = await readFile(master, "utf8");
+    const settings = { population: 12000, density: 6000 };
+    await saved({ kind: "settlement", id: "map-quay", settings });
+    expect((await open()).data.map?.locations.find(({ id }) => id === "quay")).toMatchObject(settings);
+    if (layered) {
+      expect(await readFile(master, "utf8")).toBe(analysis);
+      expect((await json("book.author.json")).overrides["location:quay"].population.value).toBe(12000);
+    }
+    await saved({ kind: "settlement", id: "map-quay", settings: { density: 8000 } });
+    expect((await open()).data.map?.locations.find(({ id }) => id === "quay")).toMatchObject({ population: 12000, density: 8000 });
+    const id = await feature({ action: "add", type: "village", x: 50, y: 50 });
+    await feature({ action: "settlement", id, settings });
+    await feature({ action: "blob", id, blob: { action: "add", x: 50.1, y: 50, reach: 0.1 } });
+    expect(await features()).toContainEqual({ id, type: "village", x: 50, y: 50, ...settings, blobs: [{ x: 50.1, y: 50, reach: 0.1 }] });
+    if (layered) {
+      await feature({ action: "promote", id, name: "Reedham" });
+      expect((await open()).data.map?.locations.find(({ name }) => name === "Reedham")).toMatchObject({ ...settings, blobs: [{ x: 50.1, y: 50, reach: 0.1 }] });
+    } else {
+      await feature({ action: "settlement", id, settings: { population: null, density: null } });
+      expect((await features()).find((entry) => entry.id === id)).toMatchObject({ population: null, density: null });
+    }
+    const water = await feature({ action: "add", type: "sea", x: 20, y: 30 });
+    await expect(feature({ action: "settlement", id: water, settings })).rejects.toThrow("Choose a city");
+  });
+
   it.each([false, true])("saves editable land blobs and restores water when removed (layered: %s)", async (layered) => {
     if (layered) await upgrade();
     const analysis = await readFile(master, "utf8");

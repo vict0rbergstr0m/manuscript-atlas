@@ -23,7 +23,7 @@ const labels: Record<string, string> = {
   timeOfDay: "Time of day", storyPeriod: "Period before the story", approximate: "About", setup: "Setup", payoff: "Payoff",
   status: "Status", openedSceneId: "Set up in", closedSceneId: "Paid off in", readerSceneId: "Reader learns it in", fact: "Fact",
   knows: "Who knows", events: "Whereabouts", characterId: "Character", sceneId: "Scene", how: "How", holderId: "Held by", state: "State",
-  type: "Type", parentId: "Inside", conditions: "Conditions",
+  type: "Type", parentId: "Inside", conditions: "Conditions", population: "Estimated population", density: "Population density",
   "readingExperience.tension": "Tension", "readingExperience.pace": "Pace", readingExperience: "Tension and pace",
 };
 

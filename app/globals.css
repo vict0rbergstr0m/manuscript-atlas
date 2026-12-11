@@ -582,6 +582,12 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-count .quiet-button { min-height: 0; padding: 0 .2rem; font-size: .82rem; }
 .map-list li[data-context] { opacity: .55; }
 .map-blobs { display: grid; gap: .5rem; margin-top: .6rem; }
+.map-settlement-controls { display: grid; gap: .75rem; margin-top: 1rem; }
+.map-settlement-controls label { display: grid; gap: .3rem; font-size: .84rem; font-weight: 600; }
+.map-settlement-controls input { width: 100%; min-width: 0; }
+.map-density-examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.map-density-examples .map-control { width: 100%; height: 100%; text-align: left; white-space: normal; }
+.map-density-examples small { display: block; font-weight: 400; }
 .map-conditions, .place-conditions { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; font-size: .88rem; }
 .map-conditions li, .place-conditions li { display: grid; grid-template-columns: auto 1fr; gap: .1rem .5rem; align-items: baseline; }
 .map-conditions small, .place-conditions small, .place-conditions blockquote { grid-column: 2; margin: 0; }

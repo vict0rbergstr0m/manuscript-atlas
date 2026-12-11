@@ -6,7 +6,7 @@ import type { PlaceType } from "../../lib/schema/place-types";
 /** The pieces of a drawn sheet, shared by the world map and, later, city maps. */
 
 const openLine = line().curve(curveCatmullRom.alpha(0.5));
-const closedLine = line().curve(curveCatmullRomClosed.alpha(0.5));
+const closedLine = line().curve(curveCatmullRomClosed.alpha(0.5)).digits(9);
 const basisLine = line().curve(curveBasis);
 /** Path data for a smooth curve through the points. */
 export const curve = {
@@ -63,7 +63,7 @@ export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<s
 }
 
 export function Houses({ houses }: { houses: Spot[] }) {
-  return houses.map((house, index) => <use key={index} href="#g-house" transform={place({ ...house, scale: 1 })} />);
+  return houses.map((house, index) => <use key={index} href="#g-house" transform={place({ ...house, scale: house.scale ?? 1 })} />);
 }
 
 /** A bridge: two short strokes across the road. */

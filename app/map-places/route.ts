@@ -2,20 +2,22 @@ import { z } from "zod";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
 import { featureTypes } from "../../lib/schema/place-types";
+import { settlementSettingsSchema } from "../../lib/schema/settlement";
 
 const coordinate = z.number().min(0).max(100);
 const pointSchema = selectionSchema.extend({ x: coordinate, y: coordinate, parentId: z.string().min(1).optional() });
 const id = z.string().min(1);
 const blobEdit = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("add"), x: coordinate, y: coordinate, reach: z.number().min(0.5).max(24) }),
+  z.object({ action: z.literal("add"), x: coordinate, y: coordinate, reach: z.number().min(0.000001).max(24) }),
   z.object({ action: z.literal("move"), index: z.number().int().min(0), x: coordinate, y: coordinate }),
-  z.object({ action: z.literal("reach"), index: z.number().int().min(0), reach: z.number().min(0.5).max(24) }),
+  z.object({ action: z.literal("reach"), index: z.number().int().min(0), reach: z.number().min(0.000001).max(24) }),
   z.object({ action: z.literal("remove"), index: z.number().int().min(0) }),
 ]);
 const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), type: z.enum(featureTypes), x: coordinate, y: coordinate }),
   z.object({ action: z.literal("move"), id, x: coordinate, y: coordinate }),
   z.object({ action: z.literal("reach"), id, reach: coordinate.nullable() }),
+  z.object({ action: z.literal("settlement"), id, settings: settlementSettingsSchema }),
   z.object({ action: z.literal("remove"), id }),
   z.object({ action: z.literal("blob"), id, blob: blobEdit }),
   z.object({ action: z.literal("road"), fromId: id, toId: id }),
@@ -33,6 +35,7 @@ const edits = z.union([
   pointSchema.extend({ placeId: z.string().min(1) }),
   pointSchema.extend({ locationId: z.string().min(1) }),
   selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
+  selectionSchema.extend({ placeId: id, settlement: settlementSettingsSchema }),
   selectionSchema.extend({ placeId: z.string().min(1), blob: blobEdit }),
   selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
   selectionSchema.extend({
@@ -45,7 +48,7 @@ const edits = z.union([
 export async function PATCH(request: Request) {
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
   const edit = edits.safeParse(await request.json().catch(() => null));
-  if (!edit.success) return editError("Choose a place and a position, a reach from 0 to 100, an unnamed feature, or map settings.");
+  if (!edit.success) return editError("Choose valid map coordinates, terrain reach, population (50–1,000,000), density (250–50,000 people/km²), or map settings.");
   const data = edit.data;
   let change: ManuscriptChange;
   if ("batch" in data) {
@@ -56,6 +59,7 @@ export async function PATCH(request: Request) {
     }) };
   } else if ("feature" in data) change = { kind: "feature", edit: data.feature };
   else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
+  else if ("settlement" in data) change = { kind: "settlement", id: data.placeId, settings: data.settlement };
   else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
   else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };

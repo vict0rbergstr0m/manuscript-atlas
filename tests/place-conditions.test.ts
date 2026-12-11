@@ -183,7 +183,7 @@ describe("conditions from a run", () => {
     await propose(id, [{ id: "collis", conditions: [mediara] }]);
     const { review, problems: found } = await loadRun(master, id);
     expect(found).toEqual([]);
-    const section = review!.sections.find(({ title }) => title === "Place types, parents and conditions")!;
+    const section = review!.sections.find(({ title }) => title === "Place types, parents, conditions and population")!;
     const [change] = section.changed;
     expect(change.label).toBe("Collis Regis");
     expect(change.fields).toEqual([{ field: "conditions", before: undefined, after: [mediara] }]);

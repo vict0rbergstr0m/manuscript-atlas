@@ -21,7 +21,7 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
         <g key={index}><path className="croadE" d={curve.basis(points)} /><path className="croad" d={curve.basis(points)} /></g>
       ))}
       {city.piers.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="0" y="-3" width="30" height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
-      <path className="ground" d={wall} />
+      <path className="ground" fillRule="evenodd" d={[city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("")} />
       <path className="garden" d={polys(city.gardens)} />
       <path className="blk" d={polys(city.blocks)} />
       <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />

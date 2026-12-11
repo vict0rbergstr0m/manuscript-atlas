@@ -6,10 +6,10 @@ type Master = Partial<Manuscript> & { schemaVersion?: number; analysis?: { chapt
 type Scene = Manuscript["scenes"][number];
 export type RunOutput = { book: BookOutput; chapters: Map<string, ChapterOutput> };
 
-export const placeFields = ["type", "parentId", "conditions"] as const;
+export const placeFields = ["type", "parentId", "conditions", "population"] as const;
 export type PlaceField = typeof placeFields[number];
 
-/** Which of a location's type, parent and conditions the author chose (or cleared), by location ID. Added locations are the author's entirely. */
+/** Which of a location's type, parent, conditions and population the author chose (or cleared), by location ID. Added locations are the author's entirely. */
 export function authorPlaceFields(author: Pick<Author, "overrides" | "map" | "added">) {
   const own = new Map<string, Set<PlaceField>>();
   const mark = (id: string, field: PlaceField) => own.set(id, (own.get(id) ?? new Set()).add(field));

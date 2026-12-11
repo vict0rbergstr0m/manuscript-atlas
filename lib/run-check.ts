@@ -10,6 +10,7 @@ import {
   type FindingOutput, type ProseContext, type ProseKind,
 } from "./schema/findings";
 import { leadsTo } from "./schema/place-types";
+import { isSizedSettlement } from "./schema/settlement";
 import { checkActs, scenesInChapter } from "./schema/manuscript";
 import { checkPlotlines, plotlineSchema } from "./schema/plotlines";
 import {
@@ -501,14 +502,18 @@ function checkPlaces(book: BookOutput, context: RunContext, report: (at: (string
   const parents = new Map(context.locations.map(({ id, parentId }) => [id, parentId]));
   const seen = new Set<string>();
   const proposals = book.locations ?? [];
-  proposals.forEach(({ id, type, parentId, conditions }, index) => {
+  proposals.forEach(({ id, type, parentId, conditions, population }, index) => {
     const at = ["locations", index];
     if (!known.has(id)) return report([...at, "id"], `"${id}" is not a location or place in context.json. You cannot add places; leave it out.`);
     if (seen.has(id)) report([...at, "id"], `The location "${id}" is listed twice.`);
     seen.add(id);
-    if (type === undefined && parentId === undefined && !conditions?.length) report(at, `Give a type, a parentId or conditions for "${id}", or leave it out.`);
+    if (type === undefined && parentId === undefined && population === undefined && !conditions?.length) report(at, `Give a type, a parentId, conditions or an estimated population for "${id}", or leave it out.`);
     // What the author chose stays; the app shows the proposal as not applied, so it is not an error.
     const set = new Set(known.get(id)!.authorSet);
+    const effectiveType = set.has("type") ? known.get(id)!.type : type ?? known.get(id)!.type;
+    if (population !== undefined && !set.has("population") && !isSizedSettlement(effectiveType)) {
+      report([...at, "population"], "Estimate population only for a city, town, port or village; give its type too if missing.");
+    }
     if (parentId !== undefined && !set.has("parentId")) {
       if (!known.has(parentId)) return report([...at, "parentId"], `"${parentId}" is not a location or place in context.json. Use the ID of one that is, or leave the parent out.`);
       parents.set(id, parentId);

@@ -12,17 +12,20 @@ export const ZOOM = 4;
 const OPENABLE = ["city", "town", "port"];
 
 type View = Pick<CityMap, "center" | "zoom" | "ky">;
-/** World percent to city-view percent: the city sits at the middle, four times larger. A world that is taller or shorter than 700 px stretches y by `ky`. */
+/** World percent to city-view percent at the fitted zoom. A world that is taller or shorter than 700 px stretches y by `ky`. */
 export const toCity = (v: View, x: number, y: number): [number, number] => [(x - v.center.x) * v.zoom + 50, (y - v.center.y) * v.zoom * v.ky + 50];
 export const toWorld = (v: View, x: number, y: number): [number, number] => [(x - 50) / v.zoom + v.center.x, (y - 50) / (v.zoom * v.ky) + v.center.y];
 
-/** The city, town or port at four times the scale, fed by the world map. Null if the place is not a placed settlement of that kind. */
-export function buildCity(input: MapInput, cityId: string): CityMap | null {
-  const { lay, mesh: wm, e: we, fw: wfw, world, outlines } = solveWorld(input);
+/** A city, town or port fitted to its real footprint. An explicit zoom retains the view during edits. */
+export function buildCity(input: MapInput, cityId: string, viewZoom?: number): CityMap | null {
+  const { lay, mesh: wm, e: we, fw: wfw, world, outlines, footprints } = solveWorld(input);
   const c = lay.byId.get(cityId);
   if (!c || !OPENABLE.includes(c.type)) return null;
   const cx = c.x, cy = c.y;
-  const S = input.seed, Z = ZOOM, log: LogEntry[] = [];
+  const hull = outlines.get(c.id) ?? [], footprint = footprints.get(c.id);
+  const reachX = Math.max(...hull.map(([x]) => Math.abs(x - c.x)), 0.000001);
+  const reachY = Math.max(...hull.map(([, y]) => Math.abs(y - c.y)), 0.000001);
+  const S = input.seed, Z = viewZoom ?? (hull.length ? Math.min(W * 0.33 / reachX, H * 0.33 / reachY) : ZOOM), log: LogEntry[] = world.log.filter(({ placeId }) => placeId === c.id);
   const rule = (text: string) => log.push({ level: "rule", text });
   const toV = (x: number, y: number): Pt => [(x - c.x) * Z + W / 2, (y - c.y) * Z + H / 2];
   const toWd = (x: number, y: number): Pt => [(x - W / 2) / Z + c.x, (y - H / 2) / Z + c.y];
@@ -43,24 +46,19 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const kids = lay.tree.descendants(c.id)
     .map((id) => lay.tree.byId.get(id))
     .filter((p): p is NonNullable<typeof p> => !!p && !p.hidden && isInner(p.type));
-  const hull = outlines.get(c.id) ?? [];
   const walled = lay.hulls.has(c.id);
   const wall = hull.map((p) => toV(...p)), wallRegion = region(wall);
-  if (!hull.length) log.push({ level: "warn", text: `${c.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.` });
   const cityAuto: Record<string, { x: number; y: number }> = {};
   const stable: Map<string, Pt> = new Map();
   function suggestedPoint(wanted: Pt): Pt | undefined {
     let best: Pt | undefined, distance = Infinity;
     for (let i = 0; i < n; i++) {
-      if (e[i] < 0 || !wallRegion.has(...pts[i])) continue;
+      if (e[i] < 0 || !wallRegion.has(...pts[i]) || (footprint && !footprint.has(...toWd(...pts[i])))) continue;
       const d = Math.hypot(pts[i][0] - wanted[0], pts[i][1] - wanted[1]);
       if (d < distance) { distance = d; best = pts[i]; }
     }
     return best;
   }
-  const worldPoint = (p: { id: string; x?: number; y?: number }): Pt | undefined =>
-    p.x !== undefined && p.y !== undefined ? toV(p.x, p.y) : undefined;
-
   const districts = kids.filter((p) => p.type === "district").sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const directionAngle: Record<string, number> = { n: -90, ne: -45, e: 0, se: 45, s: 90, sw: 135, w: 180, nw: -135 };
   districts.forEach((district, index) => {
@@ -73,7 +71,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     const point = suggestedPoint([ctr[0] + Math.cos(angle) * radius, ctr[1] + Math.sin(angle) * radius * 0.72]);
     if (!point) return;
     stable.set(district.id, point);
-    cityAuto[district.id] = { x: +(districtWorldX(point[0])).toFixed(4), y: +(districtWorldY(point[1])).toFixed(4) };
+    cityAuto[district.id] = { x: +(districtWorldX(point[0])).toFixed(8), y: +(districtWorldY(point[1])).toFixed(8) };
   });
 
   function districtWorldX(x: number) { return ((x - W / 2) / Z + cx) / 10; }
@@ -92,11 +90,11 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     const point = suggestedPoint([clampCity(centre[0] + Math.cos(angle) * 54), clampCity(centre[1] + Math.sin(angle) * 54)]);
     if (!point) continue;
     stable.set(place.id, point);
-    cityAuto[place.id] = { x: +districtWorldX(point[0]).toFixed(4), y: +districtWorldY(point[1]).toFixed(4) };
+    cityAuto[place.id] = { x: +districtWorldX(point[0]).toFixed(8), y: +districtWorldY(point[1]).toFixed(8) };
   }
 
   function clampCity(value: number) { return Math.max(20, Math.min(W - 20, value)); }
-  const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(pts[i][0], pts[i][1]) ? 1 : 0));
+  const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(...pts[i]) && (!footprint || footprint.has(...toWd(...pts[i]))) ? 1 : 0));
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 
   // rivers and roads carried over from the world map
@@ -197,6 +195,9 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     if (!inside[i] || water[i] || onRiver[i] || street[i] || special.has(i)) continue;
     if (Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 34) continue;
     const edge = nb[i].some((j) => region_[j] !== region_[i] && region_[j] >= 0), outer = nb[i].some((j) => !inside[j]);
+    if (m.poly[i].some((point) => !wallRegion.has(...point) || (footprint && !footprint.has(...toWd(...point))))) continue;
+    const density = world.settlements[c.id]?.density ?? 10000;
+    if (hash2(i, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(m.poly[i], 4).pts.map(round1)); continue; }
     const sh = shrink(m.poly[i], edge ? 6 : 3);
     if (outer && hash2(i, 13, S) < 0.35) { gardens.push(sh.pts.map(round1)); continue; }
     blocks.push(sh.pts.map(round1));
@@ -221,7 +222,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     }
     const d = Math.hypot(x - ctr[0], y - ctr[1]);
     if (d >= 300 || h >= 0.55) continue;
-    const nearRoad = roadBox.some((rb) => x >= rb.x0 && x <= rb.x1 && y >= rb.y0 && y <= rb.y1 && rb.r.some((p, k) => k && segDist(x, y, ...rb.r[k - 1], ...p) < 16));
+    const nearRoad = !footprint && roadBox.some((rb) => x >= rb.x0 && x <= rb.x1 && y >= rb.y0 && y <= rb.y1 && rb.r.some((p, k) => k && segDist(x, y, ...rb.r[k - 1], ...p) < 16));
     if (nearRoad) for (let t = 0; t < 3; t++) {
       const a = hash2(i, 40 + t, S), b = hash2(i, 50 + t, S), hx = x + (a - 0.5) * 14, hy = y + (b - 0.5) * 14;
       gl.push({ x: hx, y: hy, icon: "g-house", scale: 1.7, angle: Math.round(hash2(Math.round(hx), Math.round(hy), S) * 40 - 20) });
@@ -253,20 +254,20 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   rule(nd ? `${nd} district${nd > 1 ? "s" : ""} split the ground inside the walls; wider streets mark where they meet.` : `No districts yet. Add one here and ${c.name} splits along it.`);
   if (bridges.length) rule(`A river runs through ${c.name}, and the main streets cross it on ${bridges.length} bridge${bridges.length > 1 ? "s" : ""}.`);
   if (piers.length) rule(`${c.name} meets the water, so piers line the waterfront.`);
-  if (fields.length) rule("Open land outside the walls is farmed; houses spill out along the roads.");
+  if (fields.length) rule("Open land outside the settlement is farmed.");
   if (other.length) rule(`${other.map((k) => k.name).join(", ")} ${other.length > 1 ? "stand where you placed them" : "stands where you placed it"}; move them here or on the world map.`);
 
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
   return {
     width: W, height: H,
-    center: { x: +(c.x / 10).toFixed(4), y: +((c.y * 100) / lay.H).toFixed(4) }, zoom: Z, ky: lay.H / H,
+    center: { x: c.x / 10, y: (c.y * 100) / lay.H }, zoom: Z, ky: lay.H / H,
     areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!water[i]) },
     fields,
     coast: coastLines(chain(coastSegs(m, water))),
     rivers: rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })),
     roads: roads.map((r) => ({ ...r, points: r.points.map(round1) })),
     piers,
-    wall: wall.map(round1), walled,
+    wall: wall.map(round1), holes: (footprint?.holes ?? []).map((hole) => hole.map((p) => toV(...p))), walled,
     towers: walled ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
     gardens, blocks, lots, gates, bridges,     glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };

@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, setSettlementSettings, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -57,7 +57,7 @@ function ownLocation(layers: Layers, placeId: string) {
   if (added) return added as Record<string, unknown>;
   author.map ??= { locations: [] };
   let pin = author.map.locations.find((entry) => entry.id === location.id);
-  if (!pin) author.map.locations.push(pin = { id: location.id, name: location.name });
+  if (!pin) author.map.locations.push(pin = { id: location.id, name: location.name, x: location.x, y: location.y, hidden: location.hidden });
   return pin as Record<string, unknown>;
 }
 
@@ -109,6 +109,10 @@ function editMapFeatures(layers: Layers, edit: FeatureEdit) {
   const locationId = layers.author.added.locations.at(-1)!.id;
   placeLocation(layers, { kind: "place", id: placeId, x: feature.x, y: feature.y });
   if (feature.reach !== undefined) setReach(layers, placeId, feature.reach);
+  const added = layers.author.added.locations.at(-1)!;
+  if (feature.population !== undefined) added.population = feature.population;
+  if (feature.density !== undefined) added.density = feature.density;
+  if (feature.blobs?.length) added.blobs = structuredClone(feature.blobs);
   editFeatures(context, { action: "remove", id: edit.id });
   moveRoads(context, edit.id, locationId);
   return placeId;
@@ -191,6 +195,18 @@ export function applyAuthorEdit(layers: Layers, change:
   } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
   else if (change.kind === "unplace") unplace(layers, change.id);
   else if (change.kind === "reach") setReach(layers, change.id, change.reach);
+  else if (change.kind === "settlement") {
+    const own = ownLocation(layers, change.id);
+    const current = layers.view.map?.locations.find((entry) => entry.id === own.id);
+    setSettlementSettings({ ...current }, change.settings);
+    if (change.settings.population !== undefined) {
+      if (change.settings.population === null) {
+        delete own.population;
+        applyRecordEdit(layers, { type: "revert", key: `place:${change.id}`, field: "population" });
+      } else applyRecordEdit(layers, { type: "set", key: `place:${change.id}`, values: { population: change.settings.population } });
+    }
+    own.density = change.settings.density;
+  }
   else if (change.kind === "blob") setBlobs(layers, change.id, change.edit);
   else if (change.kind === "map-settings") setMapSettings(layers, change);
   else if (change.kind === "feature") return editMapFeatures(layers, change.edit);

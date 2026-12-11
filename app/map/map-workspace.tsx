@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, mapInput, settlementTypes, toCity, toWorld, ZOOM } from "../../lib/map-gen";
+import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, mapInput, settlementTypes, toCity, toWorld } from "../../lib/map-gen";
+import { isSizedSettlement, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
@@ -16,6 +17,7 @@ import { MapCanvas, startFeatureDrag, startPlaceDrag, statusLabel, type Point, t
 import { MapDefs } from "./map-defs";
 import { selectionForDelete } from "./map-keyboard";
 import { TypeIcon } from "./sheet";
+import { SettlementControls } from "./settlement-controls";
 
 export const defaultSeed = 1;
 export const defaultWidthKm = 400;
@@ -38,7 +40,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean };
+type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean };
 
 function TypeOptions({ only }: { only?: PlaceType[] }) {
   return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
@@ -105,6 +107,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const [focus, setFocus] = useState<{ x: number; y: number; at: number }>();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionMode, setSelectionMode] = useState(false);
+  const [cityFit, setCityFit] = useState<{ id: string; zoom: number }>();
   const search = useRef<HTMLInputElement>(null);
   const edit = useManuscriptEdit();
 
@@ -121,7 +124,10 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   // While a place with conditions is dragged, the ground that meets them is shaded.
   const zone = useMemo(() => carrying ? allowedZone(input, carrying) : null, [input, carrying]);
   // A place that is not a placed city, town or port has no map of its own, and the world shows instead.
-  const city = useMemo(() => cityId ? buildCity(input, cityId) : null, [input, cityId]);
+  const city = useMemo(() => cityId ? buildCity(input, cityId, cityFit?.id === cityId ? cityFit.zoom : undefined) : null, [input, cityId, cityFit]);
+  useEffect(() => {
+    if (city && cityId && cityFit?.id !== cityId) setCityFit({ id: cityId, zoom: city.zoom });
+  }, [city, cityId, cityFit]);
   const cityPlace = city ? byId.get(cityId!) : undefined;
   const inCity = (place: MapListPlace) => {
     for (let at: MapListPlace | undefined = place, guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) if (at.id === cityId) return true;
@@ -268,7 +274,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!editor || edit.busy || !place?.type || (city && !joiners.includes(place.type))) return;
     let { x, y } = point;
     // On a city's sheet the drop is in the city's coordinates; places keep world percentages.
-    if (city) [x, y] = toWorld(city, x, y).map((value) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100);
+    if (city) [x, y] = toWorld(city, x, y).map((value) => +Math.max(0, Math.min(100, value)).toFixed(8));
     let message = "Location saved.";
     let parentId: string | undefined;
     const parent = place.parentId ? byId.get(place.parentId) : undefined;
@@ -276,6 +282,10 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const adopt = !parent && city && editor.records ? cityId : undefined;
     if (parent || adopt) {
       const area = allowedArea(adopt ? { ...input, places: input.places.map((other) => other.id === id ? { ...other, parentId: adopt } : other) } : input, id);
+      if (area?.kind === "polygon" && !area.points.length) {
+        edit.setNotice({ text: "There is no dry settlement footprint to place this inside. Add land or move the settlement first.", error: true });
+        return;
+      }
       const kept = area && clampInto(area, x, y, world.height);
       if (kept?.moved) {
         ({ x, y } = kept);
@@ -364,11 +374,20 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       setReachDraft(undefined);
       return;
     }
+
     const at = pending?.base === places ? pending.at : {};
     setPending({ base: places, at: { ...at, [id]: { ...at[id], reach: reach ?? undefined } } });
     const saved = await send("/map-places", { placeId: id, reach }, "Reach saved.");
     setReachDraft(undefined);
     if (!saved) setPending(undefined);
+  }
+
+  async function saveSettlement(id: string, settings: SettlementSettings) {
+    if (!editor || edit.busy) return false;
+    const feature = featureById.get(id);
+    if (feature) return Boolean(await editFeature({ action: "settlement", id, settings }, "Population and density saved.",
+      featureList.map((entry) => entry.id === id ? { ...feature, ...settings } : entry)));
+    return Boolean(await send("/map-places", { placeId: id, settlement: settings }, "Population and density saved."));
   }
 
   /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
@@ -391,8 +410,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const owner = selectedFeature ?? selectedPlace;
     if (!owner || owner.x === undefined || owner.y === undefined || !owner.type) return;
     const blobs = owner.blobs ?? [], last = blobs.at(-1), terrainType = owner.type in defaultReach;
-    const reach = Math.min(24, last?.reach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
-    const from = last ?? { x: owner.x, y: owner.y }, round = (value: number) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+    const settlementReach = isSizedSettlement(owner.type) ? Math.sqrt(settlementSize(owner.type, owner).areaKm2 / Math.PI) / widthKm * 100 : undefined;
+    const reach = Math.min(24, last?.reach ?? settlementReach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
+    const from = last ?? { x: owner.x, y: owner.y }, round = (value: number) => +Math.max(0, Math.min(100, value)).toFixed(8);
     const x = round(from.x + reach * 1.2 > 100 ? from.x - reach * 1.2 : from.x + reach * 1.2), y = round(from.y);
     void editBlob(owner.id, { action: "add", x, y, reach }, [...blobs, { x, y, reach }], "Blob added.");
   }
@@ -400,7 +420,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   function moveBlob(index: number, point: Point) {
     const owner = selectedFeature ?? selectedPlace, blobs = owner?.blobs;
     if (!owner || !blobs?.[index]) return;
-    const [x, y] = (city ? toWorld(city, point.x, point.y) : [point.x, point.y]).map((value) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100);
+    const [x, y] = (city ? toWorld(city, point.x, point.y) : [point.x, point.y]).map((value) => +Math.max(0, Math.min(100, value)).toFixed(8));
     void editBlob(owner.id, { action: "move", index, x, y }, blobs.map((blob, at) => at === index ? { ...blob, x, y } : blob), "Blob moved.");
   }
 
@@ -547,12 +567,14 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const blobbable = Boolean(editor && owner && ownerType && owner.x !== undefined && (ownerType in defaultReach || settlementTypes.includes(ownerType) || territoryTypes.includes(ownerType)) && (!city || owner.id === cityId));
   const blobs = blobbable ? owner?.blobs ?? [] : [];
   const blobNow = (index: number) => blobDraft && blobDraft.id === owner?.id && blobDraft.index === index ? blobDraft.value : blobs[index].reach;
+  const guideReach = owner && isSizedSettlement(owner.type) ? Math.sqrt(settlementSize(owner.type, owner).areaKm2 / Math.PI) / widthKm * 100 : undefined;
   const blobSpots = blobs.map((blob, index) => {
     const [x, y] = city ? toCity(city, blob.x, blob.y) : [blob.x, blob.y];
-    return { x, y, r: blobNow(index) * 10 * (city ? ZOOM : 1) };
+    return { x, y, r: blobNow(index) * 10 * (city?.zoom ?? 1) };
   });
   const blobControls = blobbable && (
     <div className="map-blobs">
+      {isSizedSettlement(ownerType) && <p className="muted small">Blobs guide the shape; population and density set the total area.</p>}
       <div className="map-edit-buttons">
         <button type="button" className="map-control" disabled={edit.busy || blobs.length >= 16} onClick={addBlob}>Add blob</button>
       </div>
@@ -560,8 +582,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         <ul className="map-blob-list" role="list">
           {blobs.map((_, index) => (
             <li key={index}>
-              <label>Blob {index + 2}: {blobNow(index)}% of the width
-                <input type="range" min="0.5" max="24" step="0.5" value={blobNow(index)} disabled={edit.busy}
+              <label>Blob {index + 2}: {Number(blobNow(index).toPrecision(3))}% of the width
+                <input type="range" min={guideReach ? Math.min(blobNow(index), Math.max(0.000001, guideReach / 10)) : Math.min(0.5, blobNow(index))}
+                  max={guideReach ? Math.min(24, Math.max(blobNow(index), guideReach * 4)) : 24} step={guideReach ? "any" : "0.5"} value={blobNow(index)} disabled={edit.busy}
                   onChange={(event) => setBlobDraft({ id: owner!.id, index, value: Number(event.currentTarget.value) })}
                   onPointerUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)}
                   onKeyUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)} />
@@ -576,6 +599,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
   const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
+    onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
     openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined}
     reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={setCarrying}
@@ -595,6 +619,10 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const log = city ? city.log : world.log;
   const reachOwner = selectedPlace ?? selectedFeature, reachType = selectedPlace?.type ?? selectedFeature?.type;
   const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : reachOwner.reach ?? defaultReach[reachType as keyof typeof defaultReach]);
+  const settlementControls = owner && isSizedSettlement(owner.type) && <SettlementControls
+    key={`${owner.id}:${owner.type}:${owner.population}:${owner.density}`} type={owner.type} values={owner} stats={world.settlements[owner.id]}
+    unnamed={featureById.has(owner.id)}
+    disabled={edit.busy} onSave={editor ? (settings) => saveSettlement(owner.id, settings) : undefined} />;
 
   const sidebar = (
     <aside className="map-sidebar">
@@ -625,6 +653,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             </label>
           )}
           {blobControls}
+          {settlementControls}
           {editor && (
             <div className="map-edit-buttons">
               <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
@@ -680,6 +709,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               </label>
             )}
             {blobControls}
+            {settlementControls}
             {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
               <ul className="map-conditions" role="list" aria-label="Conditions from the text">
                 {selectedPlace.conditions.map((condition, index) => {

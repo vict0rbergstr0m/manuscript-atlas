@@ -13,7 +13,7 @@ Read [common.md](common.md) first.
   - `removed`: records the author hides. Keep yours as before; do not retire them for this reason, and do not bring them back under a new ID.
 - `categories`: the author's arc categories, each with what belongs in it.
 - `guidance`: see [common.md](common.md).
-- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`. Each shows its `type`, `parentId` and `conditions` as the author sees them now, and `authorSet` lists the ones the author chose. Entries with `"label": true` are places that so far only appear as the `place` of scenes: use their IDs only in `locations` proposals below (never as a scene's `locationId`); proposing for one makes it a location. See "Place types and parents" and "Place conditions" below.
+- `locations`: the location IDs you may use. You cannot add or rename locations; describe other settings in `place`. Each shows its `type`, `parentId`, `conditions` and estimated `population` as the author sees them now, and `authorSet` lists the ones the author chose. Entries with `"label": true` are places that so far only appear as the `place` of scenes: use their IDs only in `locations` proposals below (never as a scene's `locationId`); proposing for one makes it a location. See "Place types and parents" and "Place conditions" below.
 - `dismissedFindings`: points the author has already rejected. Do not raise them again.
 
 ## Scope
@@ -127,11 +127,17 @@ Types, by `id`:
 - `realm` (kingdom, empire) and `region` (duchy, province, county): territories. Realms hold regions, regions hold settlements.
 - `city`, `town`, `village`, `port`, `castle`: settlements.
 - `district`, `inn`, `temple`, `building`, `room`: places inside another place (a quarter, a tavern, a chapel, a house, a chamber). Their parent is usually a settlement, or a district or building.
-- `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
+- `land`, `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
 
 `parentId` is the location this one lies inside: an inn in a district, a district in a city, a city in a region or realm. Use it only when the text says so. A parent must be another location in the list, never the place itself, and parents must not form a loop (A inside B inside A). The validator rejects unknown types, unknown parents, and loops.
 
 Write the proposals as `locations` in `out/book.json` (below). The ID of a `label` place can be proposed for, and used as a `parentId` or a condition's `to`, like any other. On an update, list only places you are proposing for or changing; those you leave out keep their values.
+
+### Estimated population
+
+For a `city`, `town`, `port` or `village`, you may also propose `population`: a rounded whole-number estimate from 50 to 1,000,000 people. Use an explicit count when the text gives one; otherwise make a cautious estimate from the settlement's described extent, households, crowd sizes, institutions and role. Do not invent a census or treat the type alone as evidence for a precise count. If the manuscript gives too little indication, omit the field; the map can use a clearly labelled type preset.
+
+The estimate is stored on the location and shown on its page; the map's population slider edits the same value. Skip `population` when it is in `authorSet`. Never change the author's estimate. Proposals are reviewed and applied like types and parents, and omitted populations keep their existing values. A proposal containing only `id` and `population` is valid for an existing settlement with a known type. For example: `{ "id": "vell", "type": "city", "population": 30000 }`.
 
 ## Place conditions
 

@@ -9,6 +9,7 @@ import {
 } from "./schema/merge";
 import { mappedPlaceId, placeKey, uniqueNames } from "./schema/place-names";
 import { leadsTo, placeTypes } from "./schema/place-types";
+import { isSizedSettlement } from "./schema/settlement";
 import { authorTimelineSchema, sceneStoryShape, type AuthorTimeline } from "./schema/story";
 import { dayShifts, inDayOrder, orderPeriods } from "./schema/story-time";
 import { splitName, titleTerms } from "./schema/titles";
@@ -33,7 +34,7 @@ const editable: Record<Kind | "book", string[]> = {
   scene: ["title", "povId", "characterIds", "time", "place", "locationId", "goal", "change", "readerNote", "excerpt",
     ...Object.keys(sceneStoryShape)],
   character: ["title", "name", "aliases", "role", "startingSituation", "goal", "pressure", "latestState"],
-  location: ["name", "aliases", "type", "parentId", "conditions"],
+  location: ["name", "aliases", "type", "parentId", "conditions", "population"],
   glossary: ["term", "definition", "aliases", "details", "visibleFromChapterId"],
   plot: ["title", "category", "characterIds"],
   act: ["title"],
@@ -47,7 +48,7 @@ const listFields = new Set(["aliases", "mentionedPlaces", "characterIds"]);
 /** Fields where nothing is better left out than kept empty. */
 const clearable = new Set(["aliases", "mentionedPlaces", "primaryLocationId", "povId", "time", "place", "locationId", "excerpt",
   "details", "visibleFromChapterId", "category", "genre", "tense", "pov", ...Object.keys(sceneStoryShape),
-  "setup", "closedSceneId", "payoff", "readerSceneId", "type", "parentId", "conditions"]);
+  "setup", "closedSceneId", "payoff", "readerSceneId", "type", "parentId", "conditions", "population"]);
 const addedLists = { character: "characters", location: "locations", glossary: "glossary", plot: "plotlines",
   thread: "threads", fact: "facts", object: "objects" } as const;
 type Addable = keyof typeof addedLists;
@@ -94,6 +95,7 @@ function normalizeConditions(input: unknown) {
 function normalize(kind: Kind | "book", field: string, input: unknown): unknown {
   if (input === null || input === undefined) return null;
   if (field === "conditions") return normalizeConditions(input);
+  if (field === "population") return input === "" ? null : Number(input);
   if (listFields.has(field)) {
     if (!Array.isArray(input)) throw new ManuscriptEditError(`Enter a list for ${field}.`);
     const list = [...new Set(input.map(text).filter((entry) => typeof entry === "string" && entry))];
@@ -167,6 +169,9 @@ function parentLocation(layers: Layers, placeId: unknown) {
 /** A place's type must be one of the list, and it must lie inside another place, never within itself. */
 function checkPlaceField({ view }: Layers, field: string, value: unknown, self?: string) {
   if (value === null) return;
+  if (field === "population" && !isSizedSettlement(view.map?.locations.find(({ id }) => id === self)?.type)) {
+    throw new ManuscriptEditError("Set the place's type to city, town, port or village before estimating population.");
+  }
   if (field === "type" && !placeTypes.includes(value as typeof placeTypes[number])) throw new ManuscriptEditError("Choose a type from the list.");
   if (field === "conditions") {
     const problem = conditionProblems(self ?? "", value, new Set((view.map?.locations ?? []).map(({ id }) => id)))[0];
@@ -330,7 +335,7 @@ function setValues(layers: Layers, requested: string, values: Values) {
       replace(own, writeField(own, field, value));
       dropOverride(layers, key, field);
     } else {
-      const base = kind === "location" ? storedLocation(layers, parseKey(key)!.id) : findRecord(analysis, key);
+      const base = kind === "location" && field !== "population" ? storedLocation(layers, parseKey(key)!.id) : findRecord(analysis, key);
       const aiWas = readField(base, field);
       const shown = kind === "scene" ? underTimeline(layers, parseKey(key)!.id, field, aiWas) : aiWas;
       // Setting the AI's own value back is a revert, unless a merge would then add to it again.

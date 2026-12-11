@@ -138,3 +138,12 @@ Seen on the author's book: Collis Regis was never placed by hand, so it got an a
 - Land raises low ground through the sea into islands or extends existing shores, with warped edges and merged blobs. It leaves already higher ground alone rather than piling up hills.
 - Generation order does not decide which feature wins: land raises seabed, then lakes carve into it. Removing Land restores the underlying terrain.
 - Cities can grow on this explicitly created land without changing it.
+
+## Population and density sizing (supersedes fixed-size cities and settlement Reach)
+
+- Cities, towns, ports and villages use a physical area budget: population / density in people per km². Defaults apply immediately without rewriting stored locations; castles are unchanged.
+- Population is an optional AI-estimable field on the location record and its page, proposed by Initial/Update runs for review. The map slider edits the same field with author precedence; resetting it restores the available analysis estimate. Density is a separate map setting.
+- Defaults: village 500/1,000, town 5,000/5,000, city 30,000/10,000, port 10,000/7,500 (population/density). Sliders cover 50–1,000,000 people and 250–50,000/km². Density examples are illustrative settlement styles, not historical claims.
+- Terrain-cost growth calibrates measured dry area to the budget, excludes water holes, and uses subpixel local precision. Blobs and placed inner locations guide shape but cannot force unlimited expansion. Outlying saved positions stay put and cause a warning.
+- Too little connected land within reach produces a measured shortfall and capacity at the chosen density. No automatic density change or terrain raising occurs.
+- Detailed city/town/port views fit the footprint; conversion, placement, buildings, containment and scale bars use the actual transform. The view stays steady while editing; Reset map fits the updated footprint again. World symbols stay schematic and legible without inflating the geographic footprint.

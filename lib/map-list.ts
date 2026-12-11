@@ -5,9 +5,10 @@ import { mappedPlaceId } from "./schema/place-names";
 import type { Condition } from "./schema/conditions";
 import type { MapBlob } from "./schema/map";
 import type { PlaceType } from "./schema/place-types";
+import type { SettlementValues } from "./schema/settlement";
 
 /** A place as the map's list shows it, nested like the Locations page. Positions are percentages; IDs are place page IDs. */
-export type MapListPlace = {
+export type MapListPlace = SettlementValues & {
   id: string; name: string; href: string; depth: number;
   locationId?: string;
   type?: PlaceType; parentId?: string;
@@ -32,6 +33,8 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location?.hidden ? { hidden: true } : {}),
       ...(location?.aliases?.length ? { aliases: location.aliases } : {}),
       ...(location?.reach !== undefined ? { reach: location.reach } : {}),
+      ...(location?.population !== undefined ? { population: location.population } : {}),
+      ...(location?.density !== undefined ? { density: location.density } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
       ...(location?.conditions?.length ? { conditions: location.conditions.map((condition) => ({ ...condition, to: mappedPlaceId(condition.to) })) } : {}),
     };

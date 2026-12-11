@@ -40,6 +40,15 @@ export function unionOutline(circles: Circle[], step = 3): Pt[] | null {
 
 /** The largest closed zero contour of a regular signed field; positive values are inside. */
 export function fieldOutline(f: Float32Array, cols: number, rows: number, x0: number, y0: number, step: number): Pt[] | null {
+  let best: Pt[] | null = null, size = 0;
+  for (const pts of fieldContours(f, cols, rows, x0, y0, step)) {
+    const a = Math.abs(polygonArea(pts));
+    if (a > size) { size = a; best = pts; }
+  }
+  return best;
+}
+
+export function fieldContours(f: Float32Array, cols: number, rows: number, x0: number, y0: number, step: number): Pt[][] {
   const at = (i: number, j: number): Pt => [x0 + i * step, y0 + j * step];
   // The crossing on the edge between two corners, the same point whichever cell asks.
   const cross = (i0: number, j0: number, i1: number, j1: number): Pt => {
@@ -55,11 +64,10 @@ export function fieldOutline(f: Float32Array, cols: number, rows: number, x0: nu
     if (edges.length === 2) segs.push([edges[0], edges[1]]);
     else if (edges.length === 4) { segs.push([edges[0], edges[1]], [edges[2], edges[3]]); }
   }
-  let best: Pt[] | null = null, size = 0;
+  const loops: Pt[][] = [];
   for (const line of chain(segs)) {
     if (!line.closed) continue;
-    const pts = line.pts.slice(0, -1), a = Math.abs(polygonArea(pts));
-    if (a > size) { size = a; best = pts; }
+    loops.push(line.pts.slice(0, -1));
   }
-  return best;
+  return loops;
 }

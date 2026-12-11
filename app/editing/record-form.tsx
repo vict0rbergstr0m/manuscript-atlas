@@ -12,6 +12,7 @@ type Beat = { kind: string; summary: string };
 type Base = { name: string; label: string; /** The AI's value, when the author's edit is showing. */ mine?: string };
 export type Field = Base & (
   | { type: "text"; value: string; suggestions?: string[] }
+  | { type: "number"; value: string; min?: number; max?: number; step?: number }
   | { type: "area" | "list"; value: string }
   | { type: "select"; value: string; options: Option[] }
   | { type: "checks"; value: string[]; options: Option[] }
@@ -37,6 +38,7 @@ const lines = (value: string) => value.split("\n").map((line) => line.trim()).fi
 
 function sent(field: Field, value: unknown) {
   if (value === null) return null;
+  if (field.type === "number") return value === "" ? null : Number(value);
   if (field.type === "list") return lines(value as string);
   if (field.type === "score") {
     const { score, reason } = value as Score;
@@ -87,6 +89,12 @@ function Input({ field, value, change, disabled }: {
   field: Field; value: unknown; change: (value: unknown) => void; disabled: boolean;
 }) {
   const list = useId();
+  if (field.type === "number") return (
+    <label>{field.label}
+      <input type="number" value={value as string} min={field.min} max={field.max} step={field.step ?? 1}
+        disabled={disabled} onChange={(event) => change(event.currentTarget.value)} />
+    </label>
+  );
   if (field.type === "text") {
     return (
       <label>{field.label}
