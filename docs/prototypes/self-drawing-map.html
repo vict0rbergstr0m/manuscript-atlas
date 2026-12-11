@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Self-drawing map</title>
+<meta name="claude:search" content="A prototype map that draws itself. Pick a place type such as sea, forest, mountains, city or tavern and click the sheet; terrain, coastlines, rivers, roads, city walls and icons are generated from simple rules, with a log explaining each one. Looks like an inked fantasy atlas page. Also called a procedural map generator or worldbuilding map sketcher.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool for a novelist: quiet, exact, the map does the talking
+   IDEA an inked atlas sheet from the book's world that fills itself in as places are named
+   PICTURE the live map, full width of its column, redrawn on every drop and drag
+   COLOUR chrome white or night ink; the sheet is always paper with sepia ink, slate sea, moss forest, one red for settlements
+   TYPE IM Fell English on the sheet, Inter for every control
+   LAYOUT title row, tool strip, map beside a 300px panel; under 900px the panel drops below the map */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#121416);--ink:light-dark(#1c1b19,#ebe8e1);--mute:light-dark(#5f5b54,#a6a29a);--line:light-dark(#dedad1,#2d3136);--panel:light-dark(#ffffff,#1a1d21);--acc:#b3261e;--accSoft:light-dark(#f7e4e2,#3b1d1b)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;padding-bottom:12px}
+h1{font:400 clamp(32px,4.4vw,46px)/1.05 'IM Fell English',Georgia,serif;letter-spacing:-.01em;margin:0}
+header p{margin:0;color:var(--mute);max-width:56ch}
+h2{font:600 14px/1.3 Inter,sans-serif;margin:0 0 8px}
+.tools{display:flex;flex-wrap:wrap;gap:10px 22px;padding:0 max(4vw,16px) 14px}
+.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.grp>span{font-size:13px;color:var(--mute);width:100%}
+button,.btn{font:500 14px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+button:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--acc);background:var(--accSoft)}
+button.ico svg{width:22px;height:22px;flex:none;background:#efe6d2;border-radius:4px}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start;padding:0 max(4vw,16px) 32px}
+.sheet{border-radius:6px;overflow:hidden;background:#efe6d2;box-shadow:0 0 0 1px var(--line)}
+#map{display:block;width:100%;height:auto;aspect-ratio:10/7;cursor:crosshair;touch-action:none;user-select:none}
+#map.idle{cursor:default}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:44px;margin-bottom:8px;font-size:14px;color:var(--mute)}
+.crumbs b{font:400 22px/1.1 'IM Fell English',Georgia,serif;color:var(--ink)}
+button:disabled{opacity:.35;cursor:not-allowed}
+.under{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
+.under label{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:40px;padding:0 4px;cursor:pointer}
+.under input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.stat{font-size:13px;color:var(--mute);margin-left:auto}
+.panel{display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card p{margin:0;font-size:14px;color:var(--mute)}
+.field{display:grid;gap:4px;margin-bottom:10px;font-size:13px;color:var(--mute)}
+.field input[type=text],.field select{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 10px;width:100%}
+.field input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.parent{font-size:14px;color:var(--ink);margin:0 0 10px}
+ul{list-style:none;margin:0;padding:0}
+#list li{display:flex;align-items:baseline;gap:6px;font-size:14px;padding:5px 6px;border-radius:6px;cursor:pointer}
+#list li:hover{background:var(--accSoft)}
+#list li.on{background:var(--accSoft);font-weight:600}
+#list li.kid{padding-left:24px}
+#list li small{color:var(--mute);font-size:13px;white-space:nowrap}
+#list .sub{font-size:13px;color:var(--mute);padding:8px 6px 2px;cursor:default}
+#list .sub:hover{background:none}
+#log li{font-size:14px;padding:5px 0 5px 16px;position:relative;border-top:1px solid var(--line)}
+#log li:first-child{border-top:0}
+#log li::before{content:"";position:absolute;left:2px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--mute)}
+#log li.warn::before{background:var(--acc)}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr)}.panel{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
+@media(max-width:600px){.stat{margin-left:0;width:100%}button.ico span{font-size:13px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Self-drawing map</h1>
+  <p>Pick a type and click the sheet. Land, coasts, rivers, roads, walls and icons follow from rules; nothing is drawn by hand. Drag places to move them.</p>
+</header>
+<div class="tools" id="tools"></div>
+<div class="work">
+  <div>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="sheet"><svg id="map" viewBox="0 0 1000 700" role="img" aria-label="Generated map"></svg></div>
+    <div class="under">
+      <button id="undo" title="Ctrl+Z">Undo</button>
+      <button id="reroll">New terrain noise</button>
+      <button id="reset">Sample world</button>
+      <button id="clear">Blank sheet</button>
+      <button id="copy">Copy SVG</button>
+      <label><input type="checkbox" id="tRoads" checked> Roads</label>
+      <label><input type="checkbox" id="tRivers" checked> Rivers</label>
+      <label><input type="checkbox" id="tLabels" checked> Labels</label>
+      <label><input type="checkbox" id="tCells"> Cells</label>
+      <span class="stat" id="stat">Loading map engine…</span>
+    </div>
+    <p class="note">The starting world is sample data, not your book. Your changes are kept in this browser only.</p>
+  </div>
+  <aside class="panel">
+    <section class="card" id="edit"></section>
+    <section class="card"><h2>What the rules did</h2><ul id="log"></ul></section>
+    <section class="card"><h2>Places</h2><ul id="list"></ul></section>
+  </aside>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs id="defs">
+<style>
+.paper{fill:#efe6d2}.water{fill:#a9c4c4;stroke:#a9c4c4;stroke-width:.9}
+.sh1{fill:none;stroke:#7fa2a4;stroke-width:12;opacity:.22;stroke-linejoin:round;stroke-linecap:round}
+.sh2{fill:none;stroke:#6f9597;stroke-width:5;opacity:.3;stroke-linejoin:round;stroke-linecap:round}
+.coast{fill:none;stroke:#3b2f23;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.river{fill:none;stroke:#4d7d89;stroke-linecap:round;stroke-linejoin:round}
+.road{fill:none;stroke:#7a5634;stroke-width:1.7;stroke-dasharray:6 3.5;stroke-linecap:round}
+.bridge{stroke:#3b2f23;stroke-width:1.4;stroke-linecap:round}
+.wall{fill:#e7d9bb;stroke:#3b2f23;stroke-width:3.2;stroke-linejoin:round}
+.pal{fill:#ebdfc4;stroke:#3b2f23;stroke-width:1.4;stroke-dasharray:3 2}
+.tower{fill:#efe6d2;stroke:#3b2f23;stroke-width:1.2}
+.house{fill:#cbb089;stroke:#3b2f23;stroke-width:.6}
+.ft{fill:#7c9a5a;opacity:.2}.mt{fill:#7f9c78;opacity:.22}.ht{fill:#5a4532}
+.cells{fill:none;stroke:#3b2f23;stroke-width:.35;opacity:.35}
+.lbl{font-family:'IM Fell English',Georgia,serif;fill:#2a2119;paint-order:stroke;stroke:#efe6d2;stroke-width:3.5px;stroke-linejoin:round;text-anchor:middle}
+.city{font-size:21px}.set{font-size:15px;text-anchor:start}.small{font-size:12px;font-style:italic}
+.terr{font-style:italic;letter-spacing:.16em;fill:#4b3d2e}.sea{fill:#2f555c;stroke:#a9c4c4;letter-spacing:.32em;font-style:italic}
+.warn{fill:#b3261e}.sel{fill:none;stroke:#b3261e;stroke-width:1.6;stroke-dasharray:4 3}
+.rad{fill:#b3261e;fill-opacity:.05;stroke:#b3261e;stroke-width:1;stroke-dasharray:2 5}
+.ground{fill:#e8dbbd}.blk{fill:#c9ad84;stroke:#3b2f23;stroke-width:.9;stroke-linejoin:round}.lot{fill:none;stroke:#3b2f23;stroke-width:.5;opacity:.55}
+.garden{fill:#93ab72;opacity:.4}.field{stroke:#c2ad80;stroke-width:.7}.pier{fill:#d6c39b;stroke:#3b2f23;stroke-width:.9}
+.croadE{fill:none;stroke:#8a6a46;stroke-width:13;stroke-linecap:round;stroke-linejoin:round}.croad{fill:none;stroke:#e3d4b1;stroke-width:10;stroke-linecap:round;stroke-linejoin:round}
+.cwall{fill:none;stroke:#3b2f23;stroke-width:8;stroke-linejoin:round}.cwall2{fill:none;stroke:#cdbb95;stroke-width:3.5;stroke-linejoin:round}.gate{fill:#e3d4b1;stroke:#3b2f23;stroke-width:1.4}
+.dist{font-size:21px;font-style:italic;letter-spacing:.22em;fill:#5b2b21}
+</style>
+<pattern id="fld0" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><rect width="6" height="6" fill="#e4d6b2"/><path d="M0 3H6" stroke="#bfa877" stroke-width="1"/></pattern><pattern id="fld1" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-50)"><rect width="6" height="6" fill="#dfd3a8"/><path d="M0 3H6" stroke="#b49f6c" stroke-width="1"/></pattern><pattern id="fld2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(80)"><rect width="7" height="7" fill="#e6dcbc"/><path d="M0 3.5H7" stroke="#c3b083" stroke-width=".8"/></pattern>
+<clipPath id="clip"><rect width="1000" height="700"/></clipPath>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 .23 0 0 0 0 .18 0 0 0 0 .13 0 0 0 .5 0"/></filter>
+<g id="g-tree"><path d="M0 5V8.5" stroke="#3b2f23" stroke-width="1"/><path d="M0-10L5-1H2L5.5 5H-5.5L-2-1H-5Z" fill="#6f8b4c" stroke="#3b2f23" stroke-width=".7" stroke-linejoin="round"/></g>
+<g id="g-tree2"><path d="M0 8V1" stroke="#3b2f23" stroke-width="1"/><path d="M-5.5 2C-8.5-3-3.5-10 0-8.5C3.5-10 8.5-3 5.5 2Z" fill="#86a25e" stroke="#3b2f23" stroke-width=".7"/></g>
+<g id="g-peak"><path d="M-14 6L-2-13L4-4L7-8L15 6Z" fill="#efe6d2" stroke="#3b2f23" stroke-width="1.1" stroke-linejoin="round"/><path d="M-2-13L4-4L7-8L15 6H2Z" fill="#3b2f23" opacity=".3"/></g>
+<g id="g-hill"><path d="M-9 3Q0-8 9 3" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><path d="M1-2.5Q5-1 9 3H3Z" fill="#3b2f23" opacity=".22"/></g>
+<g id="g-tuft"><path d="M-4 2L-5.5-3M0 2V-4M4 2L5.5-3M-6.5 2.5H6.5" stroke="#55734f" stroke-width="1" fill="none" stroke-linecap="round"/></g>
+<g id="g-wave"><path d="M-7 0q3.5-3 7 0t7 0" fill="none" stroke="#5c878c" stroke-width="1" stroke-linecap="round"/></g>
+<g id="g-sea"><use href="#g-wave" y="-3"/><use href="#g-wave" x="-3" y="4"/></g>
+<g id="g-lake"><ellipse rx="9" ry="5.5" fill="#a9c4c4" stroke="#3b2f23" stroke-width="1"/></g>
+<g id="g-house"><rect x="-2.6" y="-2" width="5.2" height="4" class="house"/></g>
+<g id="g-keep"><path d="M-7 6V-4H-4V-7H-1.5V-4H1.5V-7H4V-4H7V6Z" fill="#b3261e" stroke="#3b2f23" stroke-width="1.2" stroke-linejoin="round"/><path d="M-1.8 6V2.2a1.8 1.8 0 0 1 3.6 0V6" fill="#3b2f23"/></g>
+<g id="g-castle"><path d="M-10 7V-3H-12V-8H-9V-6H-7V-8H-4V-3H4V-8H7V-6H9V-8H12V-3H10V7Z" fill="#efe6d2" stroke="#3b2f23" stroke-width="1.2" stroke-linejoin="round"/><path d="M-2 7V2a2 2 0 0 1 4 0V7" fill="#3b2f23"/><path d="M0-3V-12L5-10.5L0-9" fill="#b3261e" stroke="#3b2f23" stroke-width=".8"/></g>
+<g id="g-town"><circle r="6" fill="#efe6d2" stroke="#3b2f23" stroke-width="1.7"/><circle r="2.4" fill="#b3261e"/></g>
+<g id="g-village"><circle r="3.6" fill="#b3261e" stroke="#3b2f23" stroke-width="1.1"/></g>
+<g id="g-anchor"><circle r="9.5" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><g fill="none" stroke="#3b2f23" stroke-width="1.5" stroke-linecap="round"><circle cy="-5.5" r="1.8"/><path d="M0-3.7V6M-3.5-1H3.5M-5.5 2Q-4.5 6.5 0 6.5Q4.5 6.5 5.5 2"/></g></g>
+<g id="g-inn"><path d="M-4 7V-7H5" stroke="#3b2f23" stroke-width="1.4" fill="none"/><rect x="0" y="-5" width="6.5" height="5.5" fill="#b3261e" stroke="#3b2f23" stroke-width=".8"/></g>
+<g id="g-temple"><path d="M-7-1L0-7L7-1Z" fill="#efe6d2" stroke="#3b2f23" stroke-width="1.1" stroke-linejoin="round"/><path d="M-5-1V6M-1.7-1V6M1.7-1V6M5-1V6M-7 6.5H7" stroke="#3b2f23" stroke-width="1.1"/></g>
+<g id="g-district"><use href="#g-house" x="-4" y="-3"/><use href="#g-house" x="3.5" y="-1"/><use href="#g-house" x="-1" y="4"/></g>
+</defs>
+</svg>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+{
+const W=1000,H=700,COLS=64,ROWS=44,KEY='self-drawing-map-v1';
+const T={
+  sea:{g:'Terrain',label:'Sea',icon:'g-sea',r:260,terr:1},
+  lake:{g:'Terrain',label:'Lake',icon:'g-lake',r:60,terr:1},
+  forest:{g:'Terrain',label:'Forest',icon:'g-tree',r:110,terr:1},
+  mountains:{g:'Terrain',label:'Mountains',icon:'g-peak',r:130,terr:1},
+  hills:{g:'Terrain',label:'Hills',icon:'g-hill',r:95,terr:1},
+  marsh:{g:'Terrain',label:'Marsh',icon:'g-tuft',r:80,terr:1},
+  city:{g:'Settlements',label:'City',icon:'g-keep',set:1},
+  town:{g:'Settlements',label:'Town',icon:'g-town',set:1},
+  village:{g:'Settlements',label:'Village',icon:'g-village',set:1},
+  port:{g:'Settlements',label:'Port',icon:'g-anchor',set:1},
+  castle:{g:'Settlements',label:'Castle',icon:'g-castle',set:1},
+  district:{g:'Inside a city',label:'District',icon:'g-district',inner:1},
+  inn:{g:'Inside a city',label:'Inn or tavern',icon:'g-inn',inner:1},
+  temple:{g:'Inside a city',label:'Temple',icon:'g-temple',inner:1}
+};
+const NAMES={sea:['Grey Reach','Bitter Sound','Pale Gulf'],lake:['Stillmere','Reedmere','Coldwater'],forest:['The Ashwood','Briar Weald','Thornholt','Hollow Pines'],mountains:['The Greyspine','Iron Teeth','Cold Crowns'],hills:['Saddle Hills','Low Fells','Cairn Rise'],marsh:['Blackfen','Sallow Mire','Reedwater Fen'],city:['Vell','Ostmark','Halvard'],town:['Harrowgate','Linden Ford','Brackwater'],village:['Merrow','Oakend','Pell','Wren'],port:['Saltreach','Gullhaven','Tidemouth'],castle:['Highwatch','Ravensward','Old Keep'],district:['Northern slum','Temple quarter','Market ward','Docks'],inn:['The Lantern','The Drowned Rat','Three Keys'],temple:['House of Bells','Shrine of Ash']};
+const SAMPLE=[['sea','Grey Reach',40,430,320],['port','Saltreach',335,300],['marsh','Blackfen',330,565,85],['forest','The Ashwood',470,200,125],['mountains','The Greyspine',790,150,165],['hills','Saddle Hills',625,305,90],['lake','Stillmere',765,470,55],['forest','Briar Weald',885,575,95],['city','Vell',520,430],['district','Northern slum',515,390],['inn','The Lantern',553,450],['district','Temple quarter',488,458],['town','Harrowgate',860,330],['village','Merrow',640,595],['castle','Highwatch',700,92],['inn','The Drowned Rat',395,482]];
+function sample(){return {seed:7,next:SAMPLE.length+1,places:SAMPLE.map((s,i)=>({id:i+1,type:s[0],name:s[1],x:s[2],y:s[3],...(s[4]?{r:s[4]}:{})}))}}
+
+let view=null,cmesh=null,state=null,sel=null,tool=null,mesh=null,hist=[],drag=null,queued=false;
+const $=id=>document.getElementById(id);
+const svg=$('map');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f1=v=>Math.round(v*10)/10;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+function rng(seed){let s=(seed%2147483646)+1;return()=>(s=s*16807%2147483647)/2147483647}
+function hash2(x,y,s){let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,982451653))|0;h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296}
+function vnoise(x,y,s){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),a=hash2(xi,yi,s),b=hash2(xi+1,yi,s),c=hash2(xi,yi+1,s),d=hash2(xi+1,yi+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function fbm(x,y,s){return vnoise(x,y,s)*.57+vnoise(x*2.1,y*2.1,s+1)*.29+vnoise(x*4.3,y*4.3,s+2)*.14}
+
+class Heap{constructor(){this.k=[];this.v=[]}get size(){return this.k.length}
+  push(k,v){const K=this.k,V=this.v;let i=K.length;K.push(k);V.push(v);while(i>0){const p=(i-1)>>1;if(K[p]<=k)break;K[i]=K[p];V[i]=V[p];i=p}K[i]=k;V[i]=v}
+  pop(){const K=this.k,V=this.v,top=V[0],lk=K.pop(),lv=V.pop(),n=K.length;if(n){let i=0;for(;;){let l=2*i+1;if(l>=n)break;const r=l+1;if(r<n&&K[r]<K[l])l=r;if(K[l]>=lk)break;K[i]=K[l];V[i]=V[l];i=l}K[i]=lk;V[i]=lv}return top}}
+
+function makeMesh(seed,COLS=64,ROWS=44){
+  const R=rng(seed*7919+13),sx=W/COLS,sy=H/ROWS,pts=[];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)pts.push([(c+.5+(R()-.5)*.85)*sx,(r+.5+(R()-.5)*.85)*sy]);
+  const del=d3.Delaunay.from(pts),vor=del.voronoi([0,0,W,H]),n=pts.length,nb=[],poly=[],border=new Uint8Array(n);
+  for(let i=0;i<n;i++){nb[i]=[...del.neighbors(i)];poly[i]=vor.cellPolygon(i);const r=Math.floor(i/COLS),c=i%COLS;if(!r||!c||r===ROWS-1||c===COLS-1)border[i]=1}
+  const cc=Float64Array.from(vor.circumcenters,(v,i)=>Math.max(-30,Math.min(i%2?H+30:W+30,v)));
+  return{seed,pts,del,n,nb,poly,border,cc};
+}
+const cellsPath=(list,m=mesh)=>list.map(i=>'M'+m.poly[i].map(p=>f1(p[0])+','+f1(p[1])).join('L')+'Z').join('');
+function segDist(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy||1;let t=((px-ax)*dx+(py-ay)*dy)/L;t=Math.max(0,Math.min(1,t));return Math.hypot(px-ax-t*dx,py-ay-t*dy)}
+
+function build(){
+  const {pts,del,n,nb,border,cc}=mesh,S=state.seed,P=state.places,log=[];
+  const rule=t=>log.push({w:0,t}),warn=t=>log.push({w:1,t});
+  const terr=P.filter(p=>T[p.type].terr),sets=P.filter(p=>T[p.type].set),inner=P.filter(p=>T[p.type].inner);
+  // hierarchy: inner places belong to the nearest city, town or port within reach
+  const parent={},kids={};
+  for(const p of inner){let best=null,bd=115;for(const s of sets){if(s.type==='village'||s.type==='castle')continue;const d=dist(p,s);if(d<bd){bd=d;best=s}}
+    if(best){parent[p.id]=best;(kids[best.id]??=[]).push(p)}else if(p.type==='district')warn(`${p.name} is a district but no city or town is near, so it has nowhere to belong.`)}
+  const hulls={};
+  for(const s of sets){const ks=kids[s.id]||[];if(s.type!=='city'&&!ks.length)continue;const pad=s.type==='city'?26:16,ring=[];
+    for(const q of [s,...ks])for(let a=0;a<12;a++)ring.push([q.x+Math.cos(a*Math.PI/6)*pad,q.y+Math.sin(a*Math.PI/6)*pad]);
+    hulls[s.id]=d3.polygonHull(ring);
+    if(ks.length)rule(`${s.name} holds ${ks.map(k=>k.name).join(', ')}, so its ${s.type==='city'?'walls were':'palisade was'} drawn around them.`)}
+  // elevation, forest and marsh weight from terrain places
+  const e=new Float32Array(n),fw=new Float32Array(n),mw=new Float32Array(n);
+  for(let i=0;i<n;i++){const [x,y]=pts[i];let v=.32+(fbm(x/170,y/170,S)-.5)*.16;
+    for(const p of terr){const k=p.id*13.7;let d=Math.hypot(x-p.x,y-p.y);d*=1+(fbm(x/85+k,y/85-k,S+5)-.5)*.9;const t=d/p.r;if(t>=1)continue;const w=1-t*t*(3-2*t);
+      if(p.type==='sea')v-=1.15*w;else if(p.type==='lake')v-=.7*w;else if(p.type==='mountains')v+=.8*w*(.7+.6*fbm(x/40,y/40,S+9));else if(p.type==='hills')v+=.3*w*(.8+.4*fbm(x/30,y/30,S+11));else if(p.type==='marsh')mw[i]=Math.max(mw[i],w);else fw[i]=Math.max(fw[i],w)}
+    if(mw[i]>0&&v>0)v+=(.07-v)*Math.min(1,mw[i]*1.5);e[i]=v}
+  for(const s of sets.concat(inner)){const ci=del.find(s.x,s.y);if(e[ci]<0&&!(parent[s.id]))rule(`${s.name} stood in open water, so an island was raised under it.`)}
+  // ports pull the sea to them
+  for(const s of sets.filter(s=>s.type==='port')){let best=-1,bd=230;for(let i=0;i<n;i++)if(e[i]<0){const d=Math.hypot(pts[i][0]-s.x,pts[i][1]-s.y);if(d<bd){bd=d;best=i}}
+    if(best<0){warn(`${s.name} is a port but no sea or lake is near. Add one or move it.`);continue}
+    if(bd>24){const [ax,ay]=pts[best],ex=s.x+(ax-s.x)/bd*13,ey=s.y+(ay-s.y)/bd*13;
+      for(let i=0;i<n;i++){const d=segDist(pts[i][0],pts[i][1],ex,ey,ax,ay);if(d<12+6*fbm(pts[i][0]/20,pts[i][1]/20,S+3))e[i]=Math.min(e[i],-.05)}
+      rule(`${s.name} is a port, so an inlet was cut ${Math.round(bd)} paces inland to reach it.`)}}
+  // settlements and walled ground are dry land
+  for(const s of sets.concat(inner)){const ci=del.find(s.x,s.y);e[ci]=Math.max(e[ci],.06);if(T[s.type].set&&s.type!=='port')for(const m of nb[ci])e[m]=Math.max(e[m],.05)}
+  for(const id in hulls){const s=P.find(p=>p.id==id);if(s.type==='port')continue;const h=hulls[id];for(let i=0;i<n;i++)if(d3.polygonContains(h,pts[i]))e[i]=Math.max(e[i],.06)}
+  const water=Uint8Array.from(e,v=>v<0?1:0);
+  // drainage: priority flood from water (or the sheet's edge) gives every land cell a downhill neighbour
+  const filled=new Float32Array(n),down=new Int32Array(n).fill(-1),seen=new Uint8Array(n),hp=new Heap();
+  let anyWater=water.some(v=>v);
+  for(let i=0;i<n;i++)if(water[i]||border[i]){seen[i]=1;filled[i]=e[i];hp.push(e[i],i)}
+  while(hp.size){const c=hp.pop();for(const m of nb[c])if(!seen[m]){seen[m]=1;filled[m]=Math.max(e[m],filled[c]+1e-4);if(!water[m])down[m]=c;hp.push(filled[m],m)}}
+  const order=[];for(let i=0;i<n;i++)if(!water[i])order.push(i);order.sort((a,b)=>filled[b]-filled[a]);
+  const flux=new Float32Array(n);
+  for(const i of order){flux[i]+=Math.max(0,e[i]-.42)*10+.04;const d=down[i];if(d>=0&&!water[d])flux[d]+=flux[i]}
+  const RT=38,river=Uint8Array.from(flux,(v,i)=>!water[i]&&v>RT?1:0),hasUp=new Uint8Array(n);
+  for(let i=0;i<n;i++)if(river[i]&&down[i]>=0&&river[down[i]])hasUp[down[i]]=1;
+  const heads=[];for(let i=0;i<n;i++)if(river[i]&&!hasUp[i])heads.push(i);heads.sort((a,b)=>e[b]-e[a]);
+  const rseen=new Uint8Array(n),rivers=[],ends={sea:0,edge:0};
+  for(const h of heads){const pts2=[pts[h]];let c=h,fin=null;
+    while(true){rseen[c]=1;const d=down[c];if(d<0){fin='edge';break}pts2.push(pts[d]);if(water[d]){fin='sea';break}if(rseen[d])break;c=d}
+    if(fin)ends[fin]++;rivers.push({pts:pts2,w:Math.min(3.6,1+Math.sqrt(flux[c])/6),head:h})}
+  for(const p of terr.filter(p=>p.type==='mountains'||p.type==='hills')){const c=rivers.filter(r=>Math.hypot(pts[r.head][0]-p.x,pts[r.head][1]-p.y)<p.r).length;
+    if(c)rule(`${c} river${c>1?'s':''} ${c>1?'run':'runs'} down from ${p.name}, each following the steepest way to water or off the edge of the sheet.`)}
+  // roads: a minimum spanning tree between settlements, each leg routed over the cheapest ground
+  const nodes=sets.concat(inner.filter(p=>!parent[p.id])),roads=[],bridges=[],onRoad=new Uint8Array(n);
+  const route=(a,b)=>{const D=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),q=new Heap();D[a]=0;q.push(0,a);
+    while(q.size){const c=q.pop();if(c===b)break;const dc=D[c];for(const m of nb[c]){if(water[m])continue;const L=Math.hypot(pts[m][0]-pts[c][0],pts[m][1]-pts[c][1]);
+      let k=1+22*Math.abs(e[m]-e[c])+5*Math.max(0,e[m]-.5)+(fw[m]>.3?.5:0)+(mw[m]>.3?1.2:0);if(river[m]&&!river[c])k+=5;if(onRoad[m])k*=.45;const nd=dc+L*k;if(nd<D[m]){D[m]=nd;pv[m]=c;q.push(nd,m)}}}
+    if(!isFinite(D[b]))return null;const p=[];for(let c=b;c!==-1;c=pv[c])p.push(c);return p.reverse()};
+  const edges=[];if(nodes.length>1){const inT=new Set([0]);while(inT.size<nodes.length){let best=null;for(const i of inT)for(let j=0;j<nodes.length;j++)if(!inT.has(j)){const d=dist(nodes[i],nodes[j]);if(!best||d<best[2])best=[i,j,d]}inT.add(best[1]);edges.push(best)}}
+  for(const [i,j] of edges){const a=nodes[i],b=nodes[j],cells=route(del.find(a.x,a.y),del.find(b.x,b.y));
+    if(!cells){warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`);continue}
+    cells.forEach(c=>onRoad[c]=1);const line=[[a.x,a.y],...cells.slice(1,-1).map(c=>pts[c]),[b.x,b.y]];roads.push(line);
+    for(let k=1;k<cells.length-1;k++)if(river[cells[k]]&&!river[cells[k-1]]){const [x0,y0]=pts[cells[k-1]],[x1,y1]=pts[cells[k+1]];bridges.push([pts[cells[k]][0],pts[cells[k]][1],Math.atan2(y1-y0,x1-x0)])}
+    let len=0;for(let k=1;k<line.length;k++)len+=Math.hypot(line[k][0]-line[k-1][0],line[k][1]-line[k-1][1]);const ratio=len/dist(a,b);
+    if(ratio>1.35){const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,ob=terr.filter(p=>['mountains','hills','lake','sea','marsh'].includes(p.type)).sort((p,q)=>Math.hypot(p.x-mx,p.y-my)/p.r-Math.hypot(q.x-mx,q.y-my)/q.r)[0];
+      rule(`The road from ${a.name} to ${b.name} bends ${ob?`around ${ob.name} `:''}and is ${Math.round((ratio-1)*100)}% longer than a straight line.`)}}
+  if(bridges.length)rule(`Roads cross rivers in ${bridges.length} place${bridges.length>1?'s':''}, so ${bridges.length>1?'bridges were':'a bridge was'} drawn.`);
+  // where symbols may not go
+  const blocked=new Uint8Array(n);
+  for(let i=0;i<n;i++){const [x,y]=pts[i];for(const s of sets.concat(inner))if(Math.hypot(x-s.x,y-s.y)<22){blocked[i]=1;break}
+    if(!blocked[i])for(const id in hulls)if(d3.polygonContains(hulls[id],pts[i])){blocked[i]=1;break}}
+  const gl=[];let treeline=0;
+  for(let i=0;i<n;i++){const [x,y]=pts[i],h=hash2(i,3,S),h2=hash2(i,5,S);
+    if(water[i]){if(e[i]<-.4&&h<.05)gl.push([x,y,'g-wave',1]);continue}
+    if(blocked[i])continue;
+    if(e[i]>.68){if(fw[i]>.28)treeline++;if(!onRoad[i]&&h<.8)gl.push([x+(h2-.5)*6,y,'g-peak',Math.min(1.35,.7+(e[i]-.68)*1.1)]);continue}
+    if(fw[i]>.28){if(!onRoad[i])for(let t=0;t<2;t++){const a=hash2(i,10+t,S),b=hash2(i,20+t,S);gl.push([x+(a-.5)*12,y+(b-.5)*10,a<.55?'g-tree':'g-tree2',.75+b*.3])}continue}
+    if(e[i]>.5){if(h<.5)gl.push([x,y,'g-hill',.85]);continue}
+    if(mw[i]>.3&&h<.6)gl.push([x,y,'g-tuft',1])}
+  for(const p of terr.filter(p=>p.type==='forest'))if(treeline&&P.some(q=>q.type==='mountains'&&dist(p,q)<p.r+q.r))rule(`${p.name} thins out where the ground climbs past the tree line.`);
+  gl.sort((a,b)=>a[1]-b[1]);
+  // coastline from Voronoi edges that separate water from land
+  const {triangles:tr,halfedges:he}=del,segs=[];
+  for(let k=0;k<he.length;k++){const j=he[k];if(j<k)continue;const p=tr[k],q=tr[k%3===2?k-2:k+1];if(water[p]===water[q])continue;
+    const t1=Math.floor(k/3),t2=Math.floor(j/3);segs.push([[cc[2*t1],cc[2*t1+1]],[cc[2*t2],cc[2*t2+1]]])}
+  const coast=chain(segs);
+  return{e,fw,mw,water,river,rivers,roads,bridges,hulls,kids,parent,gl,coast,log,terr,sets,inner,onRoad};
+}
+function chain(segs){
+  const key=p=>Math.round(p[0]*20)+','+Math.round(p[1]*20),at=new Map(),used=new Uint8Array(segs.length),out=[];
+  segs.forEach((s,i)=>{for(const p of s){const k=key(p);if(!at.has(k))at.set(k,[]);at.get(k).push(i)}});
+  const nextFrom=p=>{for(const i of at.get(key(p))||[])if(!used[i]){used[i]=1;const s=segs[i];return key(s[0])===key(p)?s[1]:s[0]}return null};
+  for(let i=0;i<segs.length;i++){if(used[i])continue;used[i]=1;let line=[segs[i][0],segs[i][1]],p;
+    while((p=nextFrom(line[line.length-1])))line.push(p);
+    while((p=nextFrom(line[0])))line.unshift(p);
+    out.push({pts:line,closed:key(line[0])===key(line[line.length-1])&&line.length>3})}
+  return out;
+}
+
+// ---------- city view: the same engine at four times the scale, fed by the world map ----------
+const Z=4,OPENABLE=['city','town','port'];
+const cityOf=()=>state.places.find(p=>p.id===view&&OPENABLE.includes(p.type));
+const toV=(x,y)=>{const c=view&&cityOf();return c?[(x-c.x)*Z+W/2,(y-c.y)*Z+H/2]:[x,y]};
+const toWd=(x,y)=>{const c=view&&cityOf();return c?[(x-W/2)/Z+c.x,(y-H/2)/Z+c.y]:[x,y]};
+function openCity(id){view=id;sel=null;tool=null;drag=null;$('edit').dataset.for='';try{localStorage.setItem(KEY+'-view',id??'')}catch(_){}schedule()}
+function renderCrumbs(){const c=view&&cityOf();
+  $('crumbs').innerHTML=c?`<button id="back">← World map</button><b>${esc(c.name)}</b><span>Streets, gates and docks come from the world map. Add districts, inns and temples here.</span>`
+    :`<b>World map</b><span>Double-click a city, town or port to open its own map.</span>`;
+  if(c)$('back').onclick=()=>openCity(null)}
+function coastSegs(m,water){const {triangles:tr,halfedges:he}=m.del,cc=m.cc,segs=[];
+  for(let k=0;k<he.length;k++){const j=he[k];if(j<k)continue;const p=tr[k],q=tr[k%3===2?k-2:k+1];if(water[p]===water[q])continue;
+    const t1=Math.floor(k/3),t2=Math.floor(j/3);segs.push([[cc[2*t1],cc[2*t1+1]],[cc[2*t2],cc[2*t2+1]]])}return segs}
+function segX(a,b,c,d){const r=[b[0]-a[0],b[1]-a[1]],s=[d[0]-c[0],d[1]-c[1]],den=r[0]*s[1]-r[1]*s[0];if(!den)return null;
+  const t=((c[0]-a[0])*s[1]-(c[1]-a[1])*s[0])/den,u=((c[0]-a[0])*r[1]-(c[1]-a[1])*r[0])/den;return t>=0&&t<=1&&u>=0&&u<=1?[a[0]+t*r[0],a[1]+t*r[1]]:null}
+function shrink(poly,inset){const cx=d3.mean(poly,p=>p[0]),cy=d3.mean(poly,p=>p[1]),rad=d3.mean(poly,p=>Math.hypot(p[0]-cx,p[1]-cy))||1,k=Math.max(.2,1-inset/rad);
+  return{c:[cx,cy],pts:poly.map(p=>[cx+(p[0]-cx)*k,cy+(p[1]-cy)*k])}}
+const polyD=pts=>'M'+pts.map(p=>f1(p[0])+','+f1(p[1])).join('L')+'Z';
+
+function drawCity(B,t0){
+  const c=cityOf(),S=state.seed,log=[],rule=t=>log.push({w:0,t}),out=[];
+  if(!cmesh||cmesh.seed!==c.id*101+S)cmesh=makeMesh(c.id*101+S,46,32);
+  const m=cmesh,{pts,n,nb,del}=m,ctr=[W/2,H/2];
+  // ground: world elevation and forest, smoothly sampled, plus fine noise
+  const e=new Float32Array(n),fw=new Float32Array(n);
+  for(let i=0;i<n;i++){const [wx,wy]=toWd(...pts[i]),k=mesh.del.find(wx,wy);let sw=0,se=0,sf=0;
+    for(const j of [k,...mesh.nb[k]]){const d=Math.hypot(mesh.pts[j][0]-wx,mesh.pts[j][1]-wy),w=1/(d*d+4);sw+=w;se+=w*B.e[j];sf+=w*B.fw[j]}
+    e[i]=se/sw+(fbm(pts[i][0]/70,pts[i][1]/70,S+40)-.5)*.07;fw[i]=sf/sw}
+  const kids=B.kids[c.id]||[];
+  const walled=c.type==='city'||kids.length>0;
+  let hull=B.hulls[c.id];if(!hull){hull=[];for(let a=0;a<16;a++)hull.push([c.x+Math.cos(a*Math.PI/8)*24,c.y+Math.sin(a*Math.PI/8)*24])}
+  const wall=hull.map(p=>toV(...p)),inside=Uint8Array.from({length:n},(_,i)=>d3.polygonContains(wall,pts[i])?1:0);
+  for(let i=0;i<n;i++)if(Math.hypot(pts[i][0]-ctr[0],pts[i][1]-ctr[1])<40)e[i]=Math.max(e[i],.05);
+  const water=Uint8Array.from(e,v=>v<0?1:0);
+  // rivers and roads carried over from the world map
+  const rivers=B.rivers.map(r=>({pts:r.pts.map(p=>toV(...p)),w:Math.min(24,r.w*Z*1.3)}));
+  const onRiver=new Uint8Array(n);
+  for(const r of rivers){const bx=d3.extent(r.pts,p=>p[0]),by=d3.extent(r.pts,p=>p[1]);if(bx[1]<-50||bx[0]>W+50||by[1]<-50||by[0]>H+50)continue;
+    for(let i=0;i<n;i++){if(water[i])continue;for(let k=1;k<r.pts.length;k++)if(segDist(pts[i][0],pts[i][1],...r.pts[k-1],...r.pts[k])<r.w/2+5){onRiver[i]=1;break}}}
+  const roads=B.roads.map(r=>r.map(p=>toV(...p)));
+  const gates=[];
+  for(const r of B.roads){let line=null;if(r[0][0]===c.x&&r[0][1]===c.y)line=r;else if(r[r.length-1][0]===c.x&&r[r.length-1][1]===c.y)line=[...r].reverse();if(!line)continue;
+    const L=line.map(p=>toV(...p));let g=null;
+    for(let k=1;k<L.length&&!g;k++)for(let j=0;j<wall.length&&!g;j++)g=segX(L[k-1],L[k],wall[j],wall[(j+1)%wall.length]);
+    if(g){const other=state.places.find(p=>p!==c&&p.x===line[line.length-1][0]&&p.y===line[line.length-1][1]);gates.push({pt:g,to:other})}}
+  // main streets: each gate to the market square over the city's own cells
+  const plaza=del.find(...ctr),street=new Uint8Array(n),bridges=[];
+  for(const g of gates){const a=del.find(g.pt[0]+(ctr[0]-g.pt[0])*.08,g.pt[1]+(ctr[1]-g.pt[1])*.08);
+    const D=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),q=new Heap();D[a]=0;q.push(0,a);
+    while(q.size){const u=q.pop();if(u===plaza)break;for(const v of nb[u]){if(!inside[v]||water[v])continue;const L=Math.hypot(pts[v][0]-pts[u][0],pts[v][1]-pts[u][1]);
+      let k=1+12*Math.abs(e[v]-e[u]);if(onRiver[v]&&!onRiver[u])k+=6;if(street[v])k*=.5;const nd=D[u]+L*k;if(nd<D[v]){D[v]=nd;pv[v]=u;q.push(nd,v)}}}
+    if(!isFinite(D[plaza]))continue;const path=[];for(let u=plaza;u!==-1;u=pv[u])path.push(u);
+    path.forEach((u,k)=>{street[u]=1;if(onRiver[u]&&k&&!onRiver[path[k-1]]){const p0=pts[path[k-1]],p1=pts[path[Math.min(path.length-1,k+1)]];bridges.push([...pts[u],Math.atan2(p1[1]-p0[1],p1[0]-p0[0])])}});
+    g.path=[g.pt,...[...path].reverse().map(u=>pts[u])]}
+  // districts claim the ground inside the walls nearest to them
+  const dseeds=[{x:ctr[0],y:ctr[1]},...kids.filter(k=>k.type==='district').map(k=>{const [x,y]=toV(k.x,k.y);return{x,y,p:k}})];
+  const region=new Int16Array(n).fill(-1);
+  for(let i=0;i<n;i++)if(inside[i]){let b=0,bd=Infinity;dseeds.forEach((d,k)=>{const dd=Math.hypot(pts[i][0]-d.x,pts[i][1]-d.y)*(1+(fbm(pts[i][0]/60+k*7,pts[i][1]/60,S+50)-.5)*.6);if(dd<bd){bd=dd;b=k}});region[i]=b}
+  const R=rng(c.id*31+S),special=new Set(kids.filter(k=>k.type!=='district').map(k=>del.find(...toV(k.x,k.y))));
+  // layers
+  out.push(`<rect width="${W}" height="${H}" class="paper"/><rect width="${W}" height="${H}" filter="url(#grain)" opacity=".35"/><g clip-path="url(#clip)">`);
+  const idx=f=>{const a=[];for(let i=0;i<n;i++)if(f(i))a.push(i);return a};
+  out.push(`<path class="ht" opacity=".06" d="${cellsPath(idx(i=>!water[i]&&e[i]>.45),m)}"/><path class="ht" opacity=".07" d="${cellsPath(idx(i=>!water[i]&&e[i]>.62),m)}"/>`);
+  let fields=0;
+  for(let i=0;i<n;i++){if(inside[i]||water[i]||onRiver[i]||fw[i]>.28||e[i]>.55)continue;const d=Math.hypot(pts[i][0]-ctr[0],pts[i][1]-ctr[1]);if(d>330||hash2(i,7,S)<.08)continue;
+    fields++;out.push(`<path class="field" fill="url(#fld${Math.floor(hash2(i,9,S)*3)})" d="${polyD(shrink(m.poly[i],2.5).pts)}"/>`)}
+  out.push(`<path class="water" d="${cellsPath(idx(i=>water[i]),m)}"/>`);
+  const coastD=chain(coastSegs(m,water)).map(cl=>d3.line().curve(cl.closed?d3.curveCatmullRomClosed.alpha(.5):d3.curveCatmullRom.alpha(.5))(cl.closed?cl.pts.slice(0,-1):cl.pts)).join('');
+  out.push(`<path class="sh1" d="${coastD}"/><path class="sh2" d="${coastD}"/>`);
+  const lineB=d3.line().curve(d3.curveBasis);
+  for(const r of rivers)out.push(`<path class="river" stroke-width="${f1(r.w)}" d="${lineB(r.pts)}"/>`);
+  out.push(`<path class="coast" d="${coastD}"/>`);
+  for(const r of roads)out.push(`<path class="croadE" d="${lineB(r)}"/><path class="croad" d="${lineB(r)}"/>`);
+  // piers along water near the walls
+  let piers=0;
+  for(let i=0;i<n;i++){if(water[i])continue;const d=Math.hypot(pts[i][0]-ctr[0],pts[i][1]-ctr[1]);if(!inside[i]&&d>260)continue;
+    const wn=nb[i].find(j=>water[j]);if(wn==null||hash2(i,11,S)<.35)continue;const [x0,y0]=pts[i],[x1,y1]=pts[wn],a=Math.atan2(y1-y0,x1-x0);piers++;
+    out.push(`<rect class="pier" x="0" y="-3" width="30" height="6" transform="translate(${f1(x0)} ${f1(y0)}) rotate(${f1(a*180/Math.PI)})"/>`)}
+  // inside the walls: open ground, then blocks split into lots
+  out.push(`<path class="ground" d="${d3.line().curve(d3.curveCatmullRomClosed.alpha(.5))(wall)}"/>`);
+  const blocks=[],lots=[],gardens=[];
+  for(let i=0;i<n;i++){if(!inside[i]||water[i]||onRiver[i]||street[i]||special.has(i))continue;if(Math.hypot(pts[i][0]-ctr[0],pts[i][1]-ctr[1])<34)continue;
+    const edge=nb[i].some(j=>region[j]!==region[i]&&region[j]>=0),outer=nb[i].some(j=>!inside[j]),sh=shrink(m.poly[i],edge?6:3);
+    if(outer&&hash2(i,13,S)<.35){gardens.push(polyD(sh.pts));continue}
+    blocks.push(polyD(sh.pts));const cnt=sh.pts.length;for(let k=0;k<cnt;k++){if(hash2(i,30+k,S)<.3)continue;const a=sh.pts[k],b=sh.pts[(k+1)%cnt];lots.push(`M${f1(sh.c[0])},${f1(sh.c[1])}L${f1((a[0]+b[0])/2)},${f1((a[1]+b[1])/2)}`)}}
+  out.push(`<path class="garden" d="${gardens.join('')}"/><path class="blk" d="${blocks.join('')}"/><path class="lot" d="${lots.join('')}"/>`);
+  for(const g of gates)if(g.path)out.push(`<path class="croadE" stroke-width="11" d="${lineB(g.path)}"/><path class="croad" stroke-width="8" d="${lineB(g.path)}"/>`);
+  for(const [x,y,a] of bridges){const cs=Math.cos(a),sn=Math.sin(a);out.push(`<rect class="pier" x="-12" y="-7" width="24" height="14" transform="translate(${f1(x)} ${f1(y)}) rotate(${f1(a*180/Math.PI)})"/>`)}
+  // suburbs along roads outside the walls, trees and peaks beyond
+  const gl=[];
+  for(let i=0;i<n;i++){if(inside[i]||water[i]||onRiver[i])continue;const [x,y]=pts[i],h=hash2(i,3,S);
+    if(e[i]>.68){gl.push([x,y,'g-peak',1.7]);continue}
+    if(fw[i]>.28){for(let t=0;t<3;t++){const a=hash2(i,10+t,S),b=hash2(i,20+t,S);gl.push([x+(a-.5)*16,y+(b-.5)*14,a<.55?'g-tree':'g-tree2',1.2+b*.4])}continue}
+    const nearRoad=roads.some(r=>r.some((p,k)=>k&&segDist(x,y,...r[k-1],...p)<16)),d=Math.hypot(x-ctr[0],y-ctr[1]);
+    if(nearRoad&&d<300&&h<.55)for(let t=0;t<3;t++){const a=hash2(i,40+t,S),b=hash2(i,50+t,S);gl.push([x+(a-.5)*14,y+(b-.5)*14,'g-house',1.7])}}
+  gl.sort((a,b)=>a[1]-b[1]);for(const [x,y,g,s] of gl)out.push(`<use href="#${g}" transform="translate(${f1(x)} ${f1(y)}) scale(${s}) rotate(${g==='g-house'?Math.round(hash2(Math.round(x),Math.round(y),S)*40-20):0})"/>`);
+  // the wall itself, towers and gates
+  const wallD=d3.line().curve(d3.curveCatmullRomClosed.alpha(.5))(wall);
+  if(walled){out.push(`<path class="cwall" d="${wallD}"/><path class="cwall2" d="${wallD}"/>`);
+    for(let k=0;k<wall.length;k+=Math.max(1,Math.floor(wall.length/14)))out.push(`<circle class="tower" cx="${f1(wall[k][0])}" cy="${f1(wall[k][1])}" r="7"/>`)}
+  if(walled)for(const g of gates){const a=Math.atan2(g.pt[1]-ctr[1],g.pt[0]-ctr[0])*180/Math.PI;out.push(`<g transform="translate(${f1(g.pt[0])} ${f1(g.pt[1])}) rotate(${f1(a)})"><rect class="gate" x="-7" y="-11" width="14" height="22"/><circle class="tower" cy="-13" r="6"/><circle class="tower" cy="13" r="6"/></g>`)}
+  out.push(`<use href="#${T[c.type].icon}" transform="translate(${ctr[0]} ${ctr[1]}) scale(2)"/>`);
+  for(const k of kids)if(k.type!=='district'){const [x,y]=toV(k.x,k.y);out.push(`<use href="#${T[k.type].icon}" transform="translate(${f1(x)} ${f1(y)}) scale(1.7)"/>`)}
+  if($('tLabels').checked){
+    for(const d of dseeds.slice(1))out.push(`<text class="lbl dist" x="${f1(d.x)}" y="${f1(d.y)}">${esc(d.p.name)}</text>`);
+    for(const k of kids)if(k.type!=='district'){const [x,y]=toV(k.x,k.y);out.push(`<text class="lbl" font-size="15" x="${f1(x)}" y="${f1(y+28)}">${esc(k.name)}</text>`)}
+    for(const g of gates)if(g.to){const dx=g.pt[0]-ctr[0],dy=g.pt[1]-ctr[1],L=Math.hypot(dx,dy)||1;out.push(`<text class="lbl small" font-size="14" x="${f1(g.pt[0]+dx/L*44)}" y="${f1(g.pt[1]+dy/L*44)}">to ${esc(g.to.name)}</text>`)}}
+  const sp=state.places.find(p=>p.id===sel);if(sp){const [x,y]=toV(sp.x,sp.y);out.push(`<circle class="sel" cx="${f1(x)}" cy="${f1(y)}" r="20"/>`)}
+  out.push(`</g><g transform="translate(${W-56} ${H-58})"><circle r="24" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><path d="M0-21L5 0L0 21L-5 0Z" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><path d="M0-21L5 0H-5Z" fill="#b3261e"/><text class="lbl" y="-28" font-size="14">N</text></g>`);
+  out.push(`<g transform="translate(24 ${H-30})"><path d="M0 0H100M0-4V4M100-4V4" stroke="#3b2f23" stroke-width="1.4"/><text class="lbl" x="50" y="-9" font-size="12" style="font-style:italic">a quarter of the world scale bar</text></g>`);
+  svg.innerHTML=out.join('');svg.classList.toggle('idle',!tool);
+  // what happened
+  const gn=gates.length;
+  if(!walled)rule(`${c.name} has no walls: a ${c.type} gets them once a district, inn or temple is placed inside it.`);
+  rule(gn?`${gn} road${gn>1?'s reach':' reaches'} ${c.name}, so ${walled?`the wall has ${gn} gate${gn>1?'s':''}, and `:''}a main street runs from ${gn>1?'each':'it'} to the market square.`:`No roads reach ${c.name} yet, so the wall has no gates. Add a settlement on the world map to connect it.`);
+  const nd=dseeds.length-1;rule(nd?`${nd} district${nd>1?'s':''} split the ground inside the walls; wider streets mark where they meet.`:`No districts yet. Add one here and ${c.name} splits along it.`);
+  if(bridges.length)rule(`A river runs through ${c.name}, and the main streets cross it on ${bridges.length} bridge${bridges.length>1?'s':''}.`);
+  if(piers)rule(`${c.name} meets the water, so piers line the waterfront.`);
+  if(fields)rule(`Open land outside the walls is farmed; houses spill out along the roads.`);
+  if(kids.some(k=>k.type!=='district'))rule(`${kids.filter(k=>k.type!=='district').map(k=>k.name).join(', ')} ${kids.filter(k=>k.type!=='district').length>1?'stand where you placed them':'stands where you placed it'}; move them here or on the world map.`);
+  $('log').innerHTML=log.map(l=>`<li class="${l.w?'warn':''}">${esc(l.t)}</li>`).join('');
+  renderList(B);renderEdit(B);
+  $('stat').textContent=`${c.name} · ${n} cells · drawn in ${Math.round(performance.now()-t0)} ms`;
+}
+
+function draw(){
+  const t0=performance.now(),B=build(),S=state.seed,out=[];
+  if(view&&!cityOf()){view=null}
+  renderCrumbs();syncTools();
+  if(view){drawCity(B,t0);return}
+  const lineO=d3.line().curve(d3.curveCatmullRom.alpha(.5)),lineC=d3.line().curve(d3.curveCatmullRomClosed.alpha(.5)),lineB=d3.line().curve(d3.curveBasis);
+  const coastD=B.coast.map(c=>c.closed?lineC(c.pts.slice(0,-1)):lineO(c.pts)).join('');
+  const idx=f=>{const a=[];for(let i=0;i<mesh.n;i++)if(f(i))a.push(i);return a};
+  out.push(`<rect width="${W}" height="${H}" class="paper"/><rect width="${W}" height="${H}" filter="url(#grain)" opacity=".35"/><g clip-path="url(#clip)">`);
+  out.push(`<path class="ht" opacity=".05" d="${cellsPath(idx(i=>!B.water[i]&&B.e[i]>.45))}"/><path class="ht" opacity=".06" d="${cellsPath(idx(i=>!B.water[i]&&B.e[i]>.62))}"/><path class="ht" opacity=".07" d="${cellsPath(idx(i=>!B.water[i]&&B.e[i]>.8))}"/>`);
+  out.push(`<path class="ft" d="${cellsPath(idx(i=>!B.water[i]&&B.fw[i]>.28&&B.e[i]<=.68))}"/><path class="mt" d="${cellsPath(idx(i=>!B.water[i]&&B.mw[i]>.3))}"/>`);
+  out.push(`<path class="water" d="${cellsPath(idx(i=>B.water[i]))}"/><path class="sh1" d="${coastD}"/><path class="sh2" d="${coastD}"/>`);
+  if($('tCells').checked)out.push(`<path class="cells" d="${cellsPath(idx(()=>1))}"/>`);
+  if($('tRivers').checked)for(const r of B.rivers)out.push(`<path class="river" stroke-width="${f1(r.w)}" d="${lineB(r.pts)}"/>`);
+  out.push(`<path class="coast" d="${coastD}"/>`);
+  if($('tRoads').checked){for(const r of B.roads)out.push(`<path class="road" d="${lineB(r)}"/>`);
+    for(const [x,y,a] of B.bridges){const c=Math.cos(a),s=Math.sin(a),px=-s*5,py=c*5;out.push(`<path class="bridge" d="M${f1(x-c*4+px)},${f1(y-s*4+py)}L${f1(x+c*4+px)},${f1(y+s*4+py)}M${f1(x-c*4-px)},${f1(y-s*4-py)}L${f1(x+c*4-px)},${f1(y+s*4-py)}"/>`)}}
+  for(const s of B.sets){const h=B.hulls[s.id],R=rng(s.id*977+S);
+    if(h){const city=s.type==='city';out.push(`<path class="${city?'wall':'pal'}" d="${lineC(h)}"/>`);
+      const bx=d3.extent(h,p=>p[0]),by=d3.extent(h,p=>p[1]),want=Math.min(80,d3.polygonArea(h)/(city?190:260)),mem=[s,...(B.kids[s.id]||[])];
+      for(let k=0,tries=0;k<want&&tries<600;tries++){const x=bx[0]+R()*(bx[1]-bx[0]),y=by[0]+R()*(by[1]-by[0]);if(!d3.polygonContains(h,[x,y])||B.water[mesh.del.find(x,y)])continue;if(mem.some(m=>Math.hypot(m.x-x,m.y-y)<(m===s?11:9)))continue;
+        out.push(`<use href="#g-house" transform="translate(${f1(x)} ${f1(y)}) rotate(${Math.round(R()*50-25)})"/>`);k++}
+      if(city)for(let k=0;k<h.length;k+=Math.max(1,Math.floor(h.length/10)))out.push(`<circle class="tower" cx="${f1(h[k][0])}" cy="${f1(h[k][1])}" r="3.4"/>`)}
+    else{const cnt={town:7,village:4,port:6}[s.type]||0,rad={town:15,village:11,port:15}[s.type];
+      for(let k=0,tries=0;k<cnt&&tries<80;tries++){const a=R()*6.283,d=8+R()*rad,x=s.x+Math.cos(a)*d,y=s.y+Math.sin(a)*d;if(B.water[mesh.del.find(x,y)])continue;out.push(`<use href="#g-house" transform="translate(${f1(x)} ${f1(y)}) rotate(${Math.round(R()*50-25)})"/>`);k++}}}
+  for(const [x,y,g,s] of B.gl)out.push(`<use href="#${g}" transform="translate(${f1(x)} ${f1(y)}) scale(${f1(s*10)/10})"/>`);
+  for(const s of B.sets)out.push(`<use href="#${T[s.type].icon}" transform="translate(${f1(s.x)} ${f1(s.y)})"/>`);
+  for(const p of B.inner)if(p.type!=='district')out.push(`<use href="#${T[p.type].icon}" transform="translate(${f1(p.x)} ${f1(p.y)}) scale(${B.parent[p.id]?.8:1})"/>`);
+  if($('tLabels').checked){
+    for(const p of B.terr){const sea=p.type==='sea'||p.type==='lake',fs=p.type==='sea'?24:Math.max(12,Math.min(19,p.r/7));out.push(`<text class="lbl ${sea?'sea':'terr'}" x="${f1(p.x)}" y="${f1(p.y)}" font-size="${f1(fs)}">${esc(p.name)}</text>`)}
+    for(const s of B.sets){const h=B.hulls[s.id];if(s.type==='city'&&h)out.push(`<text class="lbl city" x="${f1(s.x)}" y="${f1(d3.min(h,p=>p[1])-9)}">${esc(s.name)}</text>`);
+      else out.push(`<text class="lbl set" x="${f1(s.x+13)}" y="${f1(s.y+5)}">${esc(s.name)}</text>`)}
+    for(const p of B.inner){const orphan=p.type==='district'&&!B.parent[p.id];out.push(`<text class="lbl small${orphan?' warn':''}" x="${f1(p.x)}" y="${f1(p.y+(p.type==='district'?4:17))}">${esc(p.name)}</text>`)}}
+  const sp=state.places.find(p=>p.id===sel);
+  if(sp){out.push(`<circle class="sel" cx="${f1(sp.x)}" cy="${f1(sp.y)}" r="15"/>`);if(T[sp.type].terr)out.push(`<circle class="rad" cx="${f1(sp.x)}" cy="${f1(sp.y)}" r="${sp.r}"/>`)}
+  out.push(`</g><g transform="translate(${W-56} ${H-58})"><circle r="24" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><path d="M0-21L5 0L0 21L-5 0Z" fill="#efe6d2" stroke="#3b2f23" stroke-width="1"/><path d="M0-21L5 0H-5Z" fill="#b3261e"/><text class="lbl" y="-28" font-size="14">N</text></g>`);
+  out.push(`<g transform="translate(24 ${H-30})"><path d="M0 0H100M0-4V4M50-3V3M100-4V4" stroke="#3b2f23" stroke-width="1.4"/><text class="lbl" x="50" y="-9" font-size="12" style="font-style:italic">one day on foot, to be set</text></g>`);
+  svg.innerHTML=out.join('');
+  svg.classList.toggle('idle',!tool);
+  $('log').innerHTML=B.log.length?B.log.map(l=>`<li class="${l.w?'warn':''}">${esc(l.t)}</li>`).join(''):'<li>Nothing yet. Add a sea or mountains and watch the land respond.</li>';
+  renderList(B);renderEdit(B);
+  $('stat').textContent=`${state.places.length} places · ${mesh.n} cells · drawn in ${Math.round(performance.now()-t0)} ms`;
+}
+
+function renderList(B){
+  const row=(p,kid)=>`<li data-id="${p.id}" class="${kid?'kid ':''}${p.id===sel?'on':''}">${esc(p.name)} <small>${esc(T[p.type].label.toLowerCase())}</small></li>`;
+  let h='';
+  if(B.sets.length){h+='<li class="sub">Settlements</li>';for(const s of B.sets){h+=row(s);for(const k of B.kids[s.id]||[])h+=row(k,1)}}
+  const lone=B.inner.filter(p=>!B.parent[p.id]);if(lone.length){h+='<li class="sub">On their own</li>'+lone.map(p=>row(p)).join('')}
+  if(B.terr.length){h+='<li class="sub">Terrain</li>'+B.terr.map(p=>row(p)).join('')}
+  $('list').innerHTML=h||'<li class="sub">The sheet is blank.</li>';
+}
+function renderEdit(B){
+  const p=state.places.find(q=>q.id===sel),box=$('edit');
+  if(!p){box.dataset.for='';box.innerHTML=`<h2>${tool?`Adding: ${esc(T[tool].label)}`:'Nothing selected'}</h2><p>${tool?'Click the sheet to place one. Press Esc to stop adding.':'Pick a type above and click the sheet, or click a place on the map to edit it.'}</p>`;return}
+  const par=B.parent[p.id],note=T[p.type].inner?(par?`Inside ${esc(par.name)}, the nearest city or town.`:(p.type==='district'?'Belongs nowhere: move it near a city or town.':'Standing on its own by the roadside.')):'';
+  if(box.dataset.for==String(p.id)){const n=box.querySelector('.parent');if(n)n.textContent=note.replace(/&amp;/g,'&');return}
+  box.dataset.for=p.id;
+  const opts=Object.entries(T).map(([k,v])=>`<option value="${k}"${k===p.type?' selected':''}>${v.label}</option>`).join('');
+  box.innerHTML=`<h2>Selected place</h2><label class="field">Name<input type="text" id="pname" value="${esc(p.name)}"></label><label class="field">Type<select id="ptype">${opts}</select></label>`+
+    (T[p.type].terr?`<label class="field">Reach: <span id="pr">${p.r}</span> paces<input type="range" id="psize" min="30" max="420" step="5" value="${p.r}"></label>`:'')+
+    (note?`<p class="parent">${note}</p>`:'')+(OPENABLE.includes(p.type)&&!view?`<div class="row" style="margin-bottom:8px"><button id="popen">Open ${esc(p.name)} map</button></div>`:'')+`<div class="row"><button id="pdel">Delete place</button><button id="pdone">Done</button></div>`;
+  $('pname').addEventListener('focus',push);$('pname').addEventListener('input',ev=>{p.name=ev.target.value||'Unnamed';schedule()});
+  $('ptype').addEventListener('change',ev=>{push();p.type=ev.target.value;if(T[p.type].terr&&!p.r)p.r=T[p.type].r;box.dataset.for='';schedule()});
+  if($('psize')){$('psize').addEventListener('pointerdown',push);$('psize').addEventListener('input',ev=>{p.r=+ev.target.value;$('pr').textContent=p.r;schedule()})}
+  if($('popen'))$('popen').addEventListener('click',()=>openCity(p.id));$('pdel').addEventListener('click',()=>removeSel());$('pdone').addEventListener('click',()=>{sel=null;schedule()});
+}
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(_){}}
+function push(){hist.push(JSON.stringify(state));if(hist.length>80)hist.shift()}
+function undo(){const s=hist.pop();if(!s)return;state=JSON.parse(s);if(!state.places.some(p=>p.id===sel))sel=null;$('edit').dataset.for='';ensureMesh();schedule()}
+function ensureMesh(){if(!mesh||mesh.seed!==state.seed)mesh=makeMesh(state.seed)}
+function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;draw();save()})}
+function removeSel(){if(sel==null)return;push();state.places=state.places.filter(p=>p.id!==sel);sel=null;$('edit').dataset.for='';schedule()}
+function nameFor(type){const used=new Set(state.places.map(p=>p.name));const free=(NAMES[type]||[]).find(n=>!used.has(n));if(free)return free;let k=2;while(used.has(`${T[type].label} ${k}`))k++;return `${T[type].label} ${k}`}
+
+function toMap(ev){const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
+function hit(q){const lim=Math.max(16,24*W/svg.clientWidth);let best=null,bd=Infinity;for(const p of state.places){if(view&&(T[p.type].terr||p.id===view))continue;const [vx,vy]=toV(p.x,p.y),d=Math.hypot(vx-q.x,vy-q.y)+(T[p.type].terr?6:0);if(d<bd){bd=d;best=p}}return bd<lim?best:null}
+svg.addEventListener('pointerdown',ev=>{const q=toMap(ev),p=hit(q);
+  if(p&&!(tool&&ev.shiftKey)){push();sel=p.id;const [vx,vy]=toV(p.x,p.y);drag={p,dx:vx-q.x,dy:vy-q.y};svg.setPointerCapture(ev.pointerId);$('edit').dataset.for='';schedule();return}
+  if(tool&&(!view||T[tool].inner)){push();const [wx,wy]=toWd(q.x,q.y),np={id:state.next++,type:tool,name:nameFor(tool),x:Math.round(wx*10)/10,y:Math.round(wy*10)/10};if(T[tool].terr)np.r=T[tool].r;state.places.push(np);sel=np.id;$('edit').dataset.for='';schedule();return}
+  sel=null;schedule()});
+svg.addEventListener('pointermove',ev=>{if(!drag)return;const q=toMap(ev),[wx,wy]=toWd(q.x+drag.dx,q.y+drag.dy),rd=view?10:1;drag.p.x=Math.round(Math.max(0,Math.min(W,wx))*rd)/rd;drag.p.y=Math.round(Math.max(0,Math.min(H,wy))*rd)/rd;schedule()});
+svg.addEventListener('dblclick',ev=>{if(view)return;const p=hit(toMap(ev));if(p&&OPENABLE.includes(p.type)){if(hist.length)undo();openCity(p.id)}});
+const endDrag=()=>{drag=null};svg.addEventListener('pointerup',endDrag);svg.addEventListener('pointercancel',endDrag);
+document.addEventListener('keydown',ev=>{const typing=/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||'');
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='z'&&!typing){ev.preventDefault();undo()}
+  else if(ev.key==='Escape'){if(!tool&&sel==null&&view){openCity(null);return}tool=null;sel=null;syncTools();$('edit').dataset.for='';schedule()}
+  else if((ev.key==='Delete'||ev.key==='Backspace')&&!typing)removeSel()});
+
+function syncTools(){if(view&&tool&&!T[tool].inner)tool=null;document.querySelectorAll('#tools button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.t===tool?'true':'false');b.disabled=!!view&&!T[b.dataset.t].inner})}
+const groups={};for(const [k,v] of Object.entries(T))(groups[v.g]??=[]).push(k);
+$('tools').innerHTML=Object.entries(groups).map(([g,ks])=>`<div class="grp"><span>${g}</span>${ks.map(k=>`<button class="ico" data-t="${k}" aria-pressed="false"><svg viewBox="-13 -13 26 26" aria-hidden="true"><use href="#${T[k].icon}"/></svg><span>${T[k].label}</span></button>`).join('')}</div>`).join('');
+$('tools').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;tool=tool===b.dataset.t?null:b.dataset.t;sel=null;$('edit').dataset.for='';syncTools();schedule()});
+$('list').addEventListener('click',ev=>{const li=ev.target.closest('li[data-id]');if(!li)return;sel=+li.dataset.id;$('edit').dataset.for='';schedule()});
+$('undo').onclick=undo;
+$('reroll').onclick=()=>{push();state.seed=Math.floor(Math.random()*99999)+1;ensureMesh();schedule()};
+$('reset').onclick=()=>{push();state=sample();sel=null;ensureMesh();schedule()};
+$('clear').onclick=()=>{push();state.places=[];sel=null;schedule()};
+['tRoads','tRivers','tLabels','tCells'].forEach(id=>$(id).addEventListener('change',schedule));
+$('copy').onclick=async()=>{const defs=$('defs').outerHTML,body=svg.innerHTML.replace(/<circle class="(sel|rad)"[^>]*\/>/g,'');
+  const text=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${defs}${body}</svg>`;
+  try{await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}catch(_){$('copy').textContent='Copy blocked'}setTimeout(()=>$('copy').textContent='Copy SVG',1600)};
+
+function start(data){
+  let s=data&&data.places?data:null;
+  if(!s)try{s=JSON.parse(localStorage.getItem(KEY)||'null')}catch(_){}
+  state=s&&Array.isArray(s.places)?s:sample();
+  if(!window.d3){$('stat').textContent='The map engine (d3) could not load.';return}
+  try{const v=+localStorage.getItem(KEY+'-view');if(v)view=v}catch(_){}
+  ensureMesh();draw();
+}
+window.claude?.hot?.snapshot?.(()=>state);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+# Places and generated map: plan
+
+Status on 2026-12-11: **planned, nothing built**. This replaces the "Sketch map" part of `places-and-map-brief.md`. The nested places part of the brief still stands and is phase 1 here.
+
+Reference: the working prototype at `docs/prototypes/self-drawing-map.html` (one HTML file, open it in a browser). Port its rules; don't copy its code style.
+
+## What we are building
+A map the author never draws. The author gives locations a **type** (sea, forest, mountains, city, inn…), a **position** and, for terrain, a **reach**. The app generates everything else:
+
+- **World map.** Terrain types paint the ground around them. Coasts appear where water meets land. Rivers run downhill from high ground. Ports cut inlets to reach water. Roads connect settlements over the cheapest ground and cross rivers on bridges. Cities get walls around the places inside them. Icons fill the terrain. A "What the rules did" panel explains each result in plain sentences and warns about problems.
+- **City map.** A city, town or port opens into its own map at four times the scale. Gates come from the world roads that reach it, water and rivers come from the world map, districts split the ground inside the walls, and fields and suburbs lie outside.
+
+## Principles
+1. **Only the author's inputs are stored.** The map is a pure, deterministic function of: the seed, plus each location's type, parent, position and reach. Generated geometry is never saved, so it can't go stale and needs no migration.
+2. **The author layer owns the map.** Types, parents, positions, reach and the seed live in `*.author.json`. The AI may later *suggest* types and parents through the normal run review, but it never writes them directly. This matches `docs/agent/analysis.md`, where the AI cannot add or rename locations.
+3. **One coordinate system.** Positions stay as 0–100 percentages, as today. An uploaded image and the generated map share the same pins, so switching backgrounds moves nothing.
+4. **Stable by construction.** Each city's map has its own seed (world seed plus location id). Adding a place only changes the ground near it. A location the author has dragged is never moved by the generator.
+5. **Rules explain themselves.** Every rule that changes the map adds a sentence to the log. Contradictions are warnings and are never corrected silently.
+
+## Data model changes (`lib/schema/map.ts`, merged in `lib/schema/merge.ts`)
+Each map location gets three optional fields:
+
+| Field | Meaning |
+|---|---|
+| `type` | One of `sea, lake, forest, mountains, hills, marsh, city, town, village, port, castle, district, inn, temple, building, room` (`building` and `room` exist for nesting only and don't draw) |
+| `parentId` | Another location id, any depth. The merge drops it with a warning if it points to a missing location or forms a cycle. |
+| `reach` | Terrain radius as a percentage of map width. Only used for terrain types. |
+
+The map itself gets `background: "image" \| "generated"`, `seed` and `aspect` (10:7 by default).
+
+- **Only real locations carry these fields.** A place that exists only as a scene label (a `name-<hash>` id) must first be promoted to a location. The existing add-location flow does this, and it keeps the old label as an alias so scene links still resolve. This settles the brief's question about stable IDs.
+- **Terrain features are ordinary locations.** "The Ashwood" can be a story place and a map feature at once. The places list filters by type, so terrain added only to shape the map doesn't clutter it.
+- **Children of a city keep world percentages**, with decimals. The city view is a zoomed window onto the same coordinates. This is why dragging a tavern in the city view also moves it on the world map.
+
+## Code layout
+- `lib/map-gen/`: pure TypeScript with no React and no `server-only`, so it runs on the client and in vitest.
+  - `noise.ts`: seeded random numbers, value noise, fbm.
+  - `mesh.ts`: jittered grid and Voronoi cells.
+  - `world.ts`: elevation, water, port inlets, drainage, rivers, roads, bridges, walls, icon placement, rule log.
+  - `city.ts`: sampling the world map, gates, main streets, districts, blocks, piers, fields.
+  - `types.ts`: the output, as plain data (polygons, polylines, icon positions and log entries), not SVG strings.
+- Dependencies: add `d3-delaunay`, `d3-shape` and `d3-polygon`. Today only `d3-force` is installed.
+- `app/generated-map.tsx`: a client component that renders the output as SVG. It replaces the `<img class="map-background">` in `app/character-map.tsx` when `background` is `generated`. The character markers stay on top unchanged.
+- Editing goes through the existing `PATCH /map-image` route, extended with `type`, `parentId` and `reach`. It keeps the revision check. A drag saves on pointer-up, not on every move.
+- A build takes 25–55 ms in the prototype, so `useMemo` on the client is enough. Move it to a Web Worker only if real books turn out slower.
+- Before writing any app code, read the relevant guide in `node_modules/next/dist/docs/`, as `AGENTS.md` asks. This Next.js version differs from older ones.
+
+## Phases (each one can ship on its own)
+1. **Types and nesting, with no map change.** Schema fields and merge validation. Type and parent pickers on the place page, breadcrumbs ("The Lantern › Northern slum › Vell"), and the places list as a tree. Scenes roll up into ancestors. Tests for the cycle and missing-parent cases.
+2. **Generation engine.** Port the prototype into `lib/map-gen/` with vitest checks:
+   - the same input gives the same output;
+   - every port touches water;
+   - every river ends in water or at the edge of the map;
+   - each road that reaches a walled city gets exactly one gate;
+   - a dragged location never moves.
+3. **Generated world map.** A background choice (uploaded image or generated), type tools, dragging, the reach slider, the rules panel, and "New terrain noise". Character markers work on it unchanged.
+4. **City view.** Opened from the place page or by double-clicking on the map, with a breadcrumb back to the world. Children with no position yet get a seeded spot inside their parent and are marked as placed automatically.
+5. **The map follows the reading.** The chapter slider already reveals pins chapter by chapter (`revealedPlaces` in `app/map-data.ts`). The generator then builds only from the locations revealed so far, so the map grows as the story does and never shows spoilers. `visibleFromChapterId` applies here as well.
+6. **AI suggestions.** The analysis run may propose a type and parent for existing locations, plus terrain hints such as "coastal" or "in a forest", from the text. They appear in the run diff for the author to accept or reject, and the author's choices win.
+7. **Later.** Travel facts ("two days south of") with warnings when the story's travel doesn't fit the distances, SVG export, and the "Tidy places" screen from the brief.
+
+## Decisions to make before phase 3
+- **Parenting.** In the prototype, an inn placed near a city becomes part of it automatically. In the app, the recommendation is that the explicit `parentId` wins, and dropping a place near a city only *suggests* it ("Inside Vell?").
+- **Background.** Keep the uploaded image as an option alongside the generated map, or retire it? The recommendation is to keep both, since they share pins.
+- **Scale.** The prototype's scale bar is a placeholder. Decide whether the author sets the distance of one day's travel, or whether it waits for travel facts in phase 7.
+
+## Known prototype weaknesses to fix while porting
+- City blocks are Voronoi cells cut into lots: fine for a sketch, but not a real street plan.
+- Small unwalled towns look thin next to the fields around them.
+- Labels can overlap. A simple collision pass is needed once a real book has 60 or more places.
+- The phone layout is untested.
+
+## Decisions (2026-12-11, from the author)
+These override anything above that disagrees.
+
+1. **Generated map only.** The uploaded map image goes away: remove the upload UI, the image route and the image background. `map.image` stays in the schema, ignored, so old files still load.
+2. **Every placed location has a type.** The type picks its icon and its rules. A location with no type is listed as "needs a type" and can't be placed until the author picks one.
+3. **Drag from a list.** The Map page has a side list of locations, nested like the Locations page, showing which are placed and which aren't. The author drags them onto the map, and can create a new location (name, type, parent) right there.
+4. **Children stay inside their parent.** A location with a parent can only be dropped inside that parent's area: a city's walls, or a forest's or district's reach. A drop outside snaps to the nearest allowed point and says so. A child with no position, whose parent is placed, is drawn at an automatic spot inside the parent and marked as such.
+5. **Joining by dropping.** Dropping a location that has **no parent yet** near a city or town makes it part of that city or town (it gets the parent). A location that already has a parent keeps it.
+6. **Real distances.** The map has a real width in kilometres (the author sets it; it defaults to 400 km). The scale bar shows kilometres. Road lengths are measured in kilometres, and travel time comes from speed, for example on foot about 30 km a day, on horseback about 60 km a day, by cart about 40 km a day, and by ship about 150 km a day. The rules log says things like "Vell to Merrow: 84 km by road, about 3 days on foot."
+7. **Editing properties** (name, type, parent, description) stays on the location page. The Map page only links to it.

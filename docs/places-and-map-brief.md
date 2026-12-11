@@ -2,6 +2,8 @@
 
 Status on 2026-12-11: **on hold**, nothing below is built. Plan it, do not assume the ideas here are right.
 
+Update: the map direction is decided. See `places-and-map-plan.md` and the prototype in `prototypes/self-drawing-map.html`; the "Sketch map" section below is superseded.
+
 ## The app
 Manuscript Atlas: a local, single-user Next.js app for analysing a novel. See `README.md` and `AGENTS.md`.
 - Chapters are Markdown files that the app only reads.
