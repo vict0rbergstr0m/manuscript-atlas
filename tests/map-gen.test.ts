@@ -1,8 +1,9 @@
-import { polygonContains } from "d3-polygon";
+import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import { solveWorld } from "../lib/map-gen/world";
+import { settlementOutline } from "../lib/map-gen/settlement";
 import type { PlaceType } from "../lib/schema/place-types";
 
 // The prototype's sample sheet (px on 1000 x 700), as percent places with explicit parents.
@@ -100,6 +101,45 @@ describe("map-gen world", () => {
     expect(withCity.water[withCity.mesh.del.find(500, 350)]).toBe(0);
     expect(withCity.water[withCity.mesh.del.find(400, 350)]).toBe(1);
     expect(withCity.world.log.some(({ text }) => text.includes("Ground was raised around City"))).toBe(true);
+  });
+
+  it("grows a visibly non-convex city rather than another rounded hull", () => {
+    const sources = [{ x: 500, y: 350, r: 26 }];
+    const outline = settlementOutline(sources, "city", 5, () => 0.3, true)!;
+    const area = Math.abs(polygonArea(outline)), hullArea = Math.abs(polygonArea(polygonHull(outline)!));
+    expect(area / hullArea).toBeLessThan(0.97);
+    expect(outline).toEqual(settlementOutline(sources, "city", 5, () => 0.3, true));
+    expect(outline).not.toEqual(settlementOutline(sources, "city", 6, () => 0.3, true));
+  });
+
+  it.each(["city", "town", "port"] as const)("uses the grown footprint for a %s's detailed map", (type) => {
+    const input: MapInput = { seed: 5, widthKm: 400, places: [{ id: "city", name: "City", type, x: 50, y: 50 }] };
+    const outline = buildCity(input, "city")!.wall;
+    expect(Math.abs(polygonArea(outline)) / Math.abs(polygonArea(polygonHull(outline)!))).toBeLessThan(0.97);
+  });
+
+  it("grows along the literal coastline and away from steep ground", () => {
+    const sources = [{ x: 495, y: 350, r: 26 }];
+    const coast = settlementOutline(sources, "city", 5, (x) => x >= 500 ? -0.5 : 0.3, true)!;
+    const east = Math.max(...coast.map(([x]) => x)), west = Math.min(...coast.map(([x]) => x));
+    expect(east).toBeLessThan(501);
+    expect(east).toBeGreaterThan(498);
+    expect(495 - west).toBeGreaterThan((east - 495) * 2);
+    const mountain = settlementOutline(sources, "city", 5, (x) => 0.3 + Math.max(0, x - 500) * 0.12, true)!;
+    const plain = settlementOutline(sources, "city", 5, () => 0.3, true)!;
+    expect(Math.max(...mountain.map(([x]) => x))).toBeLessThan(Math.max(...plain.map(([x]) => x)) - 5);
+  });
+
+  it("does not reclaim water around a city placed on an existing shore", () => {
+    const terrain: MapPlace = { id: "sea", name: "Sea", type: "sea", x: 40, y: 50, reach: 20 };
+    const base = solveWorld({ seed: 5, widthKm: 400, places: [terrain] });
+    const edge = base.mesh.pts.findIndex((_, i) => !base.water[i] && base.mesh.nb[i].some((j) => base.water[j]));
+    expect(edge).toBeGreaterThanOrEqual(0);
+    const [x, y] = base.mesh.pts[edge];
+    const city = solveWorld({ seed: 5, widthKm: 400, places: [terrain, { id: "city", name: "City", type: "city", x: x / 10, y: y / 7 }] });
+    expect(city.water).toEqual(base.water);
+    expect(city.world.walls.some(({ placeId }) => placeId === "city")).toBe(true);
+    expect(city.world.log.some(({ text }) => text.includes("Ground was raised around City"))).toBe(false);
   });
 
   it("scales road lengths and travel time by the map width", () => {

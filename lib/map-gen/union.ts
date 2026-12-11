@@ -35,6 +35,11 @@ export function unionOutline(circles: Circle[], step = 3): Pt[] | null {
     for (const c of circles) v = Math.max(v, c.r - Math.hypot(x0 + i * step - c.x, y0 + j * step - c.y));
     f[j * cols + i] = v;
   }
+  return fieldOutline(f, cols, rows, x0, y0, step);
+}
+
+/** The largest closed zero contour of a regular signed field; positive values are inside. */
+export function fieldOutline(f: Float32Array, cols: number, rows: number, x0: number, y0: number, step: number): Pt[] | null {
   const at = (i: number, j: number): Pt => [x0 + i * step, y0 + j * step];
   // The crossing on the edge between two corners, the same point whichever cell asks.
   const cross = (i0: number, j0: number, i1: number, j1: number): Pt => {

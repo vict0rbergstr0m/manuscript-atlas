@@ -1,4 +1,4 @@
-import { polygonArea, polygonHull } from "d3-polygon";
+import { polygonArea } from "d3-polygon";
 import { W, chain, coastLines, dist, f1, nearestOnOutline, region, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { ranksOf } from "./detail";
@@ -9,6 +9,7 @@ import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
+import { settlementOutline } from "./settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 
 export const icons: Record<string, string> = {
@@ -19,6 +20,7 @@ const waterPlace = (place: Placed) => place.type === "sea" || place.type === "la
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
 export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim;
+  outlines: Map<string, Pt[]>;
   /** The cell each land cell drains to, -1 at water and the sheet's edge. */ down: Int32Array;
   /** What it costs to walk from a cell to its neighbour, the roads' cost. */ step: (c: number, m: number) => number;
   /** Km in one sheet px. */ kmPx: number };
@@ -107,24 +109,29 @@ function solve(input: MapInput): Solved {
     e[i] = v;
   }
 
-  // Walls follow the ground around the city and its explicitly placed children.
-  for (const s of sets) {
-    const h = lay.hulls.get(s.id);
-    if (s.type !== "city" || !h || s.blobs.length > 1) continue;
-    const anchors = [s.id, ...lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id))];
-    const points: Pt[] = [];
-    for (const id of anchors) {
-      const [x, y] = lay.pos.get(id)!, phase = hash2(idNum(id), 17, S) * Math.PI * 2, center = e[del.find(x, y)];
-      for (let k = 0; k < 24; k++) {
-        const angle = k * Math.PI / 12, dx = Math.cos(angle), dy = Math.sin(angle);
-        const ground = e[del.find(x + dx * 30, y + dy * 30)];
-        const slope = Math.max(-7, Math.min(7, (ground - center) * 24));
-        const r = 26 + 4 * Math.cos(2 * angle + phase) + 2.5 * Math.sin(3 * angle - phase) + slope;
-        points.push([x + dx * r, y + dy * r]);
-      }
+  // Urban outlines follow the ground, whether or not the settlement has walls.
+  const outlines = new Map<string, Pt[]>();
+  const elevation = (x: number, y: number) => {
+    const i = del.find(x, y);
+    let total = 0, weight = 0;
+    for (const j of [i, ...nb[i]]) {
+      const w = 1 / (Math.hypot(pts[j][0] - x, pts[j][1] - y) ** 2 + 4);
+      total += e[j] * w; weight += w;
     }
-    const outline = polygonHull(points);
-    if (outline) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
+    return total / weight;
+  };
+  const islandCities = new Set(sets.filter((s) => e[del.find(s.x, s.y)] < 0).map(({ id }) => id));
+  for (const s of sets) {
+    if (!["city", "town", "port"].includes(s.type)) continue;
+    const anchors = lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id));
+    const circles = [...s.blobs.map((b, i) => ({ ...b, r: i ? b.r : Math.max(26, b.r) })),
+      ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: 18 }; })];
+    const outline = settlementOutline(circles, s.id, S, elevation, !islandCities.has(s.id));
+    if (outline) {
+      outlines.set(s.id, outline);
+      if (lay.hulls.has(s.id)) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
+      rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
+    }
   }
   for (const s of drawn) { const ci = del.find(s.x, s.y); if (e[ci] < 0 && !settle.has(s.id)) rule(`${s.name} stood in open water, so an island was raised under it.`); }
 
@@ -143,13 +150,15 @@ function solve(input: MapInput): Solved {
   // settlements and walled ground are dry land
   for (const s of drawn) {
     const ci = del.find(s.x, s.y);
+    const submerged = e[ci] < 0;
     e[ci] = Math.max(e[ci], 0.06);
-    if (isSettlement(s.type) && s.type !== "port") for (const m of nb[ci]) e[m] = Math.max(e[m], 0.05);
+    if (submerged && isSettlement(s.type) && s.type !== "port") for (const m of nb[ci]) e[m] = Math.max(e[m], 0.05);
   }
   for (const s of sets) if (s.type !== "port") for (const b of s.blobs.slice(1)) for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - b.x, pts[i][1] - b.y) <= b.r) e[i] = Math.max(e[i], 0.05);
   for (const [id] of hullList) {
     const settlement = byId.get(id)!;
     if (settlement.type === "port") continue;
+    if (!islandCities.has(id)) continue;
     const rg = lay.regions.get(id)!, outline = rg.points, salt = idNum(id);
     const xs = outline.map(([x]) => x), ys = outline.map(([, y]) => y);
     const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 40;
@@ -389,7 +398,7 @@ function solve(input: MapInput): Solved {
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
     markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };
-  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, down, step: (c, m) => step(c, m), kmPx };
+  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, outlines, down, step: (c, m) => step(c, m), kmPx };
   const checks = checkConditions(out);
   log.push(...checks.log);
   world.conditionChecks = checks.items;

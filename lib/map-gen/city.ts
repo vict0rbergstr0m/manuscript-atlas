@@ -19,7 +19,7 @@ export const toWorld = (v: View, x: number, y: number): [number, number] => [(x 
 
 /** The city, town or port at four times the scale, fed by the world map. Null if the place is not a placed settlement of that kind. */
 export function buildCity(input: MapInput, cityId: string): CityMap | null {
-  const { lay, mesh: wm, e: we, fw: wfw, world } = solveWorld(input);
+  const { lay, mesh: wm, e: we, fw: wfw, world, outlines } = solveWorld(input);
   const c = lay.byId.get(cityId);
   if (!c || !OPENABLE.includes(c.type)) return null;
   const cx = c.x, cy = c.y;
@@ -44,8 +44,8 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const kids = lay.tree.descendants(c.id)
     .map((id) => lay.tree.byId.get(id))
     .filter((p): p is NonNullable<typeof p> => !!p && !p.hidden && isInner(p.type));
-  let hull = lay.hulls.get(c.id);
-  const walled = !!hull;
+  let hull = outlines.get(c.id) ?? lay.hulls.get(c.id);
+  const walled = lay.hulls.has(c.id);
   if (!hull && c.blobs.length > 1) hull = unionOutline(connect(c.blobs.map((b, i) => (i ? b : { ...b, r: Math.max(24, b.r) })))) ?? undefined;
   if (!hull) { hull = []; for (let a = 0; a < 16; a++) hull.push([c.x + Math.cos((a * Math.PI) / 8) * 24, c.y + Math.sin((a * Math.PI) / 8) * 24]); }
   const wall = hull.map((p) => toV(...p)), wallRegion = region(wall);
