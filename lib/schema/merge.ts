@@ -389,6 +389,13 @@ function repoint(data: Manuscript, kind: Kind, from: string, into: string) {
     const former = uniqueNames([...target.formerNames ?? [], source.name, ...source.formerNames ?? []], target.name);
     if (former.length) target.formerNames = former;
     if (target.x === undefined && source.x !== undefined) Object.assign(target, { x: source.x, y: source.y });
+    target.type ??= source.type;
+    // What lay inside either now lies inside the one that remains; it does not end up inside itself.
+    if (target.parentId === from) {
+      if (source.parentId && source.parentId !== into) target.parentId = source.parentId;
+      else delete target.parentId;
+    } else if (!target.parentId && source.parentId && source.parentId !== into) target.parentId = source.parentId;
+    for (const location of data.map!.locations) if (location.parentId === from && location !== target) location.parentId = into;
     moveDescription(data, mappedPlaceId(from), mappedPlaceId(into));
     for (const scene of data.scenes) if (scene.locationId === from) scene.locationId = into;
     for (const chapter of data.chapters) {
@@ -457,6 +464,12 @@ function remove(data: Manuscript, kind: Kind, id: string) {
     data.hiddenPlaces = union(data.hiddenPlaces,
       [location.name, ...location.formerNames ?? [], ...locationAliases(location, data.placeAliases)]);
     data.map.locations = keep(data.map.locations);
+    // Places inside it move up to where it lay.
+    for (const inner of data.map.locations) {
+      if (inner.parentId !== id) continue;
+      if (location.parentId) inner.parentId = location.parentId;
+      else delete inner.parentId;
+    }
     delete data.placeDetails?.[mappedPlaceId(id)];
     for (const scene of data.scenes) if (scene.locationId === id) delete scene.locationId;
     for (const chapter of data.chapters) {

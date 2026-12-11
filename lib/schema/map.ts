@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { placeTypes } from "./place-types";
 import { recordId } from "./plotlines";
 
 export function mapImageContentType(name: string) {
@@ -27,6 +28,9 @@ export const mapSchema = z.object({
     aliases: z.array(z.string().trim().min(1)).optional(),
     /** Earlier names, so scene labels written with them still lead here. */
     formerNames: z.array(z.string().trim().min(1)).optional(),
+    type: z.enum(placeTypes).optional(),
+    /** The location this one lies inside, such as a tavern in a district in a city. */
+    parentId: recordId.optional(),
   })),
 });
 

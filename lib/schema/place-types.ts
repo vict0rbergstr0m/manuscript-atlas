@@ -1,0 +1,43 @@
+/** What kind of place a location is, and which place it lies inside. Shared by the schema, the edits and the pages. */
+
+export const placeTypes = [
+  "sea", "lake", "forest", "mountains", "hills", "marsh",
+  "city", "town", "village", "port", "castle",
+  "district", "inn", "temple", "building", "room",
+] as const;
+export type PlaceType = typeof placeTypes[number];
+
+export const placeTypeLabels: Record<PlaceType, string> = {
+  sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
+  city: "City", town: "Town", village: "Village", port: "Port", castle: "Castle",
+  district: "District", inn: "Inn or tavern", temple: "Temple", building: "Building", room: "Room",
+};
+
+export const placeTypeGroups: [string, PlaceType[]][] = [
+  ["Terrain", ["sea", "lake", "forest", "mountains", "hills", "marsh"]],
+  ["Settlements", ["city", "town", "village", "port", "castle"]],
+  ["Inside a place", ["district", "inn", "temple", "building", "room"]],
+];
+
+type Nested = { id: string; parentId?: string };
+
+/** The locations whose parent is missing, themselves, or leads back round to them. */
+export function brokenParents(locations: Nested[]) {
+  const parents = new Map(locations.map(({ id, parentId }) => [id, parentId]));
+  const broken = new Set<string>();
+  for (const { id, parentId } of locations) {
+    if (parentId === undefined) continue;
+    if (!parents.has(parentId) || leadsTo(parents, parentId, id)) broken.add(id);
+  }
+  return broken;
+}
+
+/** Whether walking up from `from` reaches `target`. */
+export function leadsTo(parents: Map<string, string | undefined>, from: string, target: string) {
+  const seen = new Set<string>();
+  for (let at: string | undefined = from; at !== undefined && !seen.has(at); at = parents.get(at)) {
+    if (at === target) return true;
+    seen.add(at);
+  }
+  return false;
+}

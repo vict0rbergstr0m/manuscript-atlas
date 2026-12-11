@@ -7,6 +7,7 @@ import {
   bookKey, findRecord, recordDefaults, parseKey, readField, recordSchema, records, sameValue, schemas, writeField, type Kind,
 } from "./schema/merge";
 import { mappedPlaceId, placeKey, uniqueNames } from "./schema/place-names";
+import { leadsTo, placeTypes } from "./schema/place-types";
 import { authorTimelineSchema, sceneStoryShape, type AuthorTimeline } from "./schema/story";
 import { dayShifts, inDayOrder, orderPeriods } from "./schema/story-time";
 import { splitName, titleTerms } from "./schema/titles";
@@ -31,7 +32,7 @@ const editable: Record<Kind | "book", string[]> = {
   scene: ["title", "povId", "characterIds", "time", "place", "locationId", "goal", "change", "readerNote", "excerpt",
     ...Object.keys(sceneStoryShape)],
   character: ["title", "name", "aliases", "role", "startingSituation", "goal", "pressure", "latestState"],
-  location: ["name", "aliases"],
+  location: ["name", "aliases", "type", "parentId"],
   glossary: ["term", "definition", "aliases", "details", "visibleFromChapterId"],
   plot: ["title", "category", "characterIds"],
   act: ["title"],
@@ -45,7 +46,7 @@ const listFields = new Set(["aliases", "mentionedPlaces", "characterIds"]);
 /** Fields where nothing is better left out than kept empty. */
 const clearable = new Set(["aliases", "mentionedPlaces", "primaryLocationId", "povId", "time", "place", "locationId", "excerpt",
   "details", "visibleFromChapterId", "category", "genre", "tense", "pov", ...Object.keys(sceneStoryShape),
-  "setup", "closedSceneId", "payoff", "readerSceneId"]);
+  "setup", "closedSceneId", "payoff", "readerSceneId", "type", "parentId"]);
 const addedLists = { character: "characters", location: "locations", glossary: "glossary", plot: "plotlines",
   thread: "threads", fact: "facts", object: "objects" } as const;
 type Addable = keyof typeof addedLists;
@@ -131,6 +132,25 @@ function locationFor(layers: Layers, placeId: string) {
   author.added.locations.push(location);
   (view.map ??= { locations: [] }).locations.push({ ...location });
   return place.id;
+}
+
+/** The location a form's "Inside" choice (a place page ID) stands for; a place of scene labels becomes one. */
+function parentLocation(layers: Layers, placeId: unknown) {
+  if (!buildPlaces(layers.view).places.has(String(placeId))) throw new ManuscriptEditError("That place is no longer in the project.");
+  return locationFor(layers, String(placeId));
+}
+
+/** A place's type must be one of the list, and it must lie inside another place, never within itself. */
+function checkPlaceField({ view }: Layers, field: string, value: unknown, self?: string) {
+  if (value === null) return;
+  if (field === "type" && !placeTypes.includes(value as typeof placeTypes[number])) throw new ManuscriptEditError("Choose a type from the list.");
+  if (field !== "parentId") return;
+  const locations = view.map?.locations ?? [];
+  if (!locations.some(({ id }) => id === value)) throw new ManuscriptEditError("That place is no longer in the project.");
+  const parents = new Map(locations.map(({ id, parentId }) => [id, parentId]));
+  if (self !== undefined && leadsTo(parents, value as string, self)) {
+    throw new ManuscriptEditError("A place cannot lie inside itself or inside a place within it.");
+  }
 }
 
 /** "place:..." keys name the location they stand for. */
@@ -229,6 +249,8 @@ function setValues(layers: Layers, requested: string, values: Values) {
     fields = rest;
     if (!Object.keys(fields).length) return;
     key = resolve(layers, requested);
+    // The form names the parent by its place page.
+    if (typeof fields.parentId === "string" && fields.parentId.trim()) fields = { ...fields, parentId: parentLocation(layers, fields.parentId.trim()) };
   }
 
   if (key === bookKey) view.book ??= {};
@@ -248,6 +270,7 @@ function setValues(layers: Layers, requested: string, values: Values) {
     }
     let value = normalize(kind, field, input);
     checkReferences(layers, field, value);
+    if (kind === "location") checkPlaceField(layers, field, value, parseKey(key)!.id);
     if (field.startsWith("readingExperience.") && value) {
       const scenes = (readField(record, field) as { sceneIds?: string[] } | undefined)?.sceneIds;
       const { score, reason } = value as Values;
@@ -309,7 +332,10 @@ function addRecord(layers: Layers, kind: Addable, values: Values) {
   let record: Raw;
   if (kind === "location") {
     checkPlaceName(layers, name);
-    record = { id, name, ...(given.aliases ? { aliases: given.aliases } : {}) };
+    const { type } = given;
+    checkPlaceField(layers, "type", type ?? null);
+    const parentId = given.parentId ? parentLocation(layers, given.parentId) : undefined;
+    record = { id, name, ...(given.aliases ? { aliases: given.aliases } : {}), ...(type ? { type } : {}), ...(parentId ? { parentId } : {}) };
   } else if (kind === "plot") {
     const { sceneId, summary, category, characterIds } = given;
     checkReferences(layers, "category", category ?? null);

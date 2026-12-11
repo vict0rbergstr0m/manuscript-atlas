@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { editing as editingFor } from "../../../lib/editing";
 import { requireManuscript } from "../../../lib/manuscript";
+import { placeTree } from "../../../lib/place-tree";
 import { buildPlaces, describePlace, placeHref } from "../../../lib/places";
+import { placeTypeGroups, placeTypeLabels } from "../../../lib/schema/place-types";
 import { chapterOptions, textFields } from "../../editing/fields";
-import { Added, ManageRecord, Mine, ReadOnlyHint } from "../../editing/parts";
+import { Added, before, ManageRecord, Mine, ReadOnlyHint } from "../../editing/parts";
 import { RecordForm } from "../../editing/record-form";
-import { PlaceAppearances, placeDescription } from "../../place-details";
+import { PlaceAppearances, placeDescription, type Appearance } from "../../place-details";
 
 export default async function PlacePage({ params, searchParams }: PageProps<"/places/[id]">) {
   const [manuscript, { id }, query] = await Promise.all([requireManuscript(), params, searchParams]);
@@ -26,7 +28,27 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const details = describePlace(data, place);
   const through = throughId === undefined ? undefined : data.chapters.findIndex(({ id }) => id === throughId) + 1;
   const chapters = through === undefined ? details.chapters : details.chapters.filter(({ number }) => number <= through);
-  if (through !== undefined && !chapters.length) notFound();
+  const tree = placeTree(places, data.map?.locations);
+  const inside = tree.descendants(place.id);
+  // Scenes of the places inside count here too, each marked with its own place.
+  const rolled = new Map<string, Appearance>(chapters.map((chapter) => [chapter.id, chapter]));
+  for (const innerId of inside) {
+    const inner = places.get(innerId)!;
+    for (const chapter of describePlace(data, inner).chapters) {
+      if (through !== undefined && chapter.number > through) continue;
+      const known = rolled.get(chapter.id) ?? { ...chapter, scenes: [] };
+      known.scenes = [...known.scenes, ...chapter.scenes.map((scene) => ({ ...scene, place: inner.name }))];
+      rolled.set(chapter.id, known);
+    }
+  }
+  const withInside = [...rolled.values()].sort((a, b) => a.number - b.number);
+  // In a reading position a place shows once it or a place inside it has appeared.
+  if (through !== undefined && !withInside.length) notFound();
+  const sceneCount = (list: Appearance[]) => list.reduce((total, chapter) => total + chapter.scenes.length, 0);
+  const counts = (list: Appearance[]) => `${list.length} ${list.length === 1 ? "chapter" : "chapters"} · ${sceneCount(list)} ${sceneCount(list) === 1 ? "scene" : "scenes"}`;
+  const trail = tree.ancestors(place.id);
+  const parent = tree.parent(place.id);
+  const type = tree.type(place.id);
   const released = placeDescription(details, through ?? data.chapters.length);
   // Outside a reading position this is your own page, so a private description shows too.
   const description = released ?? (through === undefined && !originId ? details.note?.description : undefined);
@@ -37,7 +59,7 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const mapChapter = throughId ?? place.mapChapterId;
   const pin = data.map?.locations.find((location) => location.id === place.mapLocationId);
   const mapHref = place.mapLocationId && pin?.x !== undefined && mapChapter
-    ? `/?${new URLSearchParams({ view: "map", chapter: mapChapter, place: place.mapLocationId })}#map`
+    ? `/map?${new URLSearchParams({ chapter: mapChapter, place: place.mapLocationId })}`
     : undefined;
 
   return (
@@ -46,6 +68,11 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         ← {origin?.title ?? (throughId && mapHref ? "Map" : "Locations")}
       </Link>
       <header className="page-heading">
+        {trail.length > 0 && (
+          <nav className="muted small" aria-label="Where this place lies">
+            {trail.map((id) => <span key={id}><Link href={placeHref(id, originId, throughId)}>{places.get(id)!.name}</Link> › </span>)}
+          </nav>
+        )}
         <p className="eyebrow">Place</p>
         <h1>{place.name}</h1>
         {mine("name")}<Added editing={editing} record={record} />
@@ -56,10 +83,21 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         <aside className="panel detail-side" aria-label="About this place">
           <dl className="fields">
             {place.aliases.length > 0 && <div><dt>Also called{mine("aliases")}</dt><dd>{place.aliases.join(", ")}</dd></div>}
+            {type && <div><dt>Type{mine("type")}</dt><dd>{placeTypeLabels[type]}</dd></div>}
+            {parent && <div><dt>Inside{mine("parentId")}</dt><dd><Link href={placeHref(parent, originId, throughId)}>{places.get(parent)!.name}</Link></dd></div>}
+            {tree.children(place.id).length > 0 && (
+              <div>
+                <dt>Places inside</dt>
+                <dd>{tree.children(place.id).map((id, index) => (
+                  <span key={id}>{index > 0 && ", "}<Link href={placeHref(id, originId, throughId)}>{places.get(id)!.name}</Link></span>
+                ))}</dd>
+              </div>
+            )}
             <div>
               <dt>Appears in</dt>
               <dd>
-                {chapters.length} {chapters.length === 1 ? "chapter" : "chapters"} · {chapters.reduce((total, chapter) => total + chapter.scenes.length, 0)} scenes
+                {counts(chapters)}
+                {inside.length > 0 && <><br />With places inside: {counts(withInside)}</>}
               </dd>
             </div>
           </dl>
@@ -70,6 +108,15 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
                 fields={[
                   ...textFields(editing, record, [["name", "Name", "text", place.name], ["aliases", "Also called", "list", place.aliases]]),
                   ...textFields(editing, record, [["description", "Description", "area", details.note?.description]]),
+                  { type: "select", name: "type", label: "Type", value: type ?? "", ...before(editing, record, "type"),
+                    options: [{ value: "", label: "Not set" }, ...placeTypeGroups.flatMap(([, list]) => list)
+                      .map((value) => ({ value, label: placeTypeLabels[value] }))] },
+                  // Not itself or anything inside it, which would make a loop.
+                  { type: "select", name: "parentId", label: "Inside", value: parent ?? "", ...before(editing, record, "parentId"),
+                    options: [{ value: "", label: "Nowhere" }, ...[...places.values()]
+                      .filter((other) => other.id !== place.id && !inside.includes(other.id))
+                      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+                      .map((other) => ({ value: other.id, label: other.name }))] },
                   { type: "select", name: "visibleFromChapterId", label: "Show description from chapter",
                     value: details.note?.visibleFromChapterId ?? "", options: chapterOptions(editing, "Only you") },
                 ]} />
@@ -81,7 +128,7 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         </aside>
         <section className="panel place-chapters" aria-labelledby="place-chapters">
           <h2 id="place-chapters">Chapters and scenes</h2>
-          <PlaceAppearances chapters={chapters} />
+          <PlaceAppearances chapters={withInside} />
         </section>
       </div>
     </div>

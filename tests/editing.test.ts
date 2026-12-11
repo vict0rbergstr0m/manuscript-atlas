@@ -323,6 +323,34 @@ describe("places", () => {
     expect(await placeNames()).toEqual(["Stone steps", "The old quay"]);
   });
 
+  it("nests a label-only place inside another, promoting both, and clears it again", async () => {
+    await run();
+    const quay = await placeNamed("The old quay");
+    const steps = await placeNamed("Stone steps");
+    await set(`place:${steps.id}`, { type: "room", parentId: quay.id });
+    const { data } = await open();
+    expect(data.map!.locations).toEqual(expect.arrayContaining([{ id: quay.id, name: "The old quay" },
+      { id: steps.id, name: "Stone steps", type: "room", parentId: quay.id }]));
+    expect(buildPlaces(data).places.get(steps.id)!.mapLocationId).toBe(steps.id);
+    expect(validateManuscript(data).issues).toBeUndefined();
+
+    await set(`place:${steps.id}`, { type: "", parentId: "" });
+    expect(find((await open()).data.map!.locations, steps.id)).toEqual({ id: steps.id, name: "Stone steps" });
+  });
+
+  it("refuses a loop, a missing parent and a type that is not listed", async () => {
+    await run();
+    await edit({ type: "add", kind: "location", values: { name: "Vell", type: "city" } });
+    await edit({ type: "add", kind: "location", values: { name: "Slum", parentId: "map-a-vell" } });
+    expect(find((await open()).data.map!.locations, "a-slum").parentId).toBe("a-vell");
+    const loop = "A place cannot lie inside itself or inside a place within it.";
+    await expect(set("place:map-a-vell", { parentId: "map-a-slum" })).rejects.toThrow(loop);
+    await expect(set("place:map-a-vell", { parentId: "map-a-vell" })).rejects.toThrow(loop);
+    await expect(set("place:map-a-slum", { parentId: "map-gone" })).rejects.toThrow("no longer in the project");
+    await expect(set("place:map-a-slum", { type: "castle in the air" })).rejects.toThrow("Choose a type from the list.");
+    expect(find((await open()).data.map!.locations, "a-vell").parentId).toBeUndefined();
+  });
+
   it("can pin an added location later", async () => {
     await run();
     await edit({ type: "add", kind: "location", values: { name: "Loft" } });

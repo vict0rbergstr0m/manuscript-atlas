@@ -1,4 +1,5 @@
 import { scenesInChapter, type Manuscript } from "./manuscript";
+import { brokenParents } from "./place-types";
 import { connectionPlots, type PlotConnection } from "./plotlines";
 
 /**
@@ -24,6 +25,12 @@ export function pruneReferences(data: Manuscript, warnings: string[]) {
   });
   const characterIds = new Set(data.characters.map(({ id }) => id));
   if (data.map) data.map.locations = unique(data.map.locations, "map location");
+  // One location at a time, so breaking a loop in one place leaves the rest of it nested.
+  for (let broken = brokenParents(data.map?.locations ?? []); broken.size; broken = brokenParents(data.map!.locations)) {
+    const location = data.map!.locations.find(({ id }) => broken.has(id))!;
+    warnings.push(`Location "${location.name}" lay inside a missing place or inside itself, so it now stands on its own.`);
+    delete location.parentId;
+  }
   const locationIds = new Set(data.map?.locations.map(({ id }) => id));
   const sceneChapters = new Map(data.scenes.map(({ id, chapterId }) => [id, chapterId]));
 

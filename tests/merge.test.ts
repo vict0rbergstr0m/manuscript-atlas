@@ -140,3 +140,41 @@ describe("merge records", () => {
     opens(data);
   });
 });
+
+describe("nested places", () => {
+  const places = (...list: { id: string; name: string; parentId?: string; type?: "city" | "inn" }[]) => ({ added: { locations: list } });
+  const parentsOf = (data: Manuscript) => Object.fromEntries(data.map!.locations.map(({ id, parentId }) => [id, parentId]));
+
+  it("drops a parent that is missing and one half of a loop, with warnings", () => {
+    const { data, warnings } = layers({ author: places(
+      { id: "a-lost", name: "Lost", parentId: "nowhere" },
+      { id: "a-one", name: "One", parentId: "a-two" }, { id: "a-two", name: "Two", parentId: "a-one" },
+      { id: "a-self", name: "Self", parentId: "a-self" }, { id: "a-ok", name: "Ok", parentId: "a-lost", type: "inn" }) });
+    const parents = parentsOf(data);
+    expect(parents["a-lost"]).toBeUndefined();
+    expect(parents["a-self"]).toBeUndefined();
+    // Breaking the loop at one place leaves the other nested inside it.
+    expect([parents["a-one"], parents["a-two"]].filter(Boolean)).toHaveLength(1);
+    expect(parents["a-ok"]).toBe("a-lost");
+    expect(warnings.filter((warning) => warning.includes("inside a missing place"))).toHaveLength(3);
+    opens(data);
+  });
+
+  it("puts what lay inside a merged location inside the one that remains", () => {
+    const { data } = layers({ author: { ...places({ id: "a-city", name: "City", type: "city" }, { id: "a-town", name: "Town" },
+      { id: "a-inn", name: "Inn", parentId: "a-town" }, { id: "a-hall", name: "Hall", parentId: "a-city" }),
+      merged: { "location:a-town": "location:a-city" } } });
+    expect(parentsOf(data)).toEqual({ quay: undefined, "a-city": undefined, "a-inn": "a-city", "a-hall": "a-city" });
+    opens(data);
+  });
+
+  it("lifts what lay inside a removed location to its own parent", () => {
+    const { data } = layers({ author: { ...places({ id: "a-city", name: "City" }, { id: "a-street", name: "Street", parentId: "a-city" },
+      { id: "a-inn", name: "Inn", parentId: "a-street" }), removed: ["location:a-street"] } });
+    expect(parentsOf(data)["a-inn"]).toBe("a-city");
+    const top = layers({ author: { ...places({ id: "a-city", name: "City" }, { id: "a-inn", name: "Inn", parentId: "a-city" }),
+      removed: ["location:a-city"] } });
+    expect(parentsOf(top.data)["a-inn"]).toBeUndefined();
+    opens(data);
+  });
+});

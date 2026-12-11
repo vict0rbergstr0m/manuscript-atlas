@@ -1,4 +1,5 @@
 /** How record fields and their values are written out for the author. */
+import { placeTypeLabels, type PlaceType } from "./schema/place-types";
 import { timeOfDayLabels } from "./schema/story";
 
 export type ValueNames = {
@@ -21,6 +22,7 @@ const labels: Record<string, string> = {
   timeOfDay: "Time of day", storyPeriod: "Period before the story", approximate: "About", setup: "Setup", payoff: "Payoff",
   status: "Status", openedSceneId: "Set up in", closedSceneId: "Paid off in", readerSceneId: "Reader learns it in", fact: "Fact",
   knows: "Who knows", events: "Whereabouts", characterId: "Character", sceneId: "Scene", how: "How", holderId: "Held by", state: "State",
+  type: "Type", parentId: "Inside",
   "readingExperience.tension": "Tension", "readingExperience.pace": "Pace", readingExperience: "Tension and pace",
 };
 
@@ -39,7 +41,7 @@ export function showValue(value: unknown, field: string, names: ValueNames): str
   if (value === undefined || value === null || value === "") return "(none)";
   const lookup = ["povId", "characterIds", "characterId", "holderId"].includes(field) ? names.characters
     : ["sceneId", "openedSceneId", "closedSceneId", "readerSceneId"].includes(field) ? names.scenes
-    : field === "locationId" || field === "primaryLocationId" ? names.locations
+    : field === "locationId" || field === "primaryLocationId" || field === "parentId" ? names.locations
     : field === "visibleFromChapterId" ? names.chapters
     : field === "category" ? names.categories : undefined;
   if (Array.isArray(value)) {
@@ -47,6 +49,7 @@ export function showValue(value: unknown, field: string, names: ValueNames): str
       .join(", ") || "(none)";
   }
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (field === "type") return placeTypeLabels[value as PlaceType] ?? String(value);
   if (field === "timeOfDay") return timeOfDayLabels[value as keyof typeof timeOfDayLabels] ?? String(value);
   if (typeof value === "object") {
     const { score, reason, kind, summary, description } = value as Record<string, unknown>;
