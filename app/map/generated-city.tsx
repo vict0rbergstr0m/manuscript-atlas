@@ -1,0 +1,53 @@
+import type { ReactNode, SVGProps } from "react";
+import { scaleBar, ZOOM, type CityMap } from "../../lib/map-gen";
+import { curve, Glyphs, Labels, Markers, Sheet } from "./sheet";
+
+const f = (v: number) => Math.round(v * 10) / 10;
+const polys = (list: [number, number][][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
+
+/** A city as an inked sheet. `children` draw on top, for rings and handles. */
+export function GeneratedCity({ city, widthKm, children, ...rest }: {
+  city: CityMap; widthKm: number; children?: ReactNode;
+} & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+  const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
+  const wall = curve.closed(city.wall);
+  return (
+    <Sheet width={city.width} height={city.height} bar={scaleBar(widthKm / ZOOM)} {...rest}>
+      {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
+      {city.fields.map(({ points, pattern }, index) => <path key={index} className="fld" fill={`url(#fld${pattern})`} d={polys([points])} />)}
+      <path className="water" d={city.areas.water} />
+      <path className="sh1" d={coast} />
+      <path className="sh2" d={coast} />
+      {city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
+      <path className="coast" d={coast} />
+      {city.roads.map(({ points }, index) => (
+        <g key={index}><path className="croadE" d={curve.basis(points)} /><path className="croad" d={curve.basis(points)} /></g>
+      ))}
+      {city.piers.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="0" y="-3" width="30" height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
+      <path className="ground" d={wall} />
+      <path className="garden" d={polys(city.gardens)} />
+      <path className="blk" d={polys(city.blocks)} />
+      <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />
+      {city.gates.map(({ street }, index) => street && (
+        <g key={index}><path className="croadE" strokeWidth="11" d={curve.basis(street)} /><path className="croad" strokeWidth="8" d={curve.basis(street)} /></g>
+      ))}
+      {city.bridges.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="-12" y="-7" width="24" height="14" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
+      <Glyphs glyphs={city.glyphs} />
+      {city.walled && <>
+        <path className="cwall" d={wall} />
+        <path className="cwall2" d={wall} />
+        {city.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="7" />)}
+        {city.gates.map(({ x, y, angle }, index) => (
+          <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
+            <rect className="gate" x="-7" y="-11" width="14" height="22" />
+            <circle className="tower" cy="-13" r="6" />
+            <circle className="tower" cy="13" r="6" />
+          </g>
+        ))}
+      </>}
+      <Markers markers={city.markers} />
+      <Labels labels={city.labels} />
+      {children}
+    </Sheet>
+  );
+}

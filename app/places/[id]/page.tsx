@@ -57,9 +57,13 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   const record = `location:${place.mapLocationId}`;
   const mine = (field: string) => <Mine editing={editing} record={record} field={field} />;
   const mapChapter = throughId ?? place.mapChapterId;
-  const pin = data.map?.locations.find((location) => location.id === place.mapLocationId);
-  const mapHref = place.mapLocationId && pin?.x !== undefined && mapChapter
-    ? `/map?${new URLSearchParams({ chapter: mapChapter, place: place.mapLocationId })}`
+  const pinOf = (id: string) => data.map?.locations.find((location) => location.id === places.get(id)?.mapLocationId);
+  const opens = (id: string) => ["city", "town", "port"].includes(tree.type(id) ?? "") && pinOf(id)?.x !== undefined;
+  // A placed city, town or port opens its own map, and so does a place inside one, which is highlighted there.
+  const city = [place.id, ...[...trail].reverse()].find(opens);
+  const pin = pinOf(place.id);
+  const mapHref = (city || place.mapLocationId && pin?.x !== undefined)
+    ? `/map?${new URLSearchParams({ ...(mapChapter ? { chapter: mapChapter } : {}), ...(city ? { city } : {}), place: city ? place.id : place.mapLocationId! })}`
     : undefined;
 
   return (

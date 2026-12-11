@@ -12,6 +12,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
   const catalog = buildPlaces(data);
   const chapter = data.chapters.find(({ id }) => id === query.chapter)?.id ?? data.chapters[0]?.id;
   const place = typeof query.place === "string" ? query.place : undefined;
+  const city = typeof query.city === "string" ? query.city : undefined;
   // Only a project you can write to is editable; types and new locations also need the upgraded layout.
   const editor = revision ? { manuscript: filename, revision, records: Boolean(layers) } : undefined;
 
@@ -21,9 +22,9 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         <h1>Map</h1>
       </header>
       <section className="map-section" aria-label="Map">
-        <MapWorkspace key={JSON.stringify([filename, chapter, place])} model={buildMap(data, filename, catalog)}
+        <MapWorkspace key={JSON.stringify([filename, chapter, place, city])} model={buildMap(data, filename, catalog)}
           places={buildMapPlaces(data, catalog)} seed={data.map?.seed} widthKm={data.map?.widthKm}
-          editor={editor} initialChapter={chapter} highlightedPlace={place} />
+          editor={editor} initialChapter={chapter} highlightedPlace={place} cityId={city} />
       </section>
     </div>
   );

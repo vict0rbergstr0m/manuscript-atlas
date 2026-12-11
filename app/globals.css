@@ -371,6 +371,8 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-control:hover { background: var(--accent-soft); }
 .map-control[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: white; }
 .map-view { display: grid; gap: .85rem; }
+.map-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .6rem 0 .2rem; color: var(--muted); }
+.map-crumbs b { font: 1.15rem/1.2 var(--serif); color: var(--ink); }
 .map-view-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .65rem 1rem; }
 .map-view-heading h3 { margin: .15rem 0 .25rem; font: 1.35rem/1.2 var(--serif); }
 .map-chapter-strip { display: flex; flex-wrap: nowrap; gap: .35rem; padding: 3px; margin-inline: -3px; overflow-x: auto; }
@@ -495,6 +497,17 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .lbl.warn { fill: #b3261e; }
 .atlas-sheet .sel { fill: none; stroke: #b3261e; stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
 .atlas-sheet .rad { fill: #b3261e; fill-opacity: .05; stroke: #b3261e; stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
+.atlas-sheet .ground { fill: #e8dbbd; }
+.atlas-sheet .blk { fill: #c9ad84; stroke: #3b2f23; stroke-width: .9; stroke-linejoin: round; }
+.atlas-sheet .lot { fill: none; stroke: #3b2f23; stroke-width: .5; opacity: .55; }
+.atlas-sheet .garden { fill: #93ab72; opacity: .4; }
+.atlas-sheet .fld { stroke: #c2ad80; stroke-width: .7; }
+.atlas-sheet .pier { fill: #d6c39b; stroke: #3b2f23; stroke-width: .9; }
+.atlas-sheet .croadE { fill: none; stroke: #8a6a46; stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .croad { fill: none; stroke: #e3d4b1; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cwall { fill: none; stroke: #3b2f23; stroke-width: 8; stroke-linejoin: round; }
+.atlas-sheet .cwall2 { fill: none; stroke: #cdbb95; stroke-width: 3.5; stroke-linejoin: round; }
+.atlas-sheet .gate { fill: #e3d4b1; stroke: #3b2f23; stroke-width: 1.4; }
 .atlas-sheet .handle { fill: transparent; stroke: none; }
 .atlas-sheet .handle-dot { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
 .atlas-sheet .ghost { fill: #b3261e; fill-opacity: .25; stroke: #b3261e; stroke-width: 1.4; pointer-events: none; }
@@ -506,6 +519,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-list { list-style: none; margin: .5rem 0 0; padding: 2px; max-height: 18rem; overflow-y: auto; }
 .map-list li { display: flex; align-items: center; gap: .4rem; padding: .25rem .3rem; border-radius: .35rem; }
 .map-list li[aria-current="true"] { background: var(--accent-soft); }
+.map-list li[data-locked] { opacity: .6; }
 .map-list li[draggable="true"] { cursor: grab; }
 .map-list li[draggable="true"]:active { cursor: grabbing; }
 .map-list li > button { flex: 1; min-height: 0; padding: .1rem .2rem; text-align: left; background: none; border: 0; color: var(--ink); font-weight: 600; }

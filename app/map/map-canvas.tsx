@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
-import { defaultReach, type World } from "../../lib/map-gen";
+import { defaultReach, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
+import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
 
 export type Point = { x: number; y: number };
@@ -17,8 +18,8 @@ export function startPlaceDrag(event: DragEvent, id: string) {
   event.dataTransfer.effectAllowed = "move";
 }
 
-/** A place that has a spot on the map, in percent. */
-export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number };
+/** A place that has a spot on the map, in percent of the sheet shown. A fixed one can be selected but not moved. */
+export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean };
 export type Standing = { character: CharacterPosition; x: number; y: number; placeName: string };
 
 export function statusLabel(character: CharacterPosition) {
@@ -43,8 +44,10 @@ function fan(standing: Standing[]) {
   }));
 }
 
-export function MapCanvas({ world, widthKm, spots, standing, selectedCharacter, selected, reachDraft, editable, onSelectCharacter, onSelectPlace, onDropPlace }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, reachDraft, editable, onSelectCharacter, onSelectPlace, onOpenPlace, onDropPlace }: {
   world: World;
+  /** When given, this city is drawn instead of the world. */
+  city?: CityMap;
   widthKm: number;
   spots: Spot[];
   standing: Standing[];
@@ -55,6 +58,7 @@ export function MapCanvas({ world, widthKm, spots, standing, selectedCharacter, 
   editable: boolean;
   onSelectCharacter: (id: string) => void;
   onSelectPlace: (id: string) => void;
+  onOpenPlace?: (id: string) => void;
   onDropPlace: (id: string, point: Point) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
@@ -63,7 +67,7 @@ export function MapCanvas({ world, widthKm, spots, standing, selectedCharacter, 
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
   const pan = useRef<{ id: number; x: number; y: number } | null>(null);
-  const grab = useRef<{ id: string; pointer: number; x: number; y: number; moved: boolean } | null>(null);
+  const grab = useRef<{ id: string; pointer: number; x: number; y: number; moved: boolean; fixed?: boolean } | null>(null);
 
   useEffect(() => {
     const element = viewport.current;
@@ -116,16 +120,16 @@ export function MapCanvas({ world, widthKm, spots, standing, selectedCharacter, 
   }
 
   // A place is picked up with the pointer: a short press selects it, a longer drag moves it and saves on release.
-  function pick(event: PointerEvent<SVGElement>, id: string) {
+  function pick(event: PointerEvent<SVGElement>, id: string, fixed?: boolean) {
     if (event.button !== 0) return;
     event.stopPropagation();
-    grab.current = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    grab.current = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, fixed };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function carry(event: PointerEvent<SVGElement>) {
     const held = grab.current;
-    if (!held || held.pointer !== event.pointerId || !editable) return;
+    if (!held || held.pointer !== event.pointerId || !editable || held.fixed) return;
     if (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) < 5) return;
     held.moved = true;
     const point = pointAt(event.clientX, event.clientY, true);
@@ -178,22 +182,26 @@ export function MapCanvas({ world, widthKm, spots, standing, selectedCharacter, 
         }}>
         <div className="map-terrain" ref={terrain} data-editing={editable}
           style={{ width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
-          {width > 0 && (
-            <GeneratedMap world={world} widthKm={widthKm} role="img" aria-label="Generated map">
+          {width > 0 && (() => {
+            const overlay = <>
               {selected && <circle className="sel" cx={selected.x * 10} cy={selected.y * 7} r="15" />}
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * 10} cy={selected.y * 7} r={reachPx} />}
-              {spots.map(({ id, name, type, x, y }) => (
+              {spots.map(({ id, name, type, x, y, fixed }) => (
                 <g key={id}>
                   {(type === "building" || type === "room") && <circle className="handle-dot" cx={x * 10} cy={y * 7} r="3.5" />}
-                  <circle className="handle" cx={x * 10} cy={y * 7} r="12" onPointerDown={(event) => pick(event, id)}
-                    onPointerMove={carry} onPointerUp={drop} onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
+                  <circle className="handle" cx={x * 10} cy={y * 7} r="12" onPointerDown={(event) => pick(event, id, fixed)}
+                    onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
+                    onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
                     <title>{name}</title>
                   </circle>
                 </g>
               ))}
               {ghost && <circle className="ghost" cx={ghost.x * 10} cy={ghost.y * 7} r="10" />}
-            </GeneratedMap>
-          )}
+            </>;
+            return city
+              ? <GeneratedCity city={city} widthKm={widthKm} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              : <GeneratedMap world={world} widthKm={widthKm} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+          })()}
           {width > 0 && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
               data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}

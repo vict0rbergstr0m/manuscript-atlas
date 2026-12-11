@@ -1,6 +1,6 @@
 import { polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
-import { allowedArea, buildCity, buildWorld, clampInto, joinTarget, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, labelWidth, joinTarget, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import type { PlaceType } from "../lib/schema/place-types";
 
@@ -157,5 +157,31 @@ describe("map-gen containment", () => {
     const inp = base();
     expect(joinTarget(inp, 50.5, 50.5)).toBe("vell");
     expect(joinTarget(inp, 90, 10)).toBeUndefined();
+  });
+});
+
+describe("map-gen labels", () => {
+  const inside = (labels: ReturnType<typeof buildWorld>["labels"], width = 1000) => labels.every((l) => {
+    const w = labelWidth(l), from = l.kind === "settlement" ? l.x : l.x - w / 2;
+    return from >= 0 && from + w <= width;
+  });
+
+  it("keeps long sea and terrain names on the sheet near the edge", () => {
+    const edge: MapInput = { seed: 4, widthKm: 400, places: [
+      { id: "sound", name: "The Whispering Sound", type: "sea", x: 2, y: 50, reach: 20 },
+      { id: "waste", name: "Ashen Wastes of Morrow", type: "hills", x: 99, y: 10, reach: 8 },
+      { id: "hold", name: "Thornwatch Hold", type: "village", x: 97, y: 95 },
+    ] };
+    const labels = buildWorld(edge).labels;
+    expect(labels).toHaveLength(3);
+    expect(inside(labels)).toBe(true);
+  });
+
+  it("keeps every label of the sample world and its cities on the sheet", () => {
+    for (const seed of [7, 8]) {
+      const inp = sample(seed);
+      expect(inside(buildWorld(inp).labels)).toBe(true);
+      for (const id of ["vell", "saltreach", "harrowgate"]) expect(inside(buildCity(inp, id)!.labels)).toBe(true);
+    }
   });
 });

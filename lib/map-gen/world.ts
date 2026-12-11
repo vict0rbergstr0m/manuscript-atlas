@@ -1,6 +1,7 @@
 import { polygonArea } from "d3-polygon";
 import { H, W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
+import { keepOnSheet } from "./labels";
 import { isInner, isSettlement, isTerrain, layout, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
@@ -283,7 +284,7 @@ function solve(input: MapInput): Solved {
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
     roads, bridges, walls, houses,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
-    markers, labels, autoPlaced: lay.autoPlaced, log,
+    markers, labels: keepOnSheet(labels), autoPlaced: lay.autoPlaced, log,
   };
   return { world, lay, mesh, e, fw, water };
 }

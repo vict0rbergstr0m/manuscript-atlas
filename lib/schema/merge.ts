@@ -230,8 +230,12 @@ function applyAuthorData(data: Manuscript, author: Author, provenance: Provenanc
     data.glossary = addRecords(data.glossary ?? [], added.glossary, "glossary", provenance, warnings);
   }
   if (author.map || added.locations.length) {
-    const locations = new Map([...data.map?.locations ?? [], ...author.map?.locations ?? []]
-      .map((location) => [location.id, { ...location }]));
+    const locations = new Map((data.map?.locations ?? []).map((location) => [location.id, { ...location }]));
+    // The author's entry layers over the analysis one field by field; its position (or lack of one) is the author's alone.
+    for (const entry of author.map?.locations ?? []) {
+      const { x: _x, y: _y, ...rest } = locations.get(entry.id) ?? {};
+      locations.set(entry.id, { ...rest, ...entry });
+    }
     const image = author.map?.image ?? data.map?.image;
     const seed = author.map?.seed ?? data.map?.seed;
     const widthKm = author.map?.widthKm ?? data.map?.widthKm;

@@ -203,4 +203,15 @@ describe("generated map fields", () => {
     expect(authorSchema.safeParse({ schemaVersion: 2, map: { locations: [{ id: "quay", name: "Q", reach: 101 }] } }).success).toBe(false);
     expect(authorSchema.safeParse({ schemaVersion: 2, map: { widthKm: 0, locations: [] } }).success).toBe(false);
   });
+
+  it("layers the author's map entry over the analysis location field by field", () => {
+    const analysis = (data: Manuscript) => { data.map = { locations: [{ id: "quay", name: "The Quay", aliases: ["the docks"], formerNames: ["Old Quay"], type: "port", x: 1, y: 2 }] }; };
+    const placed = layers({ analysis, author: map({}) }).data.map?.locations.find(({ id }) => id === "quay");
+    expect(placed).toMatchObject({ aliases: ["the docks"], formerNames: ["Old Quay"], type: "port", x: 10, y: 20, reach: 14 });
+    // An entry without a position still takes the position away.
+    const taken = layers({ analysis, author: { map: { locations: [{ id: "quay", name: "The Quay" }] } } }).data.map?.locations.find(({ id }) => id === "quay");
+    expect(taken).toMatchObject({ aliases: ["the docks"], type: "port" });
+    expect(taken?.x).toBeUndefined();
+    expect(taken?.y).toBeUndefined();
+  });
 });

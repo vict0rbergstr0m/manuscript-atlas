@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
-import { allowedArea, buildWorld, clampInto, defaultReach, joinTarget, type MapInput } from "../../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, defaultReach, joinTarget, toCity, toWorld, type MapInput } from "../../lib/map-gen";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
 import { placeTypeGroups, placeTypeLabels, type PlaceType } from "../../lib/schema/place-types";
@@ -15,13 +16,21 @@ import { TypeIcon } from "./sheet";
 
 export const defaultSeed = 1;
 export const defaultWidthKm = 400;
-/** Dropping one of these near a city or town makes it part of it, if it has no parent yet. */
+/** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
 const joiners: PlaceType[] = ["district", "inn", "temple", "building", "room"];
+const openable: PlaceType[] = ["city", "town", "port"];
+
+/** The map page's address: the world, or a city's own map. */
+export function mapHref(query: { chapter?: string; city?: string; place?: string }) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+  return `/map${params.size ? `?${params}` : ""}`;
+}
 
 type Override = { x?: number; y?: number; reach?: number };
 
-function TypeOptions() {
-  return placeTypeGroups.map(([group, list]) => (
+function TypeOptions({ only }: { only?: PlaceType[] }) {
+  return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
     <optgroup key={group} label={group}>
       {list.map((type) => <option key={type} value={type}>{placeTypeLabels[type]}</option>)}
     </optgroup>
@@ -45,7 +54,7 @@ function CharacterDetail({ character, placeName }: { character: CharacterPositio
   );
 }
 
-export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defaultWidthKm, editor, initialChapter, highlightedPlace }: {
+export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defaultWidthKm, editor, initialChapter, highlightedPlace, cityId }: {
   model: MapModel;
   places: MapListPlace[];
   seed?: number;
@@ -53,7 +62,10 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   editor?: MapEditor;
   initialChapter?: string;
   highlightedPlace?: string;
+  /** A city, town or port (place page ID) to show its own map of. */
+  cityId?: string;
 }) {
+  const router = useRouter();
   const [chapterId, setChapter] = useState(initialChapter);
   const [filtered, setFiltered] = useState<string[]>([]);
   const [characterId, selectCharacter] = useState<string>();
@@ -78,6 +90,15 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }] : []),
   }), [list, seed, widthKm]);
   const world = useMemo(() => buildWorld(input), [input]);
+  // A place that is not a placed city, town or port has no map of its own, and the world shows instead.
+  const city = useMemo(() => cityId ? buildCity(input, cityId) : null, [input, cityId]);
+  const cityPlace = city ? byId.get(cityId!) : undefined;
+  const inCity = (place: MapListPlace) => {
+    for (let at: MapListPlace | undefined = place, guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) if (at.id === cityId) return true;
+    return false;
+  };
+  /** What the side list shows: everything, or in a city view the city and what lies inside it. */
+  const shown = city ? list.filter(inCity) : list;
 
   const index = Math.max(0, model.frames.findIndex(({ id }) => id === chapterId));
   const frame = model.frames[index];
@@ -86,26 +107,43 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   function position(place?: MapListPlace) {
     return place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : place && world.autoPlaced[place.id];
   }
-  /** Where something at a location stands: its own spot, an automatic one, or the nearest placed place around it. */
+  /** Where something at a location stands: its own spot, an automatic one, or the nearest placed place around it. `within` says the city shown is at or above that place. */
   function spotOf(locationId: string) {
+    let found: Point | undefined, within = false;
     for (let at = byId.get(mappedPlaceId(locationId)), guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) {
-      const found = position(at);
-      if (found) return found;
+      within ||= at.id === cityId;
+      found ??= position(at);
+      if (found && (within || !city)) break;
     }
+    return found && { ...found, within };
+  }
+  /** World percent to the percent of the sheet shown; undefined when it falls off a city sheet. */
+  function onSheet(x: number, y: number): Point | undefined {
+    if (!city) return { x, y };
+    const [cx, cy] = toCity(city, x, y);
+    return cx >= 0 && cx <= 100 && cy >= 0 && cy <= 100 ? { x: Math.round(cx * 100) / 100, y: Math.round(cy * 100) / 100 } : undefined;
   }
 
   const visible = (frame?.characters ?? []).filter(({ id }) => !filtered.includes(id));
   const standing: Standing[] = visible.flatMap((character) => {
-    const spot = character.locationId ? spotOf(character.locationId) : undefined;
+    const found = character.locationId ? spotOf(character.locationId) : undefined;
+    const spot = found && (!city || found.within) ? onSheet(found.x, found.y) : undefined;
     return spot ? [{ character, ...spot, placeName: character.placeName ?? "" }] : [];
   });
   const onMap = new Set(standing.map(({ character }) => character.id));
   const selectedCharacter = visible.find(({ id }) => id === characterId);
-  const spots: Spot[] = list.flatMap((place) => {
-    const at = place.type && position(place);
-    return at && place.type ? [{ id: place.id, name: place.name, type: place.type, ...at }] : [];
+  const spots: Spot[] = shown.flatMap((place) => {
+    const found = place.type && position(place), at = found && onSheet(found.x, found.y);
+    return at && place.type ? [{ id: place.id, name: place.name, type: place.type, ...at, ...(place.id === cityId ? { fixed: true } : {}) }] : [];
   });
   const selectedSpot = spots.find(({ id }) => id === placeId);
+
+  const cityHref = (id: string, place?: string) => mapHref({ chapter: frame?.id ?? chapterId, city: id, place });
+  const worldHref = mapHref({ chapter: frame?.id ?? chapterId, place: cityId });
+  function openCity(id: string) {
+    const place = byId.get(id);
+    if (id !== cityId && place?.type && openable.includes(place.type) && position(place)) router.push(cityHref(id));
+  }
 
   const status = (place: MapListPlace) => !place.type ? "needs-type" : place.x !== undefined ? "placed" : world.autoPlaced[place.id] ? "auto" : "unplaced";
   const statusText = { "needs-type": "Needs a type", placed: "Placed", auto: "Auto-placed", unplaced: "Not placed" };
@@ -118,19 +156,24 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
   async function dropPlace(id: string, point: Point) {
     const place = byId.get(id);
-    if (!editor || edit.busy || !place?.type) return;
+    if (!editor || edit.busy || !place?.type || (city && !joiners.includes(place.type))) return;
     let { x, y } = point;
+    // On a city's sheet the drop is in the city's coordinates; places keep world percentages.
+    if (city) [x, y] = toWorld(city, x, y).map((value) => Math.round(Math.max(0, Math.min(100, value)) * 100) / 100);
     let message = "Location saved.";
     let parentId: string | undefined;
     const parent = place.parentId ? byId.get(place.parentId) : undefined;
-    if (parent) {
-      const area = allowedArea(input, id);
+    // A place without a parent dropped in a city view becomes part of that city, when the project can hold parents.
+    const adopt = !parent && city && editor.records ? cityId : undefined;
+    if (parent || adopt) {
+      const area = allowedArea(adopt ? { ...input, places: input.places.map((other) => other.id === id ? { ...other, parentId: adopt } : other) } : input, id);
       const kept = area && clampInto(area, x, y);
       if (kept?.moved) {
         ({ x, y } = kept);
-        message = `Kept inside ${parent.name}`;
-      }
-    } else if (editor.records && joiners.includes(place.type)) {
+        message = `Kept inside ${(parent ?? cityPlace)?.name}`;
+      } else if (adopt) message = `Now inside ${cityPlace?.name}`;
+      parentId = adopt;
+    } else if (!city && editor.records && joiners.includes(place.type)) {
       const target = joinTarget(input, x, y);
       if (target !== undefined && target !== id) {
         parentId = target;
@@ -160,7 +203,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     event.preventDefault();
     const name = form.name.trim();
     if (!editor || edit.busy || !name || !form.type) return;
-    const saved = await record({ type: "add", kind: "location", values: { name, type: form.type, ...(form.parentId ? { parentId: form.parentId } : {}) } },
+    const saved = await record({ type: "add", kind: "location", values: { name, type: form.type, ...(form.parentId || cityId ? { parentId: form.parentId || cityId } : {}) } },
       `Added ${name}. Drag it onto the map.`);
     if (saved) {
       setForm({ name: "", type: "", parentId: "" });
@@ -184,15 +227,17 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     selectPlace(id);
   }
 
-  const canvas = <MapCanvas world={world} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
+  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach }} reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined}
-    editable={Boolean(editor) && !edit.busy} onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onDropPlace={dropPlace} />;
+    editable={Boolean(editor) && !edit.busy} onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onOpenPlace={openCity} onDropPlace={dropPlace} />;
 
   const details = selectedPlace && model.placeDetails[selectedPlace.id];
   const parent = selectedPlace?.parentId ? byId.get(selectedPlace.parentId) : undefined;
   const chapters = details && (frame ? details.chapters.filter(({ number }) => number <= frame.number) : details.chapters);
   const description = details && placeDescription(details, frame?.number);
   const terrain = selectedPlace?.type && selectedPlace.type in defaultReach;
+  const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
+  const log = city ? city.log : world.log;
   const reachNow = selectedPlace && (reachDraft?.id === selectedPlace.id ? reachDraft.value : selectedPlace.reach ?? defaultReach[selectedPlace.type as keyof typeof defaultReach]);
 
   const sidebar = (
@@ -225,7 +270,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               </label>
             )}
             {chapters && <PlaceAppearances chapters={chapters} />}
-            {editor && selectedPlace.x !== undefined && (
+            {canOpen && <div className="map-edit-buttons"><Link className="map-control" href={cityHref(selectedPlace.id)}>Open city map</Link></div>}
+            {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
               <div className="map-edit-buttons">
                 <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFromMap(selectedPlace.id)}>Remove from map</button>
                 {editor && terrain && selectedPlace.reach !== undefined && (
@@ -244,13 +290,17 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
       <section className="panel" aria-labelledby="map-places-heading">
         <h3 id="map-places-heading">Locations</h3>
-        <p className="muted">{editor ? "Drag a location onto the map, or move a place that is already there." : "Everything on the map, nested like the Locations page."}</p>
+        <p className="muted">{city ? (editor ? "Drag a district, inn or temple onto the city, or move one that is already there." : `${cityPlace?.name} and what lies inside it.`)
+          : editor ? "Drag a location onto the map, or move a place that is already there." : "Everything on the map, nested like the Locations page."}</p>
         <ul className="map-list" role="list">
-          {list.map((place) => {
+          {shown.map((place) => {
             const state = status(place);
-            const draggable = Boolean(editor) && !edit.busy && state !== "needs-type";
+            // Only what lives inside a settlement can be put on a city's sheet.
+            const locked = Boolean(city && place.type && !joiners.includes(place.type));
+            const draggable = Boolean(editor) && !edit.busy && state !== "needs-type" && !locked;
             return (
-              <li key={place.id} data-status={state} aria-current={place.id === placeId} style={{ paddingInlineStart: `${0.3 + place.depth * 1.1}rem` }}
+              <li key={place.id} data-status={state} data-locked={locked || undefined} aria-current={place.id === placeId}
+                style={{ paddingInlineStart: `${0.3 + (place.depth - (cityPlace?.depth ?? 0)) * 1.1}rem` }}
                 draggable={draggable} onDragStart={draggable ? (event) => startPlaceDrag(event, place.id) : undefined}>
                 {place.type && <TypeIcon type={place.type} />}
                 <button type="button" onClick={() => choosePlace(place.id)}>{place.name}</button>
@@ -260,12 +310,12 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
                     <option value="">Needs a type</option>
                     <TypeOptions />
                   </select>
-                ) : <small>{statusText[state]}</small>}
+                ) : <small>{locked && state === "unplaced" ? "Not for a city" : statusText[state]}</small>}
               </li>
             );
           })}
         </ul>
-        {list.length === 0 && <p className="muted">No locations yet.</p>}
+        {shown.length === 0 && <p className="muted">No locations yet.</p>}
         {editor?.records && (
           <details>
             <summary>New location</summary>
@@ -274,13 +324,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               <label>Type
                 <select value={form.type} required disabled={edit.busy} onChange={(event) => setForm({ ...form, type: event.currentTarget.value })}>
                   <option value="">Choose a type</option>
-                  <TypeOptions />
+                  <TypeOptions only={city ? joiners : undefined} />
                 </select>
               </label>
               <label>Inside
-                <select value={form.parentId} disabled={edit.busy} onChange={(event) => setForm({ ...form, parentId: event.currentTarget.value })}>
-                  <option value="">Nowhere</option>
-                  {list.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                <select value={form.parentId || cityId || ""} disabled={edit.busy} onChange={(event) => setForm({ ...form, parentId: event.currentTarget.value })}>
+                  {!city && <option value="">Nowhere</option>}
+                  {shown.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </label>
               <div className="map-edit-buttons"><button type="submit" disabled={edit.busy || !form.name.trim() || !form.type}>Add location</button></div>
@@ -305,7 +355,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             </ul>
           </>}
           {visible.length > onMap.size && <>
-            <h3>Not on the map</h3>
+            <h3>{city ? "Not in this city" : "Not on the map"}</h3>
             <ul role="list">
               {visible.filter(({ id }) => !onMap.has(id)).map((character) => (
                 <li key={character.id}>
@@ -333,7 +383,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         </section>
       )}
 
-      {editor && (
+      {editor && !city && (
         <section className="panel" aria-labelledby="map-settings-heading">
           <h3 id="map-settings-heading">Map settings</h3>
           <form className="map-form" onSubmit={saveWidth}>
@@ -352,9 +402,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
       <section className="panel" aria-labelledby="map-rules-heading">
         <h3 id="map-rules-heading">What the rules did</h3>
-        {world.log.length > 0 ? (
+        {log.length > 0 ? (
           <ul className="map-rules" role="list">
-            {world.log.map(({ level, text }, at) => <li key={at} data-level={level}>{level === "warn" && <span className="eyebrow">Warning · </span>}{text}</li>)}
+            {log.map(({ level, text }, at) => <li key={at} data-level={level}>{level === "warn" && <span className="eyebrow">Warning · </span>}{text}</li>)}
           </ul>
         ) : <p className="muted">Nothing yet. Give locations a type and place them, and the map follows.</p>}
       </section>
@@ -383,6 +433,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
           ))}
         </nav>
       </>}
+      {city && cityPlace && (
+        <nav className="map-crumbs" aria-label="Map level">
+          <Link href={worldHref}>World map</Link> <span aria-hidden="true">›</span> <b>{cityPlace.name}</b>
+        </nav>
+      )}
       <div className="map-layout">
         {canvas}
         {sidebar}
