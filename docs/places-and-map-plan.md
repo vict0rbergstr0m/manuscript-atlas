@@ -89,3 +89,9 @@ The author asked for kingdoms: Celum, where the story is set, and its neighbour 
 - Log: which feature a border mostly follows ("Celum and Tristas meet along the Greyspine").
 - Dropping: a settlement with no parent dropped inside a realm's land joins it. A settlement already in another realm is not moved; the log warns instead.
 - Reveal: realms appear with the chapter slider like other places (phase 5).
+
+## Unnamed features, map size and zoom (2026-12-11, after realms)
+- **Unnamed features.** Places that are not part of the story, such as a random village, lake, forest or ruin, are stored in `map.features` (`{ id, type, x, y, reach? }`), not as locations. They never appear on the Locations page, in search or in agent context. The Map page has an "Unnamed features" tray with one tile per type, which can be dragged out any number of times. The engine treats features like typed places but draws no label. "Make it a location" turns a feature into a real location at the same spot.
+- **Roads.** A road feature `{ id, type: "road", fromId, toId }` joins two places or features. It is routed by the engine's road cost and comes on top of the automatic spanning tree. It is drawn by dragging from one marker to another in road mode.
+- **Map size.** The map has `widthKm` and `heightKm`, and the sheet's aspect follows them. The mesh grid adapts so cells stay roughly square. Positions stay as percentages, so changing the size stretches the map; the setting says so.
+- **Zoom.** Wheel and pinch zoom centre on the pointer, over a wider range. The compass and scale bar are overlays fixed to the view corner, outside the zoomed sheet, and the scale bar recomputes a round length (for example 100, 50, 20, 10, 5 or 1 km) for the current zoom. Small labels and inner places appear only past a zoom level where they are readable.
