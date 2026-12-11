@@ -5,7 +5,7 @@ import { idNum, rng } from "./noise";
 import type { MapInput, MapPlace } from "./types";
 import { connect, unionOutline, type Circle } from "./union";
 
-export const terrainTypes = ["sea", "lake", "forest", "mountains", "hills", "marsh"] as const;
+export const terrainTypes = ["land", "sea", "lake", "forest", "mountains", "hills", "marsh"] as const;
 export type TerrainType = typeof terrainTypes[number];
 export const settlementTypes: PlaceType[] = ["city", "town", "village", "port", "castle"];
 /** Drawn inside a settlement. Rooms are listed in the city view but have no map spot of their own. */
@@ -16,8 +16,8 @@ export const isInner = (t: PlaceType) => innerTypes.includes(t);
 /** Realms and regions own land; they have no area of their own to hold children in. */
 export const isTerritory = (t: PlaceType) => t === "realm" || t === "region";
 
-/** Default terrain radius in percent of map width (the prototype's 260, 60, 110, 130, 95, 80 px). */
-export const defaultReach: Record<TerrainType, number> = { sea: 26, lake: 6, forest: 11, mountains: 13, hills: 9.5, marsh: 8 };
+/** Default terrain radius in percent of map width. */
+export const defaultReach: Record<TerrainType, number> = { land: 8, sea: 26, lake: 6, forest: 11, mountains: 13, hills: 9.5, marsh: 8 };
 /** Radius around a point parent such as an inn, in sheet px. */
 export const POINT_AREA = 30;
 

@@ -12,6 +12,13 @@ const request = (body: object) => new Request("http://localhost/map-places", {
 afterEach(() => vi.restoreAllMocks());
 
 describe("map batch requests", () => {
+  it("accepts placing land through the existing feature endpoint", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    const feature = { action: "add", type: "land", x: 50, y: 50 };
+    expect((await PATCH(request({ ...selection, feature }))).status).toBe(200);
+    expect(apply).toHaveBeenCalledWith(expect.objectContaining(selection), { kind: "feature", edit: feature });
+  });
+
   it("accepts mixed items with selection only on the outer request", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     const response = await PATCH(request({ ...selection, batch: [

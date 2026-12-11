@@ -360,6 +360,24 @@ describe("feature edits", () => {
   const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
   const features = async () => (await open()).data.map?.features ?? [];
 
+  it.each([false, true])("saves editable land blobs and restores water when removed (layered: %s)", async (layered) => {
+    if (layered) await upgrade();
+    const analysis = await readFile(master, "utf8");
+    const { buildWorld, featureInput } = await import("../lib/map-gen");
+    const world = async () => buildWorld({ seed: 5, widthKm: 400, ...featureInput(await features()) });
+    await feature({ action: "add", type: "sea", x: 50, y: 50 });
+    const before = await world();
+    const id = await feature({ action: "add", type: "land", x: 50, y: 50 });
+    await feature({ action: "reach", id, reach: 10 });
+    await feature({ action: "blob", id, blob: { action: "add", x: 57, y: 50, reach: 8 } });
+    await feature({ action: "move", id, x: 51, y: 50 });
+    expect(await features()).toContainEqual({ id, type: "land", x: 51, y: 50, reach: 10, blobs: [{ x: 57, y: 50, reach: 8 }] });
+    expect((await world()).areas.water).not.toEqual(before.areas.water);
+    if (layered) expect(await readFile(master, "utf8")).toBe(analysis);
+    await feature({ action: "remove", id });
+    expect((await world()).areas.water).toEqual(before.areas.water);
+  });
+
   it("add, move, resize and remove an unnamed feature in the author file", async () => {
     await upgrade();
     const analysis = await readFile(master, "utf8");

@@ -2,26 +2,26 @@
 
 export const placeTypes = [
   "realm", "region",
-  "sea", "lake", "forest", "mountains", "hills", "marsh",
+  "land", "sea", "lake", "forest", "mountains", "hills", "marsh",
   "city", "town", "village", "port", "castle",
   "district", "inn", "temple", "building", "room",
 ] as const;
 export type PlaceType = typeof placeTypes[number];
 
 /** What an unnamed map feature can be: places that draw, with no name and no part in the story. */
-export const featureTypes = ["sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle"] as const satisfies readonly PlaceType[];
+export const featureTypes = ["land", "sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle"] as const satisfies readonly PlaceType[];
 export type FeatureType = typeof featureTypes[number];
 
 export const placeTypeLabels: Record<PlaceType, string> = {
   realm: "Realm or kingdom", region: "Region or province",
-  sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
+  land: "Land", sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
   city: "City", town: "Town", village: "Village", port: "Port", castle: "Castle",
   district: "District", inn: "Inn or tavern", temple: "Temple", building: "Building", room: "Room",
 };
 
 export const placeTypeGroups: [string, PlaceType[]][] = [
   ["Territories", ["realm", "region"]],
-  ["Terrain", ["sea", "lake", "forest", "mountains", "hills", "marsh"]],
+  ["Terrain", ["land", "sea", "lake", "forest", "mountains", "hills", "marsh"]],
   ["Settlements", ["city", "town", "village", "port", "castle"]],
   ["Inside a place", ["district", "inn", "temple", "building", "room"]],
 ];

@@ -731,7 +731,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       {editor && !city && (
         <section className="panel" aria-labelledby="map-features-heading">
           <h3 id="map-features-heading">Unnamed features</h3>
-          <p className="muted">Drag a tile onto the map, as often as you like. They are not locations. Use Road to join two places.</p>
+          <p className="muted">Drag a tile onto the map, as often as you like. Use Land to create islands, then select it to adjust Reach or add blobs. These features are not locations. Use Road to join two places.</p>
           <ul className="map-tray" role="list">
             {featureTypes.map((type) => (
               <li key={type} draggable={!edit.busy} onDragStart={(event) => startFeatureDrag(event, type)} title={`Drag ${featureName(type).toLowerCase()} onto the map`}>

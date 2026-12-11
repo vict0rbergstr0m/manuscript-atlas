@@ -31,6 +31,7 @@ export function MapDefs() {
         <g id="g-tuft"><path d="M-4 2L-5.5-3M0 2V-4M4 2L5.5-3M-6.5 2.5H6.5" stroke="#55734f" strokeWidth="1" fill="none" strokeLinecap="round" /></g>
         <g id="g-wave"><path d="M-7 0q3.5-3 7 0t7 0" fill="none" stroke="#5c878c" strokeWidth="1" strokeLinecap="round" /></g>
         <g id="g-sea"><use href="#g-wave" y="-3" /><use href="#g-wave" x="-3" y="4" /></g>
+        <g id="g-land"><path d="M-10 4Q-7-2-3-2Q-1-8 3-5Q5-3 5-1Q10-1 10 4Q5 8-1 6Q-7 8-10 4Z" fill="#d9d4a3" stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M-12 9Q-7 7-3 9M3 9Q8 7 12 9" fill="none" stroke="#5c878c" strokeWidth="1" strokeLinecap="round" /></g>
         <g id="g-lake"><ellipse rx="9" ry="5.5" fill="#a9c4c4" stroke={ink} strokeWidth="1" /></g>
         <g id="g-house"><rect x="-2.6" y="-2" width="5.2" height="4" fill="#cbb089" stroke={ink} strokeWidth=".6" /></g>
         <g id="g-keep"><path d="M-7 6V-4H-4V-7H-1.5V-4H1.5V-7H4V-4H7V6Z" fill="#b3261e" stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /><path d="M-1.8 6V2.2a1.8 1.8 0 0 1 3.6 0V6" fill={ink} /></g>

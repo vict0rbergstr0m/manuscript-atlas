@@ -76,7 +76,7 @@ function solve(input: MapInput): Solved {
   const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
-    let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16;
+    let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16, land = 0, lake = 0;
     for (const p of terr) {
       // Every blob of the place is painted with the same warp, so the nearest one (by its own reach) decides the strength: the union.
       const k = idNum(p.id) * 13.7;
@@ -90,16 +90,21 @@ function solve(input: MapInput): Solved {
       }
       if (t >= 1) continue;
       const w = 1 - t * t * (3 - 2 * t);
-      if (p.type === "sea") v -= 1.15 * w;
-      else if (p.type === "lake") v -= 0.7 * w;
+      if (p.type === "land") land = Math.max(land, w);
+      else if (p.type === "sea") v -= 1.15 * w;
+      else if (p.type === "lake") lake += 0.7 * w;
       else if (p.type === "mountains") v += 0.8 * w * (0.7 + 0.6 * fbm(x / 40, y / 40, S + 9));
       else if (p.type === "hills") v += 0.3 * w * (0.8 + 0.4 * fbm(x / 30, y / 30, S + 11));
       else if (p.type === "marsh") mw[i] = Math.max(mw[i], w);
       else fw[i] = Math.max(fw[i], w);
     }
+    // Land raises a low island through the sea; lakes can still carve water into it.
+    if (land > 0) v += (Math.max(v, 0.22) - v) * Math.min(1, land * 3);
+    v -= lake;
     if (mw[i] > 0 && v > 0) v += (0.07 - v) * Math.min(1, mw[i] * 1.5);
     e[i] = v;
   }
+  for (const p of terr.filter((p) => p.type === "land")) rule(`${p.name} raises dry ground through the sea; its reach and blobs shape the shoreline.`);
 
   // Urban outlines follow the ground, whether or not the settlement has walls.
   const outlines = new Map<string, Pt[]>();

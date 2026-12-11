@@ -11,7 +11,7 @@ export const LABEL_GROWTH = 0.15;
 export const labelScale = (zoom: number) => zoom ** (LABEL_GROWTH - 1);
 
 const worldBase: Record<PlaceType, number> = {
-  realm: 0, sea: 1, region: 1, city: 1, town: 2, port: 2, castle: 2, lake: 2, mountains: 2,
+  realm: 0, sea: 1, region: 1, land: 2, city: 1, town: 2, port: 2, castle: 2, lake: 2, mountains: 2,
   village: 3, forest: 3, hills: 3, marsh: 3, district: 4, inn: 5, temple: 5, building: 5, room: 5,
 };
 /** In a city's own view the districts come first. */

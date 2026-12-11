@@ -131,3 +131,10 @@ Seen on the author's book: Collis Regis was never placed by hand, so it got an a
 - Cities should have substantial, uneven footprints rather than thin growth or circular walls.
 - Settlements form on existing land only. They never alter elevation, raise islands, or cut inlets; coasts and rivers stay unchanged.
 - A marker dropped in water stays where the author put it. The city grows on nearby land, or shows a warning when no land is close enough. The detailed city view must not invent a circular fallback or dry ground under the marker.
+
+## Explicit land shaping
+
+- **Land** is a terrain tile in **Unnamed features**, using the same movement, Reach, extra blobs, removal and optional promotion to a named location as other terrain.
+- Land raises low ground through the sea into islands or extends existing shores, with warped edges and merged blobs. It leaves already higher ground alone rather than piling up hills.
+- Generation order does not decide which feature wins: land raises seabed, then lakes carve into it. Removing Land restores the underlying terrain.
+- Cities can grow on this explicitly created land without changing it.

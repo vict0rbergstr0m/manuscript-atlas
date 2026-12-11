@@ -211,6 +211,47 @@ describe("map-gen world", () => {
   });
 });
 
+describe("land features", () => {
+  const sea: MapPlace = { id: "sea", name: "Sea", type: "sea", x: 50, y: 50, reach: 30 };
+  const land: MapPlace = { id: "land", name: "Island", type: "land", x: 50, y: 50, reach: 8 };
+  const input = (places: MapPlace[]): MapInput => ({ seed: 5, widthKm: 400, places });
+  const wet = (g: ReturnType<typeof solveWorld>, x: number, y = 350) => g.water[g.mesh.del.find(x, y)];
+
+  it("raises an island in deep sea without adding hills or changing distant terrain", () => {
+    const base = solveWorld(input([sea])), island = solveWorld(input([sea, land]));
+    expect(wet(base, 500)).toBe(1);
+    expect(wet(island, 500)).toBe(0);
+    expect(wet(island, 380)).toBe(1);
+    expect(island.e[island.mesh.del.find(380, 350)]).toBe(base.e[base.mesh.del.find(380, 350)]);
+    expect(island.world.areas.hill).toEqual(["", "", ""]);
+    expect(island.e).toEqual(solveWorld(input([land, sea])).e);
+    expect(solveWorld(input([land])).e).toEqual(solveWorld(input([])).e);
+  });
+
+  it("uses reach and overlapping blobs to grow connected land", () => {
+    const small = solveWorld(input([sea, { ...land, reach: 2 }]));
+    const large = solveWorld(input([sea, { ...land, reach: 12 }]));
+    expect([...large.water].filter((v) => !v).length).toBeGreaterThan([...small.water].filter((v) => !v).length);
+    const shaped = solveWorld(input([sea, { ...land, blobs: [{ x: 57, y: 50, reach: 8 }] }]));
+    expect(wet(shaped, 535)).toBe(0);
+    expect(wet(shaped, 570)).toBe(0);
+    expect(wet(solveWorld(input([sea, land])), 570)).toBe(1);
+  });
+
+  it("allows lakes within islands and cities on land without cities raising the terrain", () => {
+    const lake: MapPlace = { id: "lake", name: "Lake", type: "lake", x: 50, y: 50, reach: 2 };
+    const island = { ...land, reach: 12 };
+    const withLake = solveWorld(input([sea, island, lake]));
+    expect(wet(withLake, 500)).toBe(1);
+    expect(wet(withLake, 540)).toBe(0);
+    expect(withLake.e).toEqual(solveWorld(input([lake, island, sea])).e);
+    const base = solveWorld(input([sea, island]));
+    const city = solveWorld(input([sea, island, { id: "city", name: "City", type: "city", x: 50, y: 50 }]));
+    expect(city.e).toEqual(base.e);
+    expect(city.outlines.has("city")).toBe(true);
+  });
+});
+
 describe("map-gen city", () => {
   it("cuts one gate per road that reaches a walled city", () => {
     const inp = sample(), w = buildWorld(inp), n = w.roads.filter((r) => r.fromId === "vell" || r.toId === "vell").length;

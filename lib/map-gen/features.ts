@@ -7,7 +7,7 @@ export function featureInput(features: MapFeature[] = [], endpoint: (id: string)
   const places: MapPlace[] = [], roads: MapRoad[] = [];
   for (const feature of features) {
     if (feature.type === "road") roads.push({ id: feature.id, fromId: own.has(feature.fromId) ? feature.fromId : endpoint(feature.fromId), toId: own.has(feature.toId) ? feature.toId : endpoint(feature.toId) });
-    else places.push({ id: feature.id, name: `an unnamed ${feature.type}`, type: feature.type, x: feature.x, y: feature.y, ...(feature.reach !== undefined ? { reach: feature.reach } : {}), ...(feature.blobs?.length ? { blobs: feature.blobs } : {}), unnamed: true });
+    else places.push({ id: feature.id, name: feature.type === "land" ? "an unnamed landform" : `an unnamed ${feature.type}`, type: feature.type, x: feature.x, y: feature.y, ...(feature.reach !== undefined ? { reach: feature.reach } : {}), ...(feature.blobs?.length ? { blobs: feature.blobs } : {}), unnamed: true });
   }
   return { places, roads };
 }
