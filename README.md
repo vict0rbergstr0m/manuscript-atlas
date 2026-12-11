@@ -59,7 +59,7 @@ The upgrade copies the master to `history/` and then keeps three files side by s
 | `manuscript.author.json` | you | your edits, watch words, the map, place descriptions, character map overrides |
 | `manuscript.json` | the app, when you apply an AI run | the analysis |
 
-The app combines them when it loads the project, and your values win. Your edits, plot organization, map pins, the map image, and place descriptions are saved to the author file (a new category is also added to the setup file); the app does not rewrite the master. A broken reference is listed under **Project data notes** on the overview instead of stopping the project from opening, and an edit whose record disappeared stays in the author file.
+The app combines them when it loads the project, and your values win. Your edits, plot organization, map positions and settings, and place descriptions are saved to the author file (a new category is also added to the setup file); the app does not rewrite the master. A broken reference is listed under **Project data notes** on the overview instead of stopping the project from opening, and an edit whose record disappeared stays in the author file.
 
 The upgrade can also protect glossary entries, plot tags, and place aliases as your own, because an older master does not record who wrote them. AI runs need the upgraded layout. Change the chapter list and categories in **Project settings**. To undo an upgrade, copy the backup over the master and delete the two new files.
 
@@ -314,20 +314,9 @@ Use scene IDs defined in the same manuscript.
 
 The overview shows the timeline, then the map, then the character network, and all three follow the same chapter. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
 
-Open your master JSON, and under **Map** use **Upload map** to pick a PNG, JPEG, or WebP. The atlas copies the image beside that master and updates its `map.image` reference. Image replacement keeps the previous file available. You can also set `map.image` directly to a filename beside the master. Labels drawn into a background image are visible at every chapter cutoff.
+The map is drawn for you. Give each location a type (sea, forest, city, inn and so on), place it, and the atlas generates coasts, rivers, roads, walls and icons from those inputs alone. Only the seed, the map width in kilometres, and each location's type, parent, position and reach are saved; the drawing is never stored. An old `map.image` is ignored.
 
-Use **Edit locations** to see a single list of placed and unplaced locations. Drag a location onto the map to place or move its pin. You can also select a place, click its position or enter coordinates, and choose **Save location**. Clicking a placed location centers it on the map. On a touch screen, swiping up or down over the map scrolls the page until you zoom in. This list includes places from existing scene labels, even when no pins have been added.
+Open your master JSON, and under **Map** the **Locations** list shows every location, nested like the Locations page, as placed, auto-placed or not placed. A location with no type shows **Needs a type** with a picker, and cannot be placed until it has one. Drag a location onto the map to place it, or drag a marker already on the map to move it. A location inside another stays inside it, and dropping a district, inn or temple with no parent near a city or town makes it part of that city or town. For terrain, select it and set its **Reach**. **Map settings** holds the width in kilometres (400 by default) and **New terrain noise**; **What the rules did** explains the result and warns about problems. **New location** adds a location with a type and a parent. Setting types and adding locations need an upgraded project. On a touch screen, swiping up or down over the map scrolls the page until you zoom in.
 
-Saved pins live in `map.locations` with an `id`, `name`, and `x` and `y` percentages measured from the top left. Placing a known location also links matching scenes that have no pin assigned. The reading map still shows only places established through the selected chapter.
+Saved locations live in `map.locations` with an `id`, `name`, `x` and `y` percentages measured from the top left, and optional `type`, `parentId` and `reach` (terrain radius in percent of the width). `map.seed` and `map.widthKm` hold the settings. Placing a known location also links matching scenes that have no pin assigned. The map currently shows every typed location, whatever the chapter.
 
-Set a scene’s `locationId` to place its cast. A chapter’s optional `primaryLocationId` labels its main setting. Use the chapter’s `characterLocations` sparingly to override its scene evidence, keyed by character ID.
-
-```json
-{
-  "mara": { "status": "at", "locationId": "harbor-office" },
-  "ivo": { "status": "unknown" },
-  "nell": { "status": "hidden" }
-}
-```
-
-An `at` override confirms a new location. An `unknown` override keeps the last confirmed location visible in gray, when one exists. A `hidden` override omits the character for that chapter while keeping their location history.

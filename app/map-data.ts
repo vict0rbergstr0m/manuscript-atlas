@@ -1,24 +1,41 @@
 import { characterLooks, type Look } from "../lib/character-colors";
 import { buildPlaces, describePlace } from "../lib/places";
-import { bundledDemo, scenesInChapter, type Manuscript } from "../lib/manuscript";
+import { placeTree } from "../lib/place-tree";
+import { scenesInChapter, type Manuscript } from "../lib/manuscript";
+import { mappedPlaceId } from "../lib/schema/place-names";
+import type { PlaceType } from "../lib/schema/place-types";
 import { fullName } from "../lib/schema/titles";
 
-type Location = NonNullable<Manuscript["map"]>["locations"][number];
-/** A location with a pin. */
-export type Place = Location & { x: number; y: number };
-export const pinned = (location: Location): location is Place => location.x !== undefined && location.y !== undefined;
 export type FileEditor = { manuscript: string; revision: string };
 export type PlaceDetails = ReturnType<typeof describePlace>;
-export type CatalogPlace = PlaceDetails & { pin?: Place };
-export type MapEditor = FileEditor & { locations: CatalogPlace[] };
+/** What the map page may change. `records` is false for projects that are not upgraded yet: they cannot set types or add locations. */
+export type MapEditor = FileEditor & { records: boolean };
+/** A place as the map's list shows it, nested like the Locations page. Positions are percentages; IDs are place page IDs. */
+export type MapListPlace = {
+  id: string; name: string; href: string; depth: number;
+  /** Missing for a place that so far only comes from scene labels. */
+  locationId?: string;
+  type?: PlaceType; parentId?: string;
+  x?: number; y?: number; reach?: number;
+};
 
-export function buildMapEditor(data: Manuscript, catalog: ReturnType<typeof buildPlaces>, file: FileEditor): MapEditor {
-  const pins = new Map(data.map?.locations.filter(pinned).map((pin) => [pin.id, pin]));
-  const locations = [...catalog.places.values()].map((place) => ({
-    ...describePlace(data, place), pin: place.mapLocationId ? pins.get(place.mapLocationId) : undefined,
-  })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  return { ...file, locations };
+/** Every place, each followed by what lies inside it, with the map fields of its location. */
+export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buildPlaces>): MapListPlace[] {
+  const tree = placeTree(new Map([...catalog.places].map(([id, { name }]) => [id, { id, name }])), data.map?.locations);
+  const locations = new Map((data.map?.locations ?? []).map((location) => [mappedPlaceId(location.id), location]));
+  return tree.order().map((id) => {
+    const place = catalog.places.get(id)!, location = locations.get(id);
+    return {
+      id, name: place.name, href: `/places/${id}`, depth: tree.ancestors(id).length,
+      ...(location ? { locationId: location.id } : {}),
+      ...(tree.type(id) ? { type: tree.type(id) } : {}),
+      ...(tree.parent(id) ? { parentId: tree.parent(id) } : {}),
+      ...(location?.x !== undefined && location.y !== undefined ? { x: location.x, y: location.y } : {}),
+      ...(location?.reach !== undefined ? { reach: location.reach } : {}),
+    };
+  });
 }
+
 type Source = { chapterId: string; chapterNumber: number; sceneId?: string; sceneTitle?: string };
 type KnownPlace = { locationId: string; source: Source };
 export type CharacterPosition = {
@@ -28,9 +45,8 @@ export type CharacterPosition = {
   short: string;
   look: Look;
   status: "known" | "last-known" | "unplaced";
-  /** Set when the location has a pin. */
-  place?: Place;
-  /** The location's name, pinned or not. */
+  /** The location the character was last at, if any. */
+  locationId?: string;
   placeName?: string;
   source: Source;
 };
@@ -39,11 +55,8 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
   const map = data.map ?? { locations: [] };
   const looks = characterLooks(data, filename);
   const places = new Map(map.locations.map((place) => [place.id, place]));
-  const pins = map.locations.filter(pinned);
-  const pinsById = new Map(pins.map((pin) => [pin.id, pin]));
   const appearances = new Map<string, Source>();
   const lastKnown = new Map<string, KnownPlace>();
-  const revealedPlaces = new Set<string>();
 
   const frames = data.chapters.map((chapter, index) => {
     const source = { chapterId: chapter.id, chapterNumber: index + 1 };
@@ -56,7 +69,6 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       const sceneSource = { ...source, sceneId: scene.id, sceneTitle: scene.title };
       const locationId = scene.locationId ?? catalog.scenes.get(scene.id)?.mapLocationId;
       if (locationId) {
-        revealedPlaces.add(locationId);
         chapterPlaces.add(locationId);
       }
       for (const id of scene.characterIds) {
@@ -66,7 +78,6 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       }
     }
 
-    if (chapter.primaryLocationId) revealedPlaces.add(chapter.primaryLocationId);
     for (const [id, override] of Object.entries(chapter.characterLocations ?? {})) {
       if (override.status === "hidden") {
         hidden.add(id);
@@ -76,7 +87,6 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       if (override.status === "at") {
         latest.set(id, override.locationId);
         lastKnown.set(id, { locationId: override.locationId, source });
-        revealedPlaces.add(override.locationId);
       } else {
         latest.set(id, undefined);
       }
@@ -91,7 +101,7 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       characters.push({
         id, name: fullName(character), short: character.name.split(/\s+/)[0], look: looks[id],
         status: latest.get(id) ? "known" : confirmed ? "last-known" : "unplaced",
-        place: confirmed && pinsById.get(confirmed.locationId),
+        locationId: confirmed?.locationId,
         placeName: confirmed && places.get(confirmed.locationId)?.name,
         source: confirmed?.source ?? appearance,
       });
@@ -103,19 +113,16 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       title: chapter.title,
       number: index + 1,
       settings: settings.map((id) => places.get(id)!.name),
-      places: pins.filter(({ id }) => revealedPlaces.has(id)),
       characters,
     };
   });
 
-  const demo = filename === bundledDemo.value;
   const placeDetails = Object.fromEntries([...catalog.places.values()].flatMap((place) => {
-    if (!place.mapLocationId) return [];
     const details = describePlace(data, place);
     // The reading map only needs descriptions that have a release chapter.
-    return [[place.mapLocationId, { ...details, note: details.visibleFrom ? details.note : undefined }]];
+    return [[place.id, { ...details, note: details.visibleFrom ? details.note : undefined }]];
   }));
-  return { frames, placeDetails, demo, configured: Boolean(map.image || pins.length), image: map.image && !demo ? `/map-image?${new URLSearchParams({ manuscript: filename, image: map.image })}` : null };
+  return { frames, placeDetails };
 }
 
 export type MapModel = ReturnType<typeof buildMap>;

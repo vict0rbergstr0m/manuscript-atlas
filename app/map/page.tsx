@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
-import { editing as editingFor } from "../../lib/editing";
 import { requireManuscript } from "../../lib/manuscript";
 import { buildPlaces } from "../../lib/places";
-import { buildMap, buildMapEditor } from "../map-data";
-import { MapView } from "./map-view";
+import { buildMap, buildMapPlaces } from "../map-data";
+import { MapWorkspace } from "./map-workspace";
 
 export const metadata: Metadata = { title: "Map" };
 export const dynamic = "force-dynamic";
 
 export default async function MapPage({ searchParams }: PageProps<"/map">) {
-  const [{ data, filename, revision }, query] = await Promise.all([requireManuscript(), searchParams]);
+  const [{ data, filename, revision, layers }, query] = await Promise.all([requireManuscript(), searchParams]);
   const catalog = buildPlaces(data);
-  const map = buildMap(data, filename, catalog);
-  const editor = revision ? buildMapEditor(data, catalog, { manuscript: filename, revision }) : undefined;
   const chapter = data.chapters.find(({ id }) => id === query.chapter)?.id ?? data.chapters[0]?.id;
   const place = typeof query.place === "string" ? query.place : undefined;
+  // Only a project you can write to is editable; types and new locations also need the upgraded layout.
+  const editor = revision ? { manuscript: filename, revision, records: Boolean(layers) } : undefined;
 
   return (
     <div className="wide">
@@ -22,7 +21,9 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         <h1>Map</h1>
       </header>
       <section className="map-section" aria-label="Map">
-        <MapView key={JSON.stringify([filename, chapter, place])} model={map} editor={editor} initialChapter={chapter} highlightedPlace={place} />
+        <MapWorkspace key={JSON.stringify([filename, chapter, place])} model={buildMap(data, filename, catalog)}
+          places={buildMapPlaces(data, catalog)} seed={data.map?.seed} widthKm={data.map?.widthKm}
+          editor={editor} initialChapter={chapter} highlightedPlace={place} />
       </section>
     </div>
   );

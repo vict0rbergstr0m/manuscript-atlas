@@ -535,46 +535,90 @@
   "map": {
     "locations": [
       {
+        "id": "gull-sound",
+        "name": "Gull Sound",
+        "type": "sea",
+        "x": 4,
+        "y": 52,
+        "reach": 30
+      },
+      {
+        "id": "lantern-harbor",
+        "name": "Lantern Harbor",
+        "type": "port",
+        "x": 42,
+        "y": 50
+      },
+      {
         "id": "harbor-office",
         "name": "Harbor Office",
-        "x": 42,
+        "type": "building",
+        "parentId": "lantern-harbor",
+        "x": 40,
         "y": 54
-      },
-      {
-        "id": "tidal-flats",
-        "name": "Tidal Flats",
-        "x": 66,
-        "y": 75
-      },
-      {
-        "id": "north-lighthouse",
-        "name": "North Lighthouse",
-        "x": 78,
-        "y": 24
-      },
-      {
-        "id": "pilots-hall",
-        "name": "Pilots’ Hall",
-        "x": 62,
-        "y": 47
       },
       {
         "id": "harbor-gate",
         "name": "Harbor Gate",
-        "x": 26,
-        "y": 44
+        "type": "building",
+        "parentId": "lantern-harbor",
+        "x": 37,
+        "y": 48
       },
       {
-        "id": "east-quay",
-        "name": "East Quay",
-        "x": 48,
-        "y": 72
+        "id": "pilots-hall",
+        "name": "Pilots’ Hall",
+        "type": "building",
+        "parentId": "lantern-harbor",
+        "x": 46,
+        "y": 47
       },
       {
         "id": "council-chamber",
         "name": "Council Chamber",
-        "x": 30,
-        "y": 22
+        "type": "building",
+        "parentId": "lantern-harbor",
+        "x": 43,
+        "y": 43
+      },
+      {
+        "id": "east-quay",
+        "name": "East Quay",
+        "type": "district",
+        "parentId": "lantern-harbor",
+        "x": 47,
+        "y": 55
+      },
+      {
+        "id": "tidal-flats",
+        "name": "Tidal Flats",
+        "type": "marsh",
+        "x": 66,
+        "y": 75,
+        "reach": 9
+      },
+      {
+        "id": "north-lighthouse",
+        "name": "North Lighthouse",
+        "type": "village",
+        "x": 78,
+        "y": 24
+      },
+      {
+        "id": "reedwood",
+        "name": "Reedwood",
+        "type": "forest",
+        "x": 70,
+        "y": 48,
+        "reach": 10
+      },
+      {
+        "id": "cold-hills",
+        "name": "Cold Hills",
+        "type": "hills",
+        "x": 62,
+        "y": 24,
+        "reach": 9
       }
     ]
   },

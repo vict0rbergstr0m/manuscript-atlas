@@ -165,7 +165,6 @@ describe("edits after upgrading", () => {
       .find(({ name }) => name === "Counting house")!;
     await save({ kind: "place", id: counting.id, x: 1, y: 2 });
     await save({ kind: "place-description", id: "map-quay", description: "" });
-    await save({ kind: "image", bytes: Buffer.from("png"), extension: "png" });
 
     expect(await readFile(master, "utf8")).toBe(analysis);
     const author = await json("book.author.json");
@@ -182,7 +181,6 @@ describe("edits after upgrading", () => {
       { id: counting.id, name: "Counting house", x: 1, y: 2 },
     ]);
     expect(data.scenes[1].locationId).toBe(counting.id);
-    expect(data.map?.image).toMatch(/^book-map-.*\.png$/);
     expect(data.placeDetails).toBeUndefined();
   });
 
@@ -199,5 +197,61 @@ describe("edits after upgrading", () => {
     const { revision } = await open();
     await writeFile(path.join(temporary, "Atlas", "book.author.json"), JSON.stringify({ schemaVersion: 2 }));
     await expect(saveManuscriptEdit(master, revision!, { kind: "location", id: "quay", x: 1, y: 1 })).rejects.toThrow("changed");
+  });
+});
+
+describe("map edits", () => {
+  const saved = async (change: Parameters<typeof saveManuscriptEdit>[2]) => saveManuscriptEdit(master, (await open()).revision!, change);
+  const location = async (id: string) => (await open()).data.map?.locations.find((entry) => entry.id === id);
+
+  it("keep the reach, settings and position in the author file of an upgraded project", async () => {
+    await upgrade();
+    const analysis = await readFile(master, "utf8");
+    await saved({ kind: "location", id: "quay", x: 50, y: 60 });
+    await saved({ kind: "reach", id: "map-quay", reach: 12 });
+    await saved({ kind: "map-settings", seed: 7 });
+    await saved({ kind: "map-settings", widthKm: 250 });
+    expect(await readFile(master, "utf8")).toBe(analysis);
+    expect((await json("book.author.json")).map).toMatchObject({ seed: 7, widthKm: 250, locations: [{ id: "quay", x: 50, y: 60, reach: 12 }] });
+    expect((await open()).data.map).toMatchObject({ seed: 7, widthKm: 250 });
+    expect(await location("quay")).toMatchObject({ x: 50, y: 60, reach: 12 });
+
+    await saved({ kind: "reach", id: "map-quay", reach: null });
+    await saved({ kind: "unplace", id: "map-quay" });
+    const quay = await location("quay");
+    expect(quay).toEqual({ id: "quay", name: "The Quay" });
+    // Placing again keeps the place; the map settings stay.
+    await saved({ kind: "place", id: "map-quay", x: 5, y: 6 });
+    expect(await location("quay")).toMatchObject({ x: 5, y: 6 });
+    expect((await open()).data.map).toMatchObject({ seed: 7, widthKm: 250 });
+  });
+
+  it("put a place inside another while placing it, and promote a place of scene labels", async () => {
+    await upgrade();
+    const { buildPlaces } = await import("../lib/places");
+    const counting = [...buildPlaces((await open()).data).places.values()].find(({ name }) => name === "Counting house")!;
+    expect(counting.mapLocationId).toBeUndefined();
+    await saved({ kind: "place", id: counting.id, x: 51, y: 61, parentId: "map-quay" });
+    expect(await location(counting.id)).toMatchObject({ x: 51, y: 61, parentId: "quay" });
+    expect((await open()).layers?.warnings).toEqual([]);
+    await expect(saved({ kind: "place", id: "map-quay", x: 1, y: 1, parentId: counting.id })).rejects.toThrow("inside itself");
+  });
+
+  it("refuse reach and removal for a place that is not on the map yet", async () => {
+    await upgrade();
+    const { buildPlaces } = await import("../lib/places");
+    const counting = [...buildPlaces((await open()).data).places.values()].find(({ name }) => name === "Counting house")!;
+    await expect(saved({ kind: "reach", id: counting.id, reach: 5 })).rejects.toThrow("not on the map");
+    await expect(saved({ kind: "unplace", id: counting.id })).rejects.toThrow("not on the map");
+  });
+
+  it("work in a master that is not upgraded, except for parents", async () => {
+    await saved({ kind: "location", id: "quay", x: 50, y: 60 });
+    await saved({ kind: "reach", id: "map-quay", reach: 9 });
+    await saved({ kind: "map-settings", seed: 3, widthKm: 120 });
+    expect((await json("book.json")).map).toMatchObject({ seed: 3, widthKm: 120, locations: [{ id: "quay", x: 50, y: 60, reach: 9 }] });
+    await saved({ kind: "unplace", id: "map-quay" });
+    expect(await location("quay")).toEqual({ id: "quay", name: "The Quay", reach: 9 });
+    await expect(saved({ kind: "place", id: "map-quay", x: 1, y: 2, parentId: "map-quay" })).rejects.toThrow("Upgrade");
   });
 });

@@ -16,12 +16,17 @@ import { titleTerms } from "./schema/titles";
 export { ManuscriptEditError };
 
 export type ManuscriptChange =
-  | { kind: "image"; bytes: Buffer; extension: string }
   | { kind: "portrait"; id: string; bytes: Buffer; extension: string }
   /** A null colour or portrait goes back to having none of your own. */
   | { kind: "look"; id: string; color?: string | null; portrait?: null }
-  | { kind: "location"; id: string; x: number; y: number }
-  | { kind: "place"; id: string; x: number; y: number }
+  /** A position on the map. `parentId` (a place page ID) also puts the place inside another, in the same save. */
+  | { kind: "location"; id: string; x: number; y: number; parentId?: string }
+  | { kind: "place"; id: string; x: number; y: number; parentId?: string }
+  /** Takes a place off the map. */
+  | { kind: "unplace"; id: string }
+  /** How far a terrain place reaches, in percent of the map's width; null goes back to the default. */
+  | { kind: "reach"; id: string; reach: number | null }
+  | { kind: "map-settings"; seed?: number; widthKm?: number }
   | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
   | { kind: "plot"; id: string; category: string; characterIds: string[] }
   /** The author's watch words and ignored words for the prose statistics. */
@@ -39,6 +44,7 @@ export function imageExtension(bytes: Buffer) {
 }
 
 function placeLocation(master: Manuscript, change: Extract<ManuscriptChange, { kind: "location" | "place" }>) {
+  if (change.parentId) throw new ManuscriptEditError("Upgrade the project to edit it.");
   const map = master.map ?? { locations: [] };
   const entry = change.kind === "place" ? buildPlaces(master).places.get(change.id) : undefined;
   const locationId = change.kind === "location" ? change.id : entry?.mapLocationId;
@@ -56,6 +62,20 @@ function placeLocation(master: Manuscript, change: Extract<ManuscriptChange, { k
     for (const scene of entry.scenes) scene.locationId ??= locationId ?? entry.id;
   }
   master.map = map;
+}
+
+/** The map location of a place that is already one. */
+function mappedLocation(master: Manuscript, placeId: string) {
+  const id = buildPlaces(master).places.get(placeId)?.mapLocationId;
+  const location = master.map?.locations.find((entry) => entry.id === id);
+  if (!location) throw new ManuscriptEditError("This place is not on the map yet.");
+  return location;
+}
+
+function mapSettings(master: Manuscript, { seed, widthKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
+  master.map = { ...(master.map ?? { locations: [] }) };
+  if (seed !== undefined) master.map.seed = seed;
+  if (widthKm !== undefined) master.map.widthKm = widthKm;
 }
 
 function organizePlot(master: Manuscript, change: Extract<ManuscriptChange, { kind: "plot" }>) {
@@ -88,10 +108,10 @@ function updatePlaceDescription(master: Manuscript, change: Extract<ManuscriptCh
 
 const conflict = "The project files changed. Refresh the atlas and try again.";
 
-async function writeImage(masterPath: string, change: Extract<ManuscriptChange, { kind: "image" | "portrait" }>) {
+async function writeImage(masterPath: string, change: Extract<ManuscriptChange, { kind: "portrait" }>) {
   const stem = path.basename(masterPath, path.extname(masterPath))
     .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";
-  const name = `${stem}-${change.kind === "image" ? "map" : "portrait"}-${randomUUID()}.${change.extension}`;
+  const name = `${stem}-portrait-${randomUUID()}.${change.extension}`;
   const destination = path.join(path.dirname(masterPath), name);
   const file = await open(destination, "wx");
   try {
@@ -120,10 +140,16 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
       organizePlot(master, change);
     } else if (change.kind === "place-description") {
       updatePlaceDescription(master, change);
-    } else if (change.kind === "image") {
-      const image = await writeImage(sourcePath, change);
-      uploadedPath = image.destination;
-      master.map = { ...(master.map ?? { locations: [] }), image: image.name };
+    } else if (change.kind === "unplace") {
+      const location = mappedLocation(master, change.id);
+      delete location.x;
+      delete location.y;
+    } else if (change.kind === "reach") {
+      const location = mappedLocation(master, change.id);
+      if (change.reach === null) delete location.reach;
+      else location.reach = change.reach;
+    } else if (change.kind === "map-settings") {
+      mapSettings(master, change);
     } else {
       placeLocation(master, change);
     }
@@ -148,11 +174,10 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
   let saved = false;
   let result: string | undefined;
   try {
-    if (change.kind === "image" || change.kind === "portrait") {
+    if (change.kind === "portrait") {
       const image = await writeImage(sourcePath, change);
       uploadedPath = image.destination;
-      applyAuthorEdit(layers, change.kind === "image" ? { kind: "image-name", image: image.name }
-        : { kind: "look", id: change.id, portrait: image.name });
+      applyAuthorEdit(layers, { kind: "look", id: change.id, portrait: image.name });
     } else {
       result = applyAuthorEdit(layers, change);
     }

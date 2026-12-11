@@ -233,8 +233,12 @@ function applyAuthorData(data: Manuscript, author: Author, provenance: Provenanc
     const locations = new Map([...data.map?.locations ?? [], ...author.map?.locations ?? []]
       .map((location) => [location.id, { ...location }]));
     const image = author.map?.image ?? data.map?.image;
+    const seed = author.map?.seed ?? data.map?.seed;
+    const widthKm = author.map?.widthKm ?? data.map?.widthKm;
     data.map = {
       ...(image ? { image } : {}),
+      ...(seed !== undefined ? { seed } : {}),
+      ...(widthKm !== undefined ? { widthKm } : {}),
       locations: addRecords([...locations.values()], added.locations, "location", provenance, warnings),
     };
   }

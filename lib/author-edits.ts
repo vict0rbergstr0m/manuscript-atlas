@@ -3,6 +3,7 @@ import type { ManuscriptChange } from "./manuscript-edits";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
+import { mappedPlaceId } from "./schema/place-names";
 import { sameValue } from "./schema/merge";
 
 export { ManuscriptEditError };
@@ -13,6 +14,8 @@ function override({ author }: Layers, key: string, field: string, value: unknown
 }
 
 function placeLocation(layers: Layers, change: Extract<ManuscriptChange, { kind: "location" | "place" }>) {
+  // The parent goes first: it may promote the place to a location, which the position then finds.
+  if (change.parentId) applyRecordEdit(layers, { type: "set", key: `place:${change.kind === "place" ? change.id : mappedPlaceId(change.id)}`, values: { parentId: change.parentId } });
   const { view, analysis, author } = layers;
   const entry = change.kind === "place" ? buildPlaces(view).places.get(change.id) : undefined;
   const locationId = change.kind === "location" ? change.id : entry?.mapLocationId;
@@ -40,6 +43,43 @@ function placeLocation(layers: Layers, change: Extract<ManuscriptChange, { kind:
     if (scene.locationId) continue;
     override(layers, `scene:${scene.id}`, "locationId", id, analysis.scenes.find((other) => other.id === scene.id)?.locationId);
   }
+}
+
+/** The author's map entry for a location, made when there is none. Only a map entry that is the author's own can hold a position or reach. */
+function ownLocation(layers: Layers, placeId: string) {
+  const { view, author } = layers;
+  const id = buildPlaces(view).places.get(placeId)?.mapLocationId;
+  const location = view.map?.locations.find((entry) => entry.id === id);
+  if (!location) throw new ManuscriptEditError("This place is not on the map yet.");
+  const added = author.added.locations.find((entry) => entry.id === location.id);
+  if (added) return added as Record<string, unknown>;
+  author.map ??= { locations: [] };
+  let pin = author.map.locations.find((entry) => entry.id === location.id);
+  if (!pin) author.map.locations.push(pin = { id: location.id, name: location.name });
+  return pin as Record<string, unknown>;
+}
+
+function unplace(layers: Layers, id: string) {
+  const own = ownLocation(layers, id);
+  delete own.x;
+  delete own.y;
+  const edits = layers.author.overrides?.[`location:${own.id}`];
+  if (edits) {
+    delete edits.x;
+    delete edits.y;
+  }
+}
+
+function setReach(layers: Layers, id: string, reach: number | null) {
+  const own = ownLocation(layers, id);
+  if (reach === null) delete own.reach;
+  else own.reach = reach;
+}
+
+function setMapSettings({ author }: Layers, { seed, widthKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
+  author.map ??= { locations: [] };
+  if (seed !== undefined) author.map.seed = seed;
+  if (widthKm !== undefined) author.map.widthKm = widthKm;
 }
 
 function organizePlot(layers: Layers, change: Extract<ManuscriptChange, { kind: "plot" }>) {
@@ -103,8 +143,7 @@ function updateLook({ view, author }: Layers, change: { id: string; color?: stri
 
 /** Records a UI edit in the author's own files. */
 export function applyAuthorEdit(layers: Layers, change:
-  Exclude<ManuscriptChange, { kind: "image" | "portrait" | "look" }>
-  | { kind: "image-name"; image: string }
+  Exclude<ManuscriptChange, { kind: "portrait" | "look" }>
   | { kind: "look"; id: string; color?: string | null; portrait?: string | null }) {
   if (change.kind === "words") updateWords(layers, change);
   else if (change.kind === "look") updateLook(layers, change);
@@ -118,7 +157,8 @@ export function applyAuthorEdit(layers: Layers, change:
   else if (change.kind === "place-description") {
     setPlaceDescription(layers, change.id, change.description, change.visibleFromChapterId);
   } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
-  else if (change.kind === "image-name") {
-    layers.author.map = { ...(layers.author.map ?? { locations: [] }), image: change.image };
-  } else placeLocation(layers, change);
+  else if (change.kind === "unplace") unplace(layers, change.id);
+  else if (change.kind === "reach") setReach(layers, change.id, change.reach);
+  else if (change.kind === "map-settings") setMapSettings(layers, change);
+  else placeLocation(layers, change);
 }

@@ -18,7 +18,12 @@ export const placeDescriptionSchema = z.object({
 });
 
 export const mapSchema = z.object({
+  /** An uploaded map image. The generated map replaced it; old files still load and the name is ignored. */
   image: z.string().refine((name) => Boolean(mapImageContentType(name))).optional(),
+  /** Seeds the terrain noise of the generated map. */
+  seed: z.number().int().optional(),
+  /** How wide the map is in kilometres. */
+  widthKm: z.number().positive().optional(),
   locations: z.array(z.object({
     id: recordId,
     name: z.string().trim().min(1),
@@ -31,6 +36,8 @@ export const mapSchema = z.object({
     type: z.enum(placeTypes).optional(),
     /** The location this one lies inside, such as a tavern in a district in a city. */
     parentId: recordId.optional(),
+    /** For terrain: how far it reaches, as a percentage of the map's width. */
+    reach: z.number().min(0).max(100).optional(),
   })),
 });
 

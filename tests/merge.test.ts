@@ -178,3 +178,29 @@ describe("nested places", () => {
     opens(data);
   });
 });
+
+describe("generated map fields", () => {
+  const map = (extra: object) => ({ map: { locations: [{ id: "quay", name: "The Quay", x: 10, y: 20, reach: 14 }], ...extra } });
+
+  it("carries the author's seed, width and reach into the view", () => {
+    const { data, warnings } = layers({ author: map({ seed: 42, widthKm: 90 }) });
+    expect(data.map).toMatchObject({ seed: 42, widthKm: 90 });
+    expect(data.map?.locations.find(({ id }) => id === "quay")).toMatchObject({ x: 10, y: 20, reach: 14 });
+    expect(warnings).toEqual([]);
+    opens(data);
+  });
+
+  it("lets the author's values win over the master's and keeps the master's when the author has none", () => {
+    const own = layers({ author: map({ seed: 42 }), analysis: (analysis) => { analysis.map = { locations: [], seed: 5, widthKm: 300 }; } });
+    expect(own.data.map).toMatchObject({ seed: 42, widthKm: 300 });
+    const none = layers({ analysis: (analysis) => { analysis.map = { locations: [], seed: 5 }; } });
+    expect(none.data.map?.seed).toBe(5);
+  });
+
+  it("keeps the reach of an added location and rejects a reach outside 0 to 100", () => {
+    const { data } = layers({ author: { added: { locations: [{ id: "a-wood", name: "Wood", type: "forest", reach: 8 }] } } });
+    expect(data.map?.locations.find(({ id }) => id === "a-wood")).toMatchObject({ type: "forest", reach: 8 });
+    expect(authorSchema.safeParse({ schemaVersion: 2, map: { locations: [{ id: "quay", name: "Q", reach: 101 }] } }).success).toBe(false);
+    expect(authorSchema.safeParse({ schemaVersion: 2, map: { widthKm: 0, locations: [] } }).success).toBe(false);
+  });
+});
