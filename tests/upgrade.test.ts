@@ -344,6 +344,9 @@ describe("feature edits", () => {
   });
 
   it("add and remove a road, and drop the roads of a removed feature", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
     await upgrade();
     const a = await feature({ action: "add", type: "town", x: 10, y: 10 });
     const b = await feature({ action: "add", type: "village", x: 50, y: 50 });
@@ -360,6 +363,9 @@ describe("feature edits", () => {
   });
 
   it("make a feature a location in one save, keeping its roads", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
     await upgrade();
     const id = await feature({ action: "add", type: "forest", x: 40, y: 60 });
     await feature({ action: "reach", id, reach: 12 });
@@ -371,6 +377,21 @@ describe("feature edits", () => {
     expect(placeId).toContain(made.id);
     expect(data.map!.features).toEqual([expect.objectContaining({ type: "road", fromId: made.id, toId: "quay" })]);
     await expect(saved({ kind: "feature", edit: { action: "promote", id, name: "Again" } })).rejects.toThrow("no longer");
+  });
+
+  it.each([false, true])("rejects unroutable road edits without saving (layered: %s)", async (layered) => {
+    if (layered) await upgrade();
+    const sea = await feature({ action: "add", type: "sea", x: 50, y: 50 });
+    const village = await feature({ action: "add", type: "village", x: 90, y: 50 });
+    const before = await open();
+    for (const [fromId, toId] of [[sea, village], [village, sea]]) {
+      await expect(saved({ kind: "feature", edit: { action: "road", fromId, toId } })).rejects.toThrow("No land route");
+    }
+    await expect(saved({ kind: "batch", changes: [
+      { kind: "feature", edit: { action: "road", fromId: sea, toId: village } },
+    ] })).rejects.toThrow("No land route");
+    expect((await open()).revision).toBe(before.revision);
+    expect((await features()).filter(({ type }) => type === "road")).toEqual([]);
   });
 
   it("move and remove a feature that was in the master before the upgrade", async () => {

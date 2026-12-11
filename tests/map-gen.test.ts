@@ -1,6 +1,6 @@
 import { polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
-import { allowedArea, buildCity, buildWorld, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import { solveWorld } from "../lib/map-gen/world";
 import type { PlaceType } from "../lib/schema/place-types";
@@ -435,6 +435,32 @@ describe("map-gen unnamed features", () => {
     // A road between two already joined places adds nothing.
     const twice = buildWorld(withFeatures([...three, { id: "r-2", type: "road", fromId: "f-a", toId: "f-b" }], { seed: 7, widthKm: 400, places: [] }));
     expect(twice.roads).toHaveLength(2);
+  });
+
+  it("only allows roads with placed, dry endpoints connected by land", () => {
+    const inp: MapInput = { seed: 5, widthKm: 400, places: [
+      { id: "sea", name: "Sea", type: "sea", x: 50, y: 50, reach: 30 },
+      { id: "celum", name: "Celum", type: "realm", x: 90, y: 50 },
+      { id: "shore", name: "Shore", type: "forest", x: 85, y: 30 },
+      { id: "island", name: "Island", type: "city", x: 50, y: 50 },
+      { id: "wet", name: "Wet ground", type: "forest", x: 58, y: 50 },
+      { id: "waiting", name: "Waiting", type: "city" },
+    ] };
+    expect(canRouteRoad(inp, "sea", "celum")).toBe(false);
+    expect(canRouteRoad(inp, "celum", "sea")).toBe(false);
+    expect(canRouteRoad(inp, "celum", "island")).toBe(false);
+    const solved = solveWorld(inp);
+    expect(solved.water[solved.mesh.del.find(580, 350)]).toBe(1);
+    expect(canRouteRoad(inp, "wet", "island")).toBe(false);
+    expect(canRouteRoad(inp, "island", "wet")).toBe(false);
+    expect(canRouteRoad(inp, "celum", "waiting")).toBe(false);
+    expect(canRouteRoad(inp, "celum", "shore")).toBe(true);
+    expect(canRouteRoad(inp, "celum", "celum")).toBe(false);
+    // A settlement can raise land at a sea marker, but the sea is still not a road endpoint.
+    expect(canRouteRoad(inp, "sea", "island")).toBe(false);
+    const waterRoad = buildWorld({ ...inp, roads: [{ id: "r", fromId: "sea", toId: "celum" }] });
+    expect(waterRoad.roads.some((road) => road.roadId === "r")).toBe(false);
+    expect(waterRoad.log.some((entry) => entry.text.includes("road you drew is not shown"))).toBe(true);
   });
 
   it("joins a feature to a location with a road, by the location's place", () => {

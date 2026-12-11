@@ -1,4 +1,5 @@
-export { buildWorld } from "./world";
+export { buildWorld, canRouteRoad } from "./world";
+export { mapInput } from "./input";
 export { buildCity, toCity, toWorld, ZOOM } from "./city";
 export { cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, type Box, type Candidate, type View } from "./detail";
 export { keepOnSheet, labelWidth } from "./labels";

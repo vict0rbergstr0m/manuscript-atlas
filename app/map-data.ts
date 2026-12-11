@@ -1,51 +1,13 @@
 import { characterLooks, type Look } from "../lib/character-colors";
 import { buildPlaces, describePlace } from "../lib/places";
-import { placeTree } from "../lib/place-tree";
 import { scenesInChapter, type Manuscript } from "../lib/manuscript";
-import { mappedPlaceId } from "../lib/schema/place-names";
-import type { Condition } from "../lib/schema/conditions";
-import type { MapBlob } from "../lib/schema/map";
-import type { PlaceType } from "../lib/schema/place-types";
 import { fullName } from "../lib/schema/titles";
 
+export { buildMapPlaces, type MapListPlace } from "../lib/map-list";
 export type FileEditor = { manuscript: string; revision: string };
 export type PlaceDetails = ReturnType<typeof describePlace>;
 /** What the map page may change. `records` is false for projects that are not upgraded yet: they cannot set types or add locations. */
 export type MapEditor = FileEditor & { records: boolean };
-/** A place as the map's list shows it, nested like the Locations page. Positions are percentages; IDs are place page IDs. */
-export type MapListPlace = {
-  id: string; name: string; href: string; depth: number;
-  /** Missing for a place that so far only comes from scene labels. */
-  locationId?: string;
-  type?: PlaceType; parentId?: string;
-  aliases?: string[];
-  x?: number; y?: number; reach?: number;
-  /** Extra blobs, next to the spot and reach above. */
-  blobs?: MapBlob[];
-  /** What the text says about where it lies; `to` is a place page ID here. */
-  conditions?: Condition[];
-};
-
-/** Every place, each followed by what lies inside it, with the map fields of its location. */
-export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buildPlaces>): MapListPlace[] {
-  const tree = placeTree(new Map([...catalog.places].map(([id, { name }]) => [id, { id, name }])), data.map?.locations);
-  const locations = new Map((data.map?.locations ?? []).map((location) => [mappedPlaceId(location.id), location]));
-  return tree.order().map((id) => {
-    const place = catalog.places.get(id)!, location = locations.get(id);
-    return {
-      id, name: place.name, href: `/places/${id}`, depth: tree.ancestors(id).length,
-      ...(location ? { locationId: location.id } : {}),
-      ...(tree.type(id) ? { type: tree.type(id) } : {}),
-      ...(tree.parent(id) ? { parentId: tree.parent(id) } : {}),
-      ...(location?.x !== undefined && location.y !== undefined ? { x: location.x, y: location.y } : {}),
-      ...(location?.aliases?.length ? { aliases: location.aliases } : {}),
-      ...(location?.reach !== undefined ? { reach: location.reach } : {}),
-      ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
-      ...(location?.conditions?.length ? { conditions: location.conditions.map((condition) => ({ ...condition, to: mappedPlaceId(condition.to) })) } : {}),
-    };
-  });
-}
-
 type Source = { chapterId: string; chapterNumber: number; sceneId?: string; sceneTitle?: string };
 type KnownPlace = { locationId: string; source: Source };
 export type CharacterPosition = {

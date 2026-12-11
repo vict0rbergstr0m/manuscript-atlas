@@ -6,15 +6,28 @@ import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
 import { editBlobs, editFeatures, type BlobEdit, type FeatureEdit } from "./map-features";
+import { canRouteRoad, mapInput } from "./map-gen";
+import { buildMapPlaces } from "./map-list";
 import { buildPlaces } from "./places";
 import { isLayered, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
 import { emptyAuthor } from "./schema/layers";
 import type { EditAction } from "./schema/edit-actions";
 import type { Dismissed } from "./schema/findings";
 import { merge, splitTitles } from "./schema/merge";
+import { mappedPlaceId } from "./schema/place-names";
 import { titleTerms } from "./schema/titles";
 
 export { ManuscriptEditError };
+
+function validateRoad(data: Manuscript, edit: Extract<FeatureEdit, { action: "road" }>) {
+  const features = data.map?.features ?? [];
+  const featureIds = new Set(features.filter((feature) => feature.type !== "road").map((feature) => feature.id));
+  const endpoint = (id: string) => featureIds.has(id) ? id : mappedPlaceId(id);
+  const input = mapInput(buildMapPlaces(data, buildPlaces(data)), features, data.map?.seed ?? 1, data.map?.widthKm ?? 400, data.map?.heightKm);
+  if (!canRouteRoad(input, endpoint(edit.fromId), endpoint(edit.toId))) {
+    throw new ManuscriptEditError("No land route between those places. Choose two places connected by land.");
+  }
+}
 
 export type ManuscriptChange =
   | { kind: "batch"; changes: ManuscriptChange[] }
@@ -170,6 +183,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         master.map ??= { locations: [] };
         const list = master.map.features ??= [];
         result = editFeatures({ own: list, known: list, places: master.map.locations.map(({ id }) => id) }, item.edit);
+        if (item.edit.action === "road") validateRoad(master, item.edit);
       } else if (item.kind !== "words" && item.kind !== "record" && item.kind !== "finding" && item.kind !== "look" && item.kind !== "portrait") {
         placeLocation(master, item);
       }
@@ -206,6 +220,9 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
       } else {
         const next = applyAuthorEdit(layers, item);
         if (typeof next === "string") result = next;
+        if (item.kind === "feature" && item.edit.action === "road") {
+          validateRoad(merge(parsed.setup, parsed.analysis, author).data, item.edit);
+        }
       }
     }
     const latest = await readProjectFiles(sourcePath);

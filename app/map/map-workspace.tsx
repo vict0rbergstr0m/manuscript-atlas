@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, clampInto, defaultReach, featureInput, joinTarget, settlementTypes, toCity, toWorld, ZOOM, type MapInput } from "../../lib/map-gen";
+import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, mapInput, settlementTypes, toCity, toWorld, ZOOM } from "../../lib/map-gen";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
@@ -115,16 +115,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const featureList = pendingFeatures?.base === features ? pendingFeatures.next : features;
   const featureById = useMemo(() => new Map(featureList.flatMap((feature) => feature.type === "road" ? [] : [[feature.id, feature] as const])), [featureList]);
   // The engine caches on the identity of its input, so a change must make a new object.
-  const input = useMemo<MapInput>(() => {
-    const extra = featureInput(featureList, mappedPlaceId);
-    return {
-      seed, widthKm, ...(heightKm ? { heightKm } : {}),
-      places: [...list.flatMap(({ id, name, type, parentId, x, y, reach, blobs, conditions }) => type ? [{
-        id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}), ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}), ...(conditions?.length ? { conditions } : {}),
-      }] : []), ...extra.places],
-      roads: extra.roads,
-    };
-  }, [list, seed, widthKm, heightKm, featureList]);
+  const input = useMemo(() => mapInput(list, featureList, seed, widthKm, heightKm), [list, seed, widthKm, heightKm, featureList]);
   const world = useMemo(() => buildWorld(input), [input]);
   // While a place with conditions is dragged, the ground that meets them is shaded.
   const zone = useMemo(() => carrying ? allowedZone(input, carrying) : null, [input, carrying]);
@@ -453,6 +444,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }
     const from = roadFrom;
     setRoadFrom(undefined);
+    if (!canRouteRoad(input, from, id)) {
+      return edit.setNotice({ text: `No land route between ${nameOf(from)} and ${nameOf(id)}. Choose two places connected by land.`, error: true });
+    }
     const saved = await editFeature({ action: "road", fromId: roadEnd(from), toId: roadEnd(id) }, `Road added from ${nameOf(from)} to ${nameOf(id)}.`);
     if (saved && saved.id) selectRoad(saved.id);
   }

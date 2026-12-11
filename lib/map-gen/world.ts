@@ -15,6 +15,7 @@ export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   district: "g-district", inn: "g-inn", temple: "g-temple",
 };
+const waterPlace = (place: Placed) => place.type === "sea" || place.type === "lake";
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
 export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim;
@@ -34,6 +35,23 @@ export function solveWorld(input: MapInput): Solved {
   const out = solve(withConditionSpots(input, solve));
   solved.set(input, out);
   return out;
+}
+
+/** Whether the current map can connect two placed endpoints by land. */
+export function canRouteRoad(input: MapInput, fromId: string, toId: string): boolean {
+  const { lay, mesh, water } = solveWorld(input);
+  const from = lay.byId.get(fromId), to = lay.byId.get(toId);
+  if (!from || !to || fromId === toId || waterPlace(from) || waterPlace(to)) return false;
+  const start = mesh.del.find(from.x, from.y), end = mesh.del.find(to.x, to.y);
+  if (water[start] || water[end]) return false;
+  const seen = new Uint8Array(mesh.n), queue = [start];
+  seen[start] = 1;
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i];
+    if (cell === end) return true;
+    for (const next of mesh.nb[cell]) if (!seen[next] && !water[next]) { seen[next] = 1; queue.push(next); }
+  }
+  return false;
 }
 
 function solve(input: MapInput): Solved {
@@ -164,6 +182,7 @@ function solve(input: MapInput): Solved {
     return L * k;
   };
   const route = (a: number, b: number) => {
+    if (water[a] || water[b]) return null;
     const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
     D[a] = 0; q.push(0, a);
     while (q.size) {
@@ -222,6 +241,7 @@ function solve(input: MapInput): Solved {
   for (const r of input.roads ?? []) {
     const a = byId.get(r.fromId), b = byId.get(r.toId);
     if (!a || !b || a === b) continue;
+    if (waterPlace(a) || waterPlace(b)) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
     const joined = roads.find((o) => (o.fromId === a.id && o.toId === b.id) || (o.fromId === b.id && o.toId === a.id));
     if (joined) { joined.roadId ??= r.id; continue; }
     const cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
