@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
-import { cull, defaultReach, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
+import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
 import { GeneratedCity } from "./generated-city";
@@ -17,6 +17,16 @@ export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
 const noBlobs: { x: number; y: number; r: number }[] = [];
 type Camera = { zoom: number; x: number; y: number };
 const homeCamera: Camera = { zoom: 1, x: 0, y: 0 };
+
+export function loadIconSize(storage: Pick<Storage, "getItem" | "removeItem">) {
+  const stored = storage.getItem("atlas-map-icon-size");
+  if (stored === null) return 100;
+  const value = Number(stored);
+  if (Number.isInteger(value) && value >= 25 && value <= 200 && value % 5 === 0) return value;
+  console.warn("Discarding an invalid saved map icon size; using 100%.");
+  storage.removeItem("atlas-map-icon-size");
+  return 100;
+}
 
 export function startPlaceDrag(event: DragEvent, id: string) {
   event.dataTransfer.setData(placeDragType, id);
@@ -108,6 +118,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const [people, setPeople] = useState(true);
   useEffect(() => { if (localStorage.getItem("atlas-map-characters") === "off") setPeople(false); }, []);
   const showPeople = (on: boolean) => { setPeople(on); localStorage.setItem("atlas-map-characters", on ? "on" : "off"); };
+  const [iconSize, setIconSize] = useState(100);
+  useEffect(() => { setIconSize(loadIconSize(localStorage)); }, []);
+  function sizeIcons(value: number) {
+    setIconSize(value);
+    localStorage.setItem("atlas-map-icon-size", String(value));
+  }
   const [ghost, setGhost] = useState<Point & { id: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
@@ -319,6 +335,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const reachPx = reachDefault === undefined ? 0 : (reachDraft ?? selected?.reach ?? reachDefault) * 10;
   // Screen pixels per sheet pixel. Handles shrink as the map grows.
   const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12);
+  const symbolScale = iconScale(camera.zoom, iconSize);
+  const iconHandle = (type: PlaceType) => type in defaultReach ? handle : handle * Math.max(1, symbolScale);
   // Detail by rank: what each rank shows at this zoom goes to the stylesheet as variables, so the drawn sheet is not redrawn.
   const view = city ? "city" : "world";
   const mins = useMemo(() => thresholds(view, Object.values(sheet.ranks)), [view, sheet]);
@@ -328,7 +346,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const picked = selectedRoad && !city ? world.roads.find(({ roadId }) => roadId === selectedRoad) : undefined;
   if (picked) { always.add(picked.fromId); always.add(picked.toId); }
   const alwaysKey = [...always].sort().join("\n");
-  const detailStyle = { "--lz": labelScale(camera.zoom), ...Object.fromEntries(mins.map((_, rank) => [`--o${rank}`, rankOpacity(rank)])) } as CSSProperties;
+  const detailStyle = { "--lz": labelScale(camera.zoom), "--map-icon-scale": symbolScale, ...Object.fromEntries(mins.map((_, rank) => [`--o${rank}`, rankOpacity(rank)])) } as CSSProperties;
   /** Handles of places whose rank has not shown yet are left out. */
   const shows = (id: string, type: Spot["type"], unnamed?: boolean) => always.has(id) || rankOpacity(sheet.ranks[id] ?? rankOf(type, 0, unnamed, view)) > 0;
   // Labels that overlap hide the lower rank. This reads the drawn labels, so it waits for the view to settle; what always shows is marked at once.
@@ -373,6 +391,11 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         {standing.length > 0 && <button type="button" className="map-control" aria-pressed={people} onClick={() => showPeople(!people)}>Characters</button>}
         {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}
         {editable && onSelectionMode && <button type="button" className="map-control" aria-pressed={selectionMode} onClick={() => onSelectionMode(!selectionMode)}>Select</button>}
+        <label className="map-icon-size">Icon size
+          <input type="range" aria-label="Icon size" min="25" max="200" step="5" value={iconSize}
+            aria-valuetext={`${iconSize}% of default size`} onChange={(event) => sizeIcons(Number(event.currentTarget.value))} />
+          <output aria-hidden="true">{iconSize}%</output>
+        </label>
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
         <button type="button" className="map-control" onClick={() => { setCamera(homeCamera); onReset?.(); }}>Reset map</button>
@@ -416,9 +439,9 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
                 </g>
               ))}
               {zone && !city && <path className="zone" d={zone} />}
-              {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={handle * 1.25} />}
+              {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={iconHandle(selected.type) * 1.25} />}
               {selectionBox && <rect className="selection-box" x={selectionBox.x * kx} y={selectionBox.y * ky} width={selectionBox.width * kx} height={selectionBox.height * ky} />}
-              {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={handle * 1.6} />}
+              {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={iconHandle(startOf.type) * 1.6} />}
               {reachPx > 0 && selected && <circle className="rad" cx={selected.x * kx} cy={selected.y * ky} r={reachPx} />}
               {blobs.map(({ x, y, r }, index) => {
                 const at = blobGhost?.index === index ? blobGhost : { x, y };
@@ -436,10 +459,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
                 <g key={id}>
                   {shows(id, type, unnamed) && ((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}
                   {(type === "realm" || type === "region") && (editable || id === selected?.id) && (
-                    <use className="crown" data-selected={id === selected?.id || undefined} href={`#g-${type}`} transform={`translate(${x * kx} ${y * ky}) scale(1.3)`} />
+                    <g transform={`translate(${x * kx} ${y * ky}) scale(1.3)`}>
+                      <use className="crown place-icon" data-selected={id === selected?.id || undefined} href={`#g-${type}`} />
+                    </g>
                   )}
-                  {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={handle * 1.45} />}
-                  {shows(id, type, unnamed) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={handle} onPointerDown={(event) => pick(event, id, fixed)}
+                  {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={iconHandle(type) * 1.45} />}
+                  {shows(id, type, unnamed) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={iconHandle(type)} onPointerDown={(event) => pick(event, id, fixed)}
                     onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
                     onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
                     <title>{name}</title>

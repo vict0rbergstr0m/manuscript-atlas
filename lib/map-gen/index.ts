@@ -1,7 +1,7 @@
 export { buildWorld, canRouteRoad } from "./world";
 export { mapInput } from "./input";
 export { buildCity, toCity, toWorld, ZOOM } from "./city";
-export { cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, type Box, type Candidate, type View } from "./detail";
+export { cull, iconScale, labelScale, opacityAt, rankOf, ranksOf, thresholds, type Box, type Candidate, type View } from "./detail";
 export { keepOnSheet, labelWidth } from "./labels";
 export { allowedArea, allowedZone, clampInto, conditionGaps, joinTarget } from "./containment";
 export { kmPerDay, travelDays, scaleBar, roundLength, daysPhrase, dayCount, type TravelMode } from "./travel";

@@ -9,6 +9,7 @@ export const MAX_RANK = 7;
 export const LABEL_GROWTH = 0.15;
 /** The size factor, in sheet px per screen px, that keeps a label's screen size (up to the gentle growth). */
 export const labelScale = (zoom: number) => zoom ** (LABEL_GROWTH - 1);
+export const iconScale = (zoom: number, percent: number) => labelScale(zoom) * percent / 100;
 
 const worldBase: Record<PlaceType, number> = {
   realm: 0, sea: 1, region: 1, land: 2, city: 1, town: 2, port: 2, castle: 2, lake: 2, mountains: 2,

@@ -62,7 +62,9 @@ export function Glyphs({ glyphs }: { glyphs: Glyph[] }) {
 
 /** `ranks` says when each place's marker shows (see detail.ts); the canvas fades it by zoom with CSS, so this layer need not redraw. */
 export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<string, number> }) {
-  return markers.map((marker) => <use key={marker.id} href={`#${marker.icon}`} transform={place(marker)} data-id={marker.id} data-rank={ranks[marker.id] ?? 0} />);
+  return markers.map((marker) => <g key={marker.id} transform={place(marker)} data-id={marker.id} data-rank={ranks[marker.id] ?? 0}>
+    <use className="place-icon" href={`#${marker.icon}`} />
+  </g>);
 }
 
 export function Houses({ houses }: { houses: Spot[] }) {
