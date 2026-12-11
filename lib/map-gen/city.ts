@@ -43,7 +43,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   }
   const kids = lay.tree.descendants(c.id)
     .map((id) => lay.tree.byId.get(id))
-    .filter((p): p is NonNullable<typeof p> => !!p && isInner(p.type));
+    .filter((p): p is NonNullable<typeof p> => !!p && !p.hidden && isInner(p.type));
   let hull = lay.hulls.get(c.id);
   const walled = !!hull;
   if (!hull && c.blobs.length > 1) hull = unionOutline(connect(c.blobs.map((b, i) => (i ? b : { ...b, r: Math.max(24, b.r) })))) ?? undefined;

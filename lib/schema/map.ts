@@ -46,6 +46,8 @@ export const mapSchema = z.object({
     /** A location without both coordinates has no pin on the map. */
     x: coordinate.optional(),
     y: coordinate.optional(),
+    /** An explicitly removed place must not be suggested on the map until placed again. */
+    hidden: z.boolean().optional(),
     aliases: z.array(z.string().trim().min(1)).optional(),
     /** Earlier names, so scene labels written with them still lead here. */
     formerNames: z.array(z.string().trim().min(1)).optional(),

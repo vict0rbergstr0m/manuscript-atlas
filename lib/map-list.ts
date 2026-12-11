@@ -12,7 +12,7 @@ export type MapListPlace = {
   locationId?: string;
   type?: PlaceType; parentId?: string;
   aliases?: string[];
-  x?: number; y?: number; reach?: number;
+  x?: number; y?: number; reach?: number; hidden?: boolean;
   blobs?: MapBlob[];
   conditions?: Condition[];
 };
@@ -29,6 +29,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(tree.type(id) ? { type: tree.type(id) } : {}),
       ...(tree.parent(id) ? { parentId: tree.parent(id) } : {}),
       ...(location?.x !== undefined && location.y !== undefined ? { x: location.x, y: location.y } : {}),
+      ...(location?.hidden ? { hidden: true } : {}),
       ...(location?.aliases?.length ? { aliases: location.aliases } : {}),
       ...(location?.reach !== undefined ? { reach: location.reach } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),

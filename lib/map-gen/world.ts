@@ -1,5 +1,5 @@
-import { polygonArea } from "d3-polygon";
-import { W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
+import { polygonArea, polygonHull } from "d3-polygon";
+import { W, chain, coastLines, dist, f1, nearestOnOutline, region, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { ranksOf } from "./detail";
 import { keepOnSheet } from "./labels";
@@ -106,6 +106,26 @@ function solve(input: MapInput): Solved {
     if (mw[i] > 0 && v > 0) v += (0.07 - v) * Math.min(1, mw[i] * 1.5);
     e[i] = v;
   }
+
+  // Walls follow the ground around the city and its explicitly placed children.
+  for (const s of sets) {
+    const h = lay.hulls.get(s.id);
+    if (s.type !== "city" || !h || s.blobs.length > 1) continue;
+    const anchors = [s.id, ...lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id))];
+    const points: Pt[] = [];
+    for (const id of anchors) {
+      const [x, y] = lay.pos.get(id)!, phase = hash2(idNum(id), 17, S) * Math.PI * 2, center = e[del.find(x, y)];
+      for (let k = 0; k < 24; k++) {
+        const angle = k * Math.PI / 12, dx = Math.cos(angle), dy = Math.sin(angle);
+        const ground = e[del.find(x + dx * 30, y + dy * 30)];
+        const slope = Math.max(-7, Math.min(7, (ground - center) * 24));
+        const r = 26 + 4 * Math.cos(2 * angle + phase) + 2.5 * Math.sin(3 * angle - phase) + slope;
+        points.push([x + dx * r, y + dy * r]);
+      }
+    }
+    const outline = polygonHull(points);
+    if (outline) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
+  }
   for (const s of drawn) { const ci = del.find(s.x, s.y); if (e[ci] < 0 && !settle.has(s.id)) rule(`${s.name} stood in open water, so an island was raised under it.`); }
 
   // ports pull the sea to them
@@ -128,9 +148,20 @@ function solve(input: MapInput): Solved {
   }
   for (const s of sets) if (s.type !== "port") for (const b of s.blobs.slice(1)) for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - b.x, pts[i][1] - b.y) <= b.r) e[i] = Math.max(e[i], 0.05);
   for (const [id] of hullList) {
-    if (byId.get(id)!.type === "port") continue;
-    const rg = lay.regions.get(id)!;
-    for (let i = 0; i < n; i++) if (rg.has(pts[i][0], pts[i][1])) e[i] = Math.max(e[i], 0.06);
+    const settlement = byId.get(id)!;
+    if (settlement.type === "port") continue;
+    const rg = lay.regions.get(id)!, outline = rg.points, salt = idNum(id);
+    const xs = outline.map(([x]) => x), ys = outline.map(([, y]) => y);
+    const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 40;
+    let raised = false;
+    for (let i = 0; i < n; i++) {
+      const [x, y] = pts[i];
+      if (e[i] >= 0 || x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const inside = rg.has(x, y), distance = inside ? 0 : nearestOnOutline(outline, x, y).d;
+      const margin = 14 + 36 * fbm(x / 43 + salt, y / 43, S + 71);
+      if (inside || distance < margin) { e[i] = 0.03; raised = true; }
+    }
+    if (raised) rule(`Ground was raised around ${settlement.name} where its walls meet water.`);
   }
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 

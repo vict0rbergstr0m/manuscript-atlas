@@ -9,8 +9,9 @@ export function mapInput(places: MapListPlace[], features: MapFeature[], seed: n
   const extra = featureInput(features, mappedPlaceId);
   return {
     seed, widthKm, ...(heightKm ? { heightKm } : {}),
-    places: [...places.flatMap(({ id, name, type, parentId, x, y, reach, blobs, conditions }) => type ? [{
+    places: [...places.flatMap(({ id, name, type, parentId, x, y, reach, blobs, conditions, hidden }) => type ? [{
       id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}),
+      ...(hidden ? { hidden: true } : {}),
       ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}), ...(conditions?.length ? { conditions } : {}),
     }] : []), ...extra.places],
     roads: extra.roads,

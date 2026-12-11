@@ -71,6 +71,7 @@ function placeLocation(master: Manuscript, change: Extract<ManuscriptChange, { k
   if (location) {
     location.x = change.x;
     location.y = change.y;
+    delete location.hidden;
   } else if (entry && !locationId) {
     map.locations.push({ id: entry.id, name: entry.name, x: change.x, y: change.y });
   } else {
@@ -168,6 +169,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         const location = mappedLocation(master, item.id);
         delete location.x;
         delete location.y;
+        location.hidden = true;
       } else if (item.kind === "reach") {
         const location = mappedLocation(master, item.id);
         if (item.reach === null) delete location.reach;

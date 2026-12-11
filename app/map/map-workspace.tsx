@@ -14,6 +14,7 @@ import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
 import { MapCanvas, startFeatureDrag, startPlaceDrag, statusLabel, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
+import { selectionForDelete } from "./map-keyboard";
 import { TypeIcon } from "./sheet";
 
 export const defaultSeed = 1;
@@ -37,7 +38,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = { x?: number; y?: number; reach?: number; blobs?: MapBlob[] };
+type Override = { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean };
 
 function TypeOptions({ only }: { only?: PlaceType[] }) {
   return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
@@ -134,6 +135,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const selectedPlace = placeId ? byId.get(placeId) : undefined;
 
   function position(place?: MapListPlace) {
+    if (place?.hidden) return undefined;
     if (place?.x !== undefined && place.y !== undefined) return { x: place.x, y: place.y };
     if (place && city?.autoPlaced[place.id]) return city.autoPlaced[place.id];
     return place && world.autoPlaced[place.id];
@@ -291,14 +293,14 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     // Dropping outside what the text says is allowed, and says so.
     const gaps = conditionGaps(input, id, x, y);
     if (gaps.length) message += ` ${gaps.join(" ")}`;
-    setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x, y } } });
+    setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x, y, hidden: false } } });
     selectPlace(id);
     const saved = await send("/map-places", { placeId: id, x, y, parentId }, message);
     if (!saved) setPending(undefined);
   }
 
   async function removeFromMap(id: string) {
-    setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x: undefined, y: undefined } } });
+    setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x: undefined, y: undefined, hidden: true } } });
     if (!await send("/map-places", { placeId: id, unplace: true }, "Removed from the map.")) setPending(undefined);
   }
 
@@ -309,9 +311,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!await send("/map-places", { placeId: id, x: at.x, y: at.y, parentId: place.parentId }, "Pinned suggested spot.")) setPending(undefined);
   }
 
-  async function pinAllSuggested() {
+  async function pinSuggested(only?: Set<string>) {
     const spots = { ...world.autoPlaced, ...(city?.autoPlaced ?? {}) };
-    const ids = Object.keys(spots).filter((id) => byId.has(id) && byId.get(id)?.x === undefined);
+    const ids = Object.keys(spots).filter((id) => (!only || only.has(id)) && byId.has(id) && byId.get(id)?.x === undefined);
     if (!editor || edit.busy || !ids.length) return;
     const at = pending?.base === places ? pending.at : {};
     const overrides = Object.fromEntries(ids.map((id) => [id, spots[id]]));
@@ -320,14 +322,22 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!await send("/map-places", { batch }, `Pinned ${ids.length} suggested spot${ids.length === 1 ? "" : "s"}.`)) setPending(undefined);
   }
 
-  async function removeSelected() {
-    if (!editor || edit.busy || !selectedIds.size) return;
-    const placeIds = [...selectedIds].filter((id) => {
+  async function removeSelected(ids: Set<string> = selectedIds) {
+    if (!editor || edit.busy || !ids.size) return;
+    if (city && cityId && ids.has(cityId)) {
+      edit.setNotice({ text: "The open city cannot be removed here. Deselect it or return to the world map.", error: true });
+      return;
+    }
+    const placeIds = [...ids].filter((id) => {
       const place = byId.get(id);
-      return place && (place.x !== undefined || Boolean(world.autoPlaced[id] || city?.autoPlaced[id]));
+      return place && Boolean(position(place));
     });
-    const featureIds = [...selectedIds].filter((id) => featureById.has(id));
-    const roadIds = [...selectedIds].filter((id) => world.roads.some((entry) => entry.roadId === id));
+    const featureIds = [...ids].filter((id) => featureById.has(id));
+    const roadIds = [...ids].filter((id) => world.roads.some((entry) => entry.roadId === id));
+    if (placeIds.length + featureIds.length + roadIds.length !== ids.size) {
+      edit.setNotice({ text: "Some selected items are no longer on the map. Clear the selection and try again.", error: true });
+      return;
+    }
     const counts = [
       `${placeIds.length} place${placeIds.length === 1 ? "" : "s"}`,
       `${featureIds.length} unnamed feature${featureIds.length === 1 ? "" : "s"}`,
@@ -335,11 +345,15 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     ].join(", ");
     if (!window.confirm(`Remove ${counts} from the map?`)) return;
     const batch = [
+      ...roadIds.map((id) => ({ feature: { action: "unroad" as const, id } })),
       ...placeIds.map((placeId) => ({ placeId, unplace: true as const })),
-      ...featureIds.map((placeId) => ({ feature: { action: "remove" as const, id: placeId } })),
-      ...roadIds.map((placeId) => ({ feature: { action: "unroad" as const, id: placeId } })),
+      ...featureIds.map((id) => ({ feature: { action: "remove" as const, id } })),
     ];
-    if (await send("/map-places", { batch }, `Removed ${counts}.`)) setSelectedIds(new Set());
+    if (await send("/map-places", { batch }, `Removed ${counts}.`)) {
+      setSelectedIds(new Set());
+      if (placeId && ids.has(placeId)) selectPlace(undefined);
+      if (roadId && ids.has(roadId)) selectRoad(undefined);
+    }
   }
 
   async function saveReach(id: string, reach: number | null) {
@@ -476,16 +490,19 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const sizeValid = [width, height].every((km) => km === undefined || (Number(km) > 0 && Number(km) <= 100000)) && (width !== undefined || height !== undefined);
 
   function chooseCharacter(id: string) {
+    setSelectedIds(new Set());
     selectPlace(undefined);
     selectRoad(undefined);
     selectCharacter(id);
   }
   function choosePlace(id: string) {
+    setSelectedIds(new Set());
     selectCharacter(undefined);
     selectRoad(undefined);
     selectPlace(id);
   }
   function chooseRoad(id: string) {
+    setSelectedIds(new Set());
     selectCharacter(undefined);
     selectPlace(undefined);
     selectRoad(id);
@@ -508,6 +525,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       } else if (event.key === "Backspace" && cityId && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !target?.closest("button, a")) {
         event.preventDefault();
         router.push(worldHref);
+      } else if (event.key === "Delete") {
+        const ids = selectionForDelete(event, Boolean(typing), Boolean(editor) && !edit.busy && !roadMode, selectedIds, selectedSpot?.id, roadId);
+        if (!ids) return;
+        event.preventDefault();
+        void removeSelected(ids);
       } else if (event.key === "Escape") {
         if (selectedIds.size) { setSelectedIds(new Set()); setSelectionMode(false); }
         else if (roadMode) { setRoadMode(false); setRoadFrom(undefined); }
@@ -518,7 +540,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [roadMode, query, chips, cityId, worldHref, selectedIds]); // eslint-disable-line react-hooks/exhaustive-deps -- router is stable
+  });
 
   // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city.
   const ownerType = selectedPlace?.type ?? selectedFeature?.type, owner = selectedFeature ?? selectedPlace;
@@ -699,10 +721,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
           <p className="muted">{[...selectedIds].map((id) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : nameOf(id))).join(", ")}</p>
           <div className="map-edit-buttons">
             <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeSelected()}>Remove from map</button>
-            <button type="button" className="map-control" disabled={edit.busy} onClick={() => {
-              const ids = [...selectedIds].flatMap((id) => { const place = byId.get(id); return place && status(place) === "auto" ? [id] : []; });
-              void Promise.all(ids.map(pinPlace));
-            }}>Pin</button>
+            <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinSuggested(selectedIds)}>Pin</button>
             <button type="button" className="map-control" disabled={edit.busy} onClick={() => setSelectedIds(new Set())}>Clear</button>
           </div>
           <p className="muted">Drag one selected marker to move the selection together.</p>
@@ -728,7 +747,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         <p className="muted">{city ? (editor ? "Drag a district, inn or temple onto the city, or move one that is already there." : `${cityPlace?.name} and what lies inside it.`)
           : editor ? "Drag a location onto the map, or move a place that is already there." : "Everything on the map, nested like the Locations page."}</p>
         {editor && Object.keys(city?.autoPlaced ?? world.autoPlaced).length > 0 && (
-          <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinAllSuggested()}>Pin all suggested spots</button>
+          <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinSuggested()}>Pin all suggested spots</button>
         )}
         <div className="map-search" role="search">
           <input ref={search} type="search" placeholder="Search names and aliases (/)" aria-label="Search locations" value={query}

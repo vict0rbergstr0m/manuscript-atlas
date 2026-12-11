@@ -314,9 +314,13 @@ Use scene IDs defined in the same manuscript.
 
 The overview shows the timeline, then the map, then the character network, and all three follow the same chapter. The bundled demo shows known, last-known, unplaced, and deliberately hidden characters.
 
-The map is drawn for you. Give each location a type (sea, forest, city, inn and so on), place it, and the atlas generates coasts, rivers, roads, walls and icons from those inputs alone. Only the seed, the map width in kilometres, and each location's type, parent, position and reach are saved; the drawing is never stored. An old `map.image` is ignored.
+The map is drawn for you. Give each location a type (sea, forest, city, inn and so on), place it, and the atlas generates coasts, rivers, roads, walls and icons from those inputs alone. The map settings and each location's type, parent, position, reach and removal state are saved; the drawing is never stored. An old `map.image` is ignored.
+
+City walls follow the nearby terrain and placed locations. Where walls meet water, the map raises a little land around them without moving the city.
 
 Open your master JSON, and under **Map** the **Locations** list shows every location, nested like the Locations page, as placed, auto-placed or not placed. A location with no type shows **Needs a type** with a picker, and cannot be placed until it has one. Drag a location onto the map to place it, or drag a marker already on the map to move it. A location inside another stays inside it, and dropping a district, inn or temple with no parent near a city or town makes it part of that city or town. For terrain, select it and set its **Reach**. **Map settings** holds the width in kilometres (400 by default) and **New terrain noise**; **What the rules did** explains the result and warns about problems. **New location** adds a location with a type and a parent. Setting types and adding locations need an upgraded project. On a touch screen, swiping up or down over the map scrolls the page until you zoom in.
+
+Select map items with Shift-click or a selection box. **Remove from map** or Delete removes the selection after confirmation; a location remains in the list and can be dragged back onto the map. Removed locations are not automatically placed again.
 
 In **Road** mode, choose two placed points connected by land. Roads cannot end at a sea or lake, or cross disconnected water. If the terrain changes later, an existing road may become unroutable and the rules panel will warn you.
 

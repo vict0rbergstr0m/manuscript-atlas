@@ -219,7 +219,7 @@ describe("map edits", () => {
     await saved({ kind: "reach", id: "map-quay", reach: null });
     await saved({ kind: "unplace", id: "map-quay" });
     const quay = await location("quay");
-    expect(quay).toEqual({ id: "quay", name: "The Quay" });
+    expect(quay).toEqual({ id: "quay", name: "The Quay", hidden: true });
     // Placing again keeps the place; the map settings stay.
     await saved({ kind: "place", id: "map-quay", x: 5, y: 6 });
     expect(await location("quay")).toMatchObject({ x: 5, y: 6 });
@@ -251,8 +251,43 @@ describe("map edits", () => {
     await saved({ kind: "map-settings", seed: 3, widthKm: 120 });
     expect((await json("book.json")).map).toMatchObject({ seed: 3, widthKm: 120, locations: [{ id: "quay", x: 50, y: 60, reach: 9 }] });
     await saved({ kind: "unplace", id: "map-quay" });
-    expect(await location("quay")).toEqual({ id: "quay", name: "The Quay", reach: 9 });
+    expect(await location("quay")).toEqual({ id: "quay", name: "The Quay", reach: 9, hidden: true });
     await expect(saved({ kind: "place", id: "map-quay", x: 1, y: 2, parentId: "map-quay" })).rejects.toThrow("Upgrade");
+  });
+
+  it.each([false, true])("keeps removed automatic places off both maps until placed again (layered: %s)", async (layered) => {
+    const book = { ...bookV1(), map: { locations: [
+      { id: "quay", name: "The Quay", type: "city", x: 50, y: 50 },
+      { id: "ward", name: "Ward", type: "district", parentId: "quay" },
+      { id: "inn", name: "Inn", type: "inn", parentId: "ward" },
+      { id: "town", name: "Town", type: "town", conditions: [{ to: "quay", direction: "e" }] },
+    ] } };
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const { buildPlaces } = await import("../lib/places");
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildWorld, buildCity, mapInput } = await import("../lib/map-gen");
+    const input = async () => {
+      const { data } = await open();
+      return mapInput(buildMapPlaces(data, buildPlaces(data)), [], 1, 400);
+    };
+    const before = await input();
+    expect(buildWorld(before).autoPlaced["map-town"]).toBeDefined();
+    expect(buildCity(before, "map-quay")?.autoPlaced["map-ward"]).toBeDefined();
+    await saved({ kind: "batch", changes: [
+      { kind: "unplace", id: "map-town" },
+      { kind: "unplace", id: "map-ward" },
+    ] });
+    const removed = await input();
+    expect(buildWorld(removed).autoPlaced["map-town"]).toBeUndefined();
+    const city = buildCity(removed, "map-quay")!;
+    expect(city.autoPlaced["map-ward"]).toBeUndefined();
+    expect(city.autoPlaced["map-inn"]).toBeDefined();
+    await saved({ kind: "place", id: "map-ward", x: 51, y: 51 });
+    await saved({ kind: "place", id: "map-town", x: 60, y: 50 });
+    const restored = await input();
+    expect(buildCity(restored, "map-quay")?.labels.some(({ id }) => id === "map-ward")).toBe(true);
+    expect(buildWorld(restored).markers.some(({ id }) => id === "map-town")).toBe(true);
   });
 });
 

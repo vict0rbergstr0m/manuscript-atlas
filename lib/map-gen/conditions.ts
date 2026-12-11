@@ -239,7 +239,7 @@ export function conditionGaps(g: Solved, placeId: string, x: number, y: number):
  */
 export function withConditionSpots(input: MapInput, solveBase: (input: MapInput) => Solved): MapInput {
   const placed = (p: MapPlace) => Number.isFinite(p.x) && Number.isFinite(p.y);
-  const pending = input.places.filter((p) => p.conditions?.length && !placed(p) && !p.unnamed && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const pending = input.places.filter((p) => !p.hidden && p.conditions?.length && !placed(p) && !p.unnamed && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pending.length) return input;
   const g = solveBase(input), waiting = new Set(pending.map(({ id }) => id));
   const spots = new Map<string, { p: Pt; pct: { x: number; y: number } }>();

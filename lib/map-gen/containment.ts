@@ -12,6 +12,12 @@ export function allowedArea(input: MapInput, placeId: string): Area | null {
   if (anc === undefined) return null;
   // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
   const exclude = new Set([placeId, ...tree.descendants(placeId)]);
+  const parent = tree.byId.get(anc)!;
+  if (parent.type === "city" && !parent.blobs?.length) {
+    const without = { ...input, places: input.places.filter(({ id }) => !exclude.has(id)) };
+    const outline = solveWorld(without).lay.hulls.get(anc);
+    if (outline) return { kind: "polygon", points: outline };
+  }
   return areaOf(tree, lay.pos, anc, lay.H, exclude, true);
 }
 
@@ -46,7 +52,7 @@ export function joinTarget(input: MapInput, x: number, y: number, drop?: { id: s
     const s = solveWorld({ ...input, places: input.places.filter((p) => p.id !== drop.id) }), [sx, sy] = toSheet(x, y, sheetHeight(input.widthKm, input.heightKm));
     return s.claim.ids[s.claim.deep[s.mesh.del.find(sx, sy)]];
   }
-  const lay = layout(input), [sx, sy] = toSheet(x, y, lay.H);
+  const lay = solveWorld(input).lay, [sx, sy] = toSheet(x, y, lay.H);
   let best: string | undefined, bd = 40;
   for (const p of lay.placed) {
     if (p.unnamed || !["city", "town", "port"].includes(p.type)) continue;

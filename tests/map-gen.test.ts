@@ -67,6 +67,41 @@ describe("map-gen world", () => {
     expect(inWater(w.areas.water, 380, 350)).toBe(true);
   });
 
+  it("shapes new city walls to their terrain and keeps the city in place", () => {
+    const city: MapPlace = { id: "city", name: "City", type: "city", x: 50, y: 50 };
+    const land: MapInput = { seed: 5, widthKm: 400, places: [city] };
+    const coast: MapInput = { ...land, places: [city, { id: "sea", name: "Sea", type: "sea", x: 43, y: 50, reach: 10 }] };
+    const a = buildWorld(land), b = buildWorld(coast);
+    const wall = a.walls.find(({ placeId }) => placeId === "city")!.points;
+    const radii = wall.map(([x, y]) => Math.hypot(x - 500, y - 350));
+    expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(5);
+    expect(b.walls.find(({ placeId }) => placeId === "city")!.points).not.toEqual(wall);
+    expect(b.markers.find(({ id }) => id === "city")).toMatchObject({ x: 500, y: 350 });
+    const detail = buildCity(coast, "city")!;
+    const worldWall = b.walls.find(({ placeId }) => placeId === "city")!.points;
+    expect(detail.wall).toHaveLength(worldWall.length);
+    detail.wall.forEach(([x, y], i) => {
+      expect(Math.abs(x - ((worldWall[i][0] - 500) * 4 + 500))).toBeLessThan(0.3);
+      expect(Math.abs(y - ((worldWall[i][1] - 350) * 4 + 350))).toBeLessThan(0.3);
+    });
+    const child: MapPlace = { id: "ward", name: "Ward", type: "district", parentId: "city", x: 53, y: 51 };
+    const expanded = buildWorld({ ...coast, places: [...coast.places, child] });
+    expect(polygonContains(expanded.walls.find(({ placeId }) => placeId === "city")!.points, [530, 357])).toBe(true);
+  });
+
+  it("raises an irregular local shore beyond a city placed in deep water", () => {
+    const sea: MapPlace = { id: "sea", name: "Sea", type: "sea", x: 50, y: 50, reach: 30 };
+    const base = solveWorld({ seed: 5, widthKm: 400, places: [sea] });
+    const withCity = solveWorld({ seed: 5, widthKm: 400, places: [sea, { id: "city", name: "City", type: "city", x: 50, y: 50 }] });
+    const wall = withCity.world.walls.find(({ placeId }) => placeId === "city")!.points;
+    const raisedOutside = withCity.mesh.pts.filter(([x, y], i) => base.water[i] && !withCity.water[i] && !polygonContains(wall, [x, y]));
+    expect(raisedOutside.length).toBeGreaterThan(5);
+    expect(raisedOutside.every(([x, y]) => Math.hypot(x - 500, y - 350) < 90)).toBe(true);
+    expect(withCity.water[withCity.mesh.del.find(500, 350)]).toBe(0);
+    expect(withCity.water[withCity.mesh.del.find(400, 350)]).toBe(1);
+    expect(withCity.world.log.some(({ text }) => text.includes("Ground was raised around City"))).toBe(true);
+  });
+
   it("scales road lengths and travel time by the map width", () => {
     const a = buildWorld(sample(7, 400)), b = buildWorld(sample(7, 800));
     expect(a.roads.length).toBe(5);
@@ -170,6 +205,14 @@ describe("map-gen containment", () => {
     const circle = allowedArea({ ...inp, places: [...inp.places, { id: "room", name: "Back room", type: "room", parentId: "free" }] }, "room")!;
     expect(circle).toMatchObject({ kind: "circle", r: 30 });
     expect(clampInto(circle, 90, 10).moved).toBe(true);
+  });
+
+  it("uses the terrain-shaped city wall when constraining a child", () => {
+    const inp = base(), withoutInn = { ...inp, places: inp.places.filter(({ id }) => id !== "inn") };
+    const area = allowedArea(inp, "inn")!;
+    expect(area.kind).toBe("polygon");
+    if (area.kind !== "polygon") return;
+    expect(area.points).toEqual(solveWorld(withoutInn).lay.hulls.get("vell"));
   });
 
   it("offers the nearby city or town to a parentless drop", () => {

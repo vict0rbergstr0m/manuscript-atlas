@@ -28,11 +28,12 @@ function placeLocation(layers: Layers, change: Extract<ManuscriptChange, { kind:
   const added = author.added?.locations?.find((location) => location.id === id);
   if (added) {
     Object.assign(added, { x, y });
+    if (existing?.hidden) added.hidden = false;
   } else {
     author.map ??= { locations: [] };
     const pin = author.map.locations.find((location) => location.id === id);
-    if (pin) Object.assign(pin, { x, y });
-    else author.map.locations.push({ id, name: existing?.name ?? entry!.name, x, y });
+    if (pin) Object.assign(pin, { x, y, ...(existing?.hidden ? { hidden: false } : {}) });
+    else author.map.locations.push({ id, name: existing?.name ?? entry!.name, x, y, ...(existing?.hidden ? { hidden: false } : {}) });
   }
   const edits = author.overrides?.[`location:${id}`];
   if (edits) {
@@ -64,6 +65,7 @@ function unplace(layers: Layers, id: string) {
   const own = ownLocation(layers, id);
   delete own.x;
   delete own.y;
+  own.hidden = true;
   const edits = layers.author.overrides?.[`location:${own.id}`];
   if (edits) {
     delete edits.x;

@@ -24,9 +24,9 @@ const featureEdit = z.discriminatedUnion("action", [
 ]);
 const size = z.number().positive().max(100000);
 const batchItem = z.union([
-  pointSchema.extend({ placeId: z.string().min(1) }),
-  selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
-  selectionSchema.extend({ feature: featureEdit }),
+  z.object({ placeId: id, x: coordinate, y: coordinate, parentId: id.optional() }),
+  z.object({ placeId: id, unplace: z.literal(true) }),
+  z.object({ feature: featureEdit }),
 ]);
 const edits = z.union([
   selectionSchema.extend({ feature: featureEdit }),

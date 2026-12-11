@@ -115,14 +115,14 @@ export type Layout = {
 
 export function layout(input: MapInput): Layout {
   const tree = buildTree(input.places), pos = new Map<string, Pt>(), H = sheetHeight(input.widthKm, input.heightKm);
-  for (const p of input.places) if (isPlaced(p)) pos.set(p.id, toSheet(p.x!, p.y!, H));
+  for (const p of input.places) if (!p.hidden && isPlaced(p)) pos.set(p.id, toSheet(p.x!, p.y!, H));
   const first = new Map<string, Pt[]>();
   for (const p of input.places) if (pos.has(p.id)) { const h = hullOf(tree, pos, p.id, H); if (h) first.set(p.id, h); }
 
   // Unplaced children get a seeded spot in their nearest placed ancestor's area, shallowest first.
   const autoPlaced: Layout["autoPlaced"] = { ...input.condAuto };
   const depth = (id: string) => tree.ancestors(id).length;
-  const pending = input.places.filter((p) => !pos.has(p.id) && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
+  const pending = input.places.filter((p) => !p.hidden && !pos.has(p.id) && !isTerritory(p.type) && !isInner(p.type)).sort((a, b) => depth(a.id) - depth(b.id) || (a.id < b.id ? -1 : 1));
   for (const p of pending) {
     const anc = tree.ancestors(p.id).find((a) => pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
     if (anc === undefined) continue;
