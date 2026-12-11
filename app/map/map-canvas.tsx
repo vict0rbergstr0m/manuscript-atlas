@@ -1,25 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
-import { defaultReach, type CityMap, type World } from "../../lib/map-gen";
-import type { PlaceType } from "../../lib/schema/place-types";
+import { defaultReach, scaleBar, ZOOM, type CityMap, type World } from "../../lib/map-gen";
+import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
+import { Compass, curve } from "./sheet";
 
 export type Point = { x: number; y: number };
 export const placeDragType = "application/x-atlas-place";
-const homeCamera = { zoom: 1, x: 0, y: 0 };
-/** The sheet is 1000 x 700. */
-const ratio = 10 / 7;
+/** A tile of the "Unnamed features" tray: the type to add. */
+export const featureDragType = "application/x-atlas-feature";
+export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
+type Camera = { zoom: number; x: number; y: number };
+const homeCamera: Camera = { zoom: 1, x: 0, y: 0 };
 
 export function startPlaceDrag(event: DragEvent, id: string) {
   event.dataTransfer.setData(placeDragType, id);
   event.dataTransfer.effectAllowed = "move";
 }
 
+export function startFeatureDrag(event: DragEvent, type: FeatureType) {
+  event.dataTransfer.setData(featureDragType, type);
+  event.dataTransfer.effectAllowed = "copy";
+}
+
 /** A place that has a spot on the map, in percent of the sheet shown. A fixed one can be selected but not moved. */
-export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean };
+export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean; /** An unnamed feature. */ unnamed?: boolean };
 export type Standing = { character: CharacterPosition; x: number; y: number; placeName: string };
 
 export function statusLabel(character: CharacterPosition) {
@@ -44,7 +52,9 @@ function fan(standing: Standing[]) {
   }));
 }
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, reachDraft, editable, onSelectCharacter, onSelectPlace, onOpenPlace, onDropPlace }: {
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, editable, roadMode, roadFrom, focus, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onOpenPlace, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -53,13 +63,24 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   standing: Standing[];
   selectedCharacter?: string;
   selected?: Spot & { reach?: number };
+  /** The road (by the ID the author's file gives it) that is selected. */
+  selectedRoad?: string;
   /** The terrain reach being tried with the slider, in percent. */
   reachDraft?: number;
   editable: boolean;
+  /** In road mode a click picks an end of a road, and nothing is dragged. */
+  roadMode?: boolean;
+  roadFrom?: string;
+  /** Centres the view on this point (percent of the sheet shown) whenever `at` changes. */
+  focus?: Point & { at: number };
   onSelectCharacter: (id: string) => void;
   onSelectPlace: (id: string) => void;
+  onSelectRoad?: (id: string) => void;
+  onRoadMode?: (on: boolean) => void;
+  onPickRoadEnd?: (id: string) => void;
   onOpenPlace?: (id: string) => void;
   onDropPlace: (id: string, point: Point) => void;
+  onDropFeature?: (type: FeatureType, point: Point) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -68,7 +89,17 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
   const pan = useRef<{ id: number; x: number; y: number } | null>(null);
+  const touches = useRef(new Map<number, Point>());
+  const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
   const grab = useRef<{ id: string; pointer: number; x: number; y: number; moved: boolean; fixed?: boolean } | null>(null);
+
+  const sheet = city ?? world, ratio = sheet.width / sheet.height;
+  const baseWidth = Math.max(0, Math.min(size.width - 56, (size.height - 64) * ratio));
+  const width = baseWidth * camera.zoom;
+  const height = width / ratio;
+  // The zoom and wheel handlers read the latest layout from here, as they live outside the render.
+  const live = useRef({ baseWidth, size, ratio });
+  live.current = { baseWidth, size, ratio };
 
   useEffect(() => {
     const element = viewport.current;
@@ -78,46 +109,100 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     return () => observer.disconnect();
   }, []);
 
-  const baseWidth = Math.max(0, Math.min(size.width - 56, (size.height - 64) * ratio));
-  const width = baseWidth * camera.zoom;
-  const height = width / ratio;
+  /** Keeps some of the sheet in view. */
+  const limit = ({ zoom, x, y }: Camera): Camera => {
+    const { baseWidth: base, ratio: shape } = live.current, limitX = Math.max(32, base * zoom / 2), limitY = Math.max(32, base * zoom / shape / 2);
+    return { zoom, x: clamp(x, -limitX, limitX), y: clamp(y, -limitY, limitY) };
+  };
+  /** Scales the view by `factor`, keeping the sheet point under (px, py), in the window's pixels, where it is. */
+  const zoomed = (previous: Camera, factor: number, px: number, py: number): Camera => {
+    const { baseWidth: base, size: box, ratio: shape } = live.current, zoom = clamp(previous.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    if (zoom === previous.zoom) return previous;
+    const w0 = base * previous.zoom, h0 = w0 / shape, w1 = base * zoom, h1 = w1 / shape;
+    const u = (px - ((box.width - w0) / 2 + previous.x)) / w0, v = (py - ((box.height - h0) / 2 + previous.y)) / h0;
+    return limit({ zoom, x: px - u * w1 - (box.width - w1) / 2, y: py - v * h1 - (box.height - h1) / 2 });
+  };
 
-  function move(dx: number, dy: number, zoomDelta = 0) {
-    setCamera((previous) => {
-      const zoom = Math.max(1, Math.min(3, previous.zoom + zoomDelta));
-      const limitX = Math.max(32, baseWidth * zoom / 2), limitY = Math.max(32, baseWidth * zoom / ratio / 2);
-      return {
-        zoom,
-        x: Math.max(-limitX, Math.min(limitX, previous.x + dx)),
-        y: Math.max(-limitY, Math.min(limitY, previous.y + dy)),
-      };
-    });
+  function move(dx: number, dy: number) {
+    setCamera((previous) => limit({ ...previous, x: previous.x + dx, y: previous.y + dy }));
+  }
+  function zoomBy(factor: number) {
+    setCamera((previous) => zoomed(previous, factor, live.current.size.width / 2, live.current.size.height / 2));
   }
 
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const box = element.getBoundingClientRect(), lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+      // A trackpad pinch arrives as a wheel with ctrl held and small steps.
+      const factor = Math.exp(-clamp(event.deltaY * lines, -120, 120) * (event.ctrlKey ? 0.01 : 0.0018));
+      setCamera((previous) => zoomed(previous, factor, event.clientX - box.left, event.clientY - box.top));
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+    // zoomed only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!focus) return;
+    setCamera((previous) => {
+      const { baseWidth: base, ratio: shape } = live.current, zoom = Math.max(previous.zoom, 2), w = base * zoom, h = w / shape;
+      return limit({ zoom, x: w * (0.5 - focus.x / 100), y: h * (0.5 - focus.y / 100) });
+    });
+    // only a new request moves the view
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.at]);
+
   /** Percent of the sheet under the pointer; `clamp` keeps a point that is just outside on the edge. */
-  function pointAt(clientX: number, clientY: number, clamp = false): Point | undefined {
+  function pointAt(clientX: number, clientY: number, keep = false): Point | undefined {
     const box = terrain.current?.getBoundingClientRect();
     if (!box || !box.width || !box.height) return;
     let x = (clientX - box.left) / box.width, y = (clientY - box.top) / box.height;
-    if (!clamp && (x < 0 || x > 1 || y < 0 || y > 1)) return;
-    x = Math.max(0, Math.min(1, x));
-    y = Math.max(0, Math.min(1, y));
+    if (!keep && (x < 0 || x > 1 || y < 0 || y > 1)) return;
+    x = clamp(x, 0, 1);
+    y = clamp(y, 0, 1);
     return { x: Math.round(x * 10000) / 100, y: Math.round(y * 10000) / 100 };
   }
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-    pan.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
+    const [a, b] = [...touches.current.values()];
+    if (b) {
+      pan.current = null;
+      pinch.current = { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    } else pan.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
   }
 
   function dragPan(event: PointerEvent<HTMLDivElement>) {
+    if (!touches.current.has(event.pointerId)) return;
+    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const start = pinch.current, [a, b] = [...touches.current.values()];
+    if (start && b) {
+      const box = event.currentTarget.getBoundingClientRect(), distance = Math.hypot(a.x - b.x, a.y - b.y) || 1, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const factor = distance / start.distance, dx = x - start.x, dy = y - start.y;
+      pinch.current = { distance, x, y };
+      setCamera((previous) => { const next = zoomed(previous, factor, x - box.left, y - box.top); return limit({ ...next, x: next.x + dx, y: next.y + dy }); });
+      return;
+    }
     const previous = pan.current;
     if (!previous || previous.id !== event.pointerId) return;
     const dx = event.clientX - previous.x, dy = event.clientY - previous.y;
     if (!dx && !dy) return;
     move(dx, dy);
     pan.current = { id: previous.id, x: event.clientX, y: event.clientY };
+  }
+
+  function letGo(event: PointerEvent<HTMLDivElement>) {
+    touches.current.delete(event.pointerId);
+    pinch.current = null;
+    // A finger left on the map carries on as a pan from where it is.
+    const [rest] = [...touches.current];
+    pan.current = rest ? { id: rest[0], ...rest[1] } : null;
   }
 
   // A place is picked up with the pointer: a short press selects it, a longer drag moves it and saves on release.
@@ -130,7 +215,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   function carry(event: PointerEvent<SVGElement>) {
     const held = grab.current;
-    if (!held || held.pointer !== event.pointerId || !editable || held.fixed) return;
+    if (!held || held.pointer !== event.pointerId || !editable || held.fixed || roadMode) return;
     if (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) < 5) return;
     held.moved = true;
     const point = pointAt(event.clientX, event.clientY, true);
@@ -142,70 +227,88 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     grab.current = null;
     setGhost(undefined);
     if (!held || held.pointer !== event.pointerId) return;
-    if (!held.moved) return onSelectPlace(held.id);
+    if (!held.moved) return roadMode ? onPickRoadEnd?.(held.id) : onSelectPlace(held.id);
     const point = pointAt(event.clientX, event.clientY);
     if (point) onDropPlace(held.id, point);
   }
 
   const reachDefault = selected && defaultReach[selected.type as keyof typeof defaultReach];
   const reachPx = reachDefault === undefined ? 0 : (reachDraft ?? selected?.reach ?? reachDefault) * 10;
+  // Screen pixels per sheet pixel. Handles shrink as the map grows, and small labels wait until they can be read.
+  const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12), detail = scale >= 1.1 ? 2 : scale >= 0.7 ? 1 : 0;
+  const kx = sheet.width / 100, ky = sheet.height / 100;
+  const bar = width > 0 ? scaleBar(widthKm / (city ? ZOOM : 1) / sheet.width / scale) : undefined;
+  const startOf = roadFrom ? spots.find(({ id }) => id === roadFrom) : undefined;
+  const canDropFeatures = editable && !city && Boolean(onDropFeature);
 
   return (
     <div className="map-board">
       <div className="map-board-tools" aria-label="Map controls" role="group">
         {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
-        <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= 1} onClick={() => move(0, 0, -0.5)}>−</button>
-        <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= 3} onClick={() => move(0, 0, 0.5)}>+</button>
+        {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}
+        <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
+        <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
         <button type="button" className="map-control" onClick={() => setCamera(homeCamera)}>Reset map</button>
       </div>
-      <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan." tabIndex={0}
-        data-zoomed={camera.zoom > 1 || undefined}
+      <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
+        data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined}
         onDragOver={(event) => {
-          if (!editable || !event.dataTransfer.types.includes(placeDragType)) return;
+          const types = event.dataTransfer.types;
+          if (!editable || !(types.includes(placeDragType) || (canDropFeatures && types.includes(featureDragType)))) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
+          event.dataTransfer.dropEffect = types.includes(featureDragType) ? "copy" : "move";
         }}
         onDrop={(event) => {
-          const id = event.dataTransfer.getData(placeDragType);
-          if (!editable || !id) return;
+          if (!editable) return;
+          const feature = event.dataTransfer.getData(featureDragType) as FeatureType, id = event.dataTransfer.getData(placeDragType);
+          if (!feature && !id) return;
           event.preventDefault();
           const point = pointAt(event.clientX, event.clientY);
-          if (point) onDropPlace(id, point);
+          if (!point) return;
+          if (feature) { if (canDropFeatures) onDropFeature?.(feature, point); } else onDropPlace(id, point);
         }}
-        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={() => { pan.current = null; }}
-        onLostPointerCapture={() => { pan.current = null; }}
+        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={letGo} onPointerCancel={letGo}
+        onLostPointerCapture={letGo}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           const movement = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[event.key];
           if (movement) {
             event.preventDefault();
             move(movement[0], movement[1]);
-          }
+          } else if (event.key === "+" || event.key === "=") zoomBy(1.5);
+          else if (event.key === "-") zoomBy(1 / 1.5);
         }}>
-        <div className="map-terrain" ref={terrain} data-editing={editable}
+        <div className="map-terrain" ref={terrain} data-editing={editable} data-fade={!city || undefined} data-detail={detail}
           style={{ width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>
-              {selected && <circle className="sel" cx={selected.x * 10} cy={selected.y * 7} r="15" />}
-              {reachPx > 0 && selected && <circle className="rad" cx={selected.x * 10} cy={selected.y * 7} r={reachPx} />}
-              {spots.map(({ id, name, type, x, y, fixed }) => (
+              {!city && world.roads.map(({ points, roadId }) => roadId && (
+                <g key={roadId}>
+                  {selectedRoad === roadId && <path className="road-sel" d={curve.basis(points)} />}
+                  <path className="road-hit" d={curve.basis(points)} onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectRoad?.(roadId)} />
+                </g>
+              ))}
+              {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={handle * 1.25} />}
+              {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={handle * 1.6} />}
+              {reachPx > 0 && selected && <circle className="rad" cx={selected.x * kx} cy={selected.y * ky} r={reachPx} />}
+              {spots.map(({ id, name, type, x, y, fixed, unnamed }) => (
                 <g key={id}>
-                  {(type === "building" || type === "room") && !city && <circle className="handle-dot" cx={x * 10} cy={y * 7} r="3.5" />}
+                  {((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}
                   {(type === "realm" || type === "region") && (editable || id === selected?.id) && (
-                    <use className="crown" data-selected={id === selected?.id || undefined} href={`#g-${type}`} transform={`translate(${x * 10} ${y * 7}) scale(1.3)`} />
+                    <use className="crown" data-selected={id === selected?.id || undefined} href={`#g-${type}`} transform={`translate(${x * kx} ${y * ky}) scale(1.3)`} />
                   )}
-                  <circle className="handle" cx={x * 10} cy={y * 7} r="12" onPointerDown={(event) => pick(event, id, fixed)}
+                  <circle className="handle" cx={x * kx} cy={y * ky} r={handle} onPointerDown={(event) => pick(event, id, fixed)}
                     onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
                     onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
                     <title>{name}</title>
                   </circle>
                 </g>
               ))}
-              {ghost && <circle className="ghost" cx={ghost.x * 10} cy={ghost.y * 7} r="10" />}
+              {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
-              ? <GeneratedCity city={city} widthKm={widthKm} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
-              : <GeneratedMap world={world} widthKm={widthKm} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+              ? <GeneratedCity city={city} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
             <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
@@ -221,6 +324,13 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
             </button>
           ))}
         </div>
+        {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
+        <Compass />
+        {bar && (
+          <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>
+            <span>{bar.label}</span>
+          </div>
+        )}
       </div>
       <div className="map-key">
         <span><i aria-hidden="true" /> Known in chapter</span>

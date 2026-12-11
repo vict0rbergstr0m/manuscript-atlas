@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { placeTypes } from "./place-types";
+import { featureTypes, placeTypes } from "./place-types";
 import { recordId } from "./plotlines";
 
 export function mapImageContentType(name: string) {
@@ -17,6 +17,13 @@ export const placeDescriptionSchema = z.object({
   visibleFromChapterId: recordId.optional(),
 });
 
+/** A village, lake, forest or the like that belongs to the map and not to the story. */
+const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional() });
+/** A road between two locations or features, by ID. */
+const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId });
+export const mapFeatureSchema = z.union([featureSchema, roadSchema]);
+export type MapFeature = z.infer<typeof mapFeatureSchema>;
+
 export const mapSchema = z.object({
   /** An uploaded map image. The generated map replaced it; old files still load and the name is ignored. */
   image: z.string().refine((name) => Boolean(mapImageContentType(name))).optional(),
@@ -24,6 +31,10 @@ export const mapSchema = z.object({
   seed: z.number().int().optional(),
   /** How wide the map is in kilometres. */
   widthKm: z.number().positive().optional(),
+  /** How tall it is; 70% of the width when missing. */
+  heightKm: z.number().positive().optional(),
+  /** Unnamed places and the roads drawn between places. They never show up as locations. */
+  features: z.array(mapFeatureSchema).optional(),
   locations: z.array(z.object({
     id: recordId,
     name: z.string().trim().min(1),

@@ -27,38 +27,26 @@ export function TypeIcon({ type }: { type: PlaceType }) {
   return <svg className="atlas-sheet type-icon" viewBox="-13 -13 26 26" aria-hidden="true"><use href={`#${typeIcons[type]}`} /></svg>;
 }
 
-/** Paper with grain; whatever it holds is clipped to the sheet. `bar` is a scale-bar length in km and in sheet pixels. */
-export function Sheet({ width, height, bar, children, ...rest }: {
-  width: number; height: number; bar?: { km: number; px: number };
-} & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
+/** Paper with grain; whatever it holds is clipped to the sheet. */
+export function Sheet({ width, height, children, ...rest }: { width: number; height: number } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
   return (
     <svg className="atlas-sheet" viewBox={`0 0 ${width} ${height}`} {...rest}>
       <rect width={width} height={height} className="paper" />
       <rect width={width} height={height} filter="url(#map-grain)" opacity=".35" />
       <g clipPath="url(#map-clip)">{children}</g>
-      <Compass x={width - 56} y={height - 58} />
-      {bar && <ScaleBar x={24} y={height - 30} {...bar} />}
     </svg>
   );
 }
 
-export function Compass({ x, y }: { x: number; y: number }) {
+/** The compass, drawn on its own so it can stay in a corner of the view while the sheet zooms. */
+export function Compass() {
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <svg className="atlas-sheet map-compass" viewBox="-30 -38 60 68" aria-hidden="true">
       <circle r="24" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
       <path d="M0-21L5 0L0 21L-5 0Z" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
       <path d="M0-21L5 0H-5Z" fill="#b3261e" />
       <text className="lbl" y="-28" fontSize="14">N</text>
-    </g>
-  );
-}
-
-export function ScaleBar({ x, y, km, px }: { x: number; y: number; km: number; px: number }) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <path d={`M0 0H${px}M0-4V4M${px / 2}-3V3M${px}-4V4`} stroke="#3b2f23" strokeWidth="1.4" fill="none" />
-      <text className="lbl" x={px / 2} y="-9" fontSize="12" fontStyle="italic">{km} km</text>
-    </g>
+    </svg>
   );
 }
 
@@ -92,7 +80,7 @@ const labelClass: Record<Label["kind"], string> = {
 };
 
 export function Labels({ labels }: { labels: Label[] }) {
-  return labels.map(({ id, text, x, y, kind, size, warn }, index) => (
-    <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}`} x={x} y={y} fontSize={size}>{text}</text>
+  return labels.map(({ id, text, x, y, kind, size, warn, minor }, index) => (
+    <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}${minor ? " minor" : ""}`} x={x} y={y} fontSize={size}>{text}</text>
   ));
 }

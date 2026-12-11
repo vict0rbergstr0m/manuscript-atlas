@@ -215,3 +215,46 @@ describe("generated map fields", () => {
     expect(taken?.y).toBeUndefined();
   });
 });
+
+describe("unnamed features and roads", () => {
+  const pond = { id: "f-pond", type: "lake", x: 30, y: 40 } as const;
+  const hamlet = { id: "f-hamlet", type: "village", x: 60, y: 50 } as const;
+  const quay = { id: "quay", name: "The Quay" };
+
+  it("carries the author's features over the master's by ID, and keeps height", () => {
+    const { data, warnings } = layers({
+      analysis: (analysis) => { analysis.map = { locations: [], features: [pond, hamlet] }; },
+      author: { map: { locations: [quay], heightKm: 250, features: [{ ...pond, x: 35, y: 45, reach: 9 }, { id: "f-wood", type: "forest", x: 5, y: 6 }] } },
+    });
+    expect(data.map?.heightKm).toBe(250);
+    expect(data.map?.features).toEqual([{ ...pond, x: 35, y: 45, reach: 9 }, hamlet, { id: "f-wood", type: "forest", x: 5, y: 6 }]);
+    expect(warnings).toEqual([]);
+    opens(data);
+  });
+
+  it("leaves out a road with a missing end, and one whose location was removed", () => {
+    const road = (id: string, fromId: string, toId: string) => ({ id, type: "road", fromId, toId });
+    const { data, warnings } = layers({ author: { map: { locations: [quay], features: [hamlet, road("r-ok", "f-hamlet", "quay"), road("r-lost", "f-hamlet", "f-gone")] } } });
+    expect(data.map?.features?.map(({ id }) => id)).toEqual(["f-hamlet", "r-ok"]);
+    expect(warnings).toContain("A road on the map lost one of its ends and is not shown.");
+    const removed = layers({ author: { removed: ["location:quay"], map: { locations: [quay], features: [hamlet, road("r-ok", "f-hamlet", "quay")] } } });
+    expect(removed.data.map?.features?.map(({ id }) => id)).toEqual(["f-hamlet"]);
+  });
+
+  it("leaves out a master feature the author took off", () => {
+    const { data } = layers({
+      analysis: (analysis) => { analysis.map = { locations: [], features: [pond, hamlet] }; },
+      author: { removed: ["feature:f-pond"] },
+    });
+    expect(data.map?.features?.map(({ id }) => id)).toEqual(["f-hamlet"]);
+  });
+
+  it("accepts only unnamed types and a road with two ends", () => {
+    const at = (features: object[]) => authorSchema.safeParse({ schemaVersion: 2, map: { locations: [], features } }).success;
+    expect(at([pond, { id: "r1", type: "road", fromId: "a", toId: "b" }])).toBe(true);
+    expect(at([{ id: "f-x", type: "district", x: 1, y: 1 }])).toBe(false);
+    expect(at([{ id: "f-x", type: "inn", x: 1, y: 1 }])).toBe(false);
+    expect(at([{ id: "r1", type: "road", fromId: "a" }])).toBe(false);
+    expect(at([{ id: "f-x", type: "city", x: 101, y: 1 }])).toBe(false);
+  });
+});

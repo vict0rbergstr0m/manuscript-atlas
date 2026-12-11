@@ -14,9 +14,15 @@ export function dayCount(days: number) {
 const plural = (days: number) => (Math.max(0.5, Math.round(days * 2) / 2) === 1 ? "day" : "days");
 export const daysPhrase = (days: number) => `${dayCount(days)} ${plural(days)}`;
 
-/** A scale-bar length: the largest 1, 2 or 5 times a power of ten that fits in about 150 sheet pixels. */
-export function scaleBar(widthKm: number) {
-  const limit = Math.max(widthKm, 1) * 0.15, mag = 10 ** Math.floor(Math.log10(limit));
-  const km = [5, 2, 1].map((m) => m * mag).find((v) => v <= limit) ?? mag;
-  return { km, px: (km / widthKm) * 1000 };
+/** The largest 1, 2 or 5 times a power of ten (…, 100, 50, 20, 10, 5, 2, 1, 0.5, …) that is at most `max`. */
+export function roundLength(max: number) {
+  if (!(max > 0) || !isFinite(max)) return 1;
+  const mag = 10 ** Math.floor(Math.log10(max));
+  return [5, 2, 1].map((m) => m * mag).find((v) => v <= max * (1 + 1e-9)) ?? mag;
+}
+
+/** A scale bar about `target` screen px long, where one screen pixel covers `kmPerPx` km. Under 1 km it reads in metres. */
+export function scaleBar(kmPerPx: number, target = 140) {
+  const km = roundLength(kmPerPx * target);
+  return { km, label: km < 1 ? `${Math.round(km * 1000)} m` : `${km} km`, px: km / kmPerPx };
 }

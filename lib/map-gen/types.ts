@@ -4,17 +4,21 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number };
-export type MapInput = { seed: number; widthKm: number; places: MapPlace[] };
+export type MapPlace = { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean };
+/** An extra road between two placed places, by ID. */
+export type MapRoad = { id: string; fromId: string; toId: string };
+/** `heightKm` is 70% of `widthKm` when missing. y is a percent of the sheet's height, so the sheet's shape follows the two. */
+export type MapInput = { seed: number; widthKm: number; heightKm?: number; places: MapPlace[]; roads?: MapRoad[] };
 
 export type LogEntry = { level: "rule" | "warn"; text: string };
-/** All angles are degrees. All coordinates in outputs are sheet pixels (1000 x 700) unless named percent. */
+/** All angles are degrees. All coordinates in outputs are sheet pixels (1000 wide, 700 high unless the map is shaped differently) unless named percent. */
 export type Glyph = { x: number; y: number; icon: string; scale: number; angle?: number };
 export type Spot = { x: number; y: number; angle: number };
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
 export type Marker = { id: string; x: number; y: number; icon: string; scale: number };
-export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean };
+export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean;
+  /** A small label (a village) that is drawn only once the map is zoomed in. */ minor?: boolean };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
 export type Territory = { id: string; kind: "realm" | "region"; d: string; color: string; area: number; members: number };
@@ -25,7 +29,8 @@ export type World = {
   areas: { hill: string[]; forest: string; marsh: string; water: string };
   coast: Coast[];
   rivers: Line[];
-  roads: { points: Pt[]; fromId: string; toId: string; km: number }[];
+  /** `roadId` is the ID of the road the author drew, for roads that came from one. */
+  roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string }[];
   bridges: Spot[];
   walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[] }[];
   houses: Spot[];
@@ -43,6 +48,7 @@ export type CityMap = {
   width: number; height: number;
   /** The world point (percent) the view is centred on, and its zoom; see toCity and toWorld. */
   center: { x: number; y: number }; zoom: number;
+  /** The world sheet's height over the city sheet's, which turns a world y distance into a city one. */ ky: number;
   areas: { hill: string[]; water: string };
   fields: { points: Pt[]; pattern: number }[];
   coast: Coast[];

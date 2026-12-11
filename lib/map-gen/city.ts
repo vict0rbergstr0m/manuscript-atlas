@@ -10,10 +10,10 @@ import { icons, solveWorld } from "./world";
 export const ZOOM = 4;
 const OPENABLE = ["city", "town", "port"];
 
-type View = Pick<CityMap, "center" | "zoom">;
-/** World percent to city-view percent: the city sits at the middle, four times larger. */
-export const toCity = (v: View, x: number, y: number): [number, number] => [(x - v.center.x) * v.zoom + 50, (y - v.center.y) * v.zoom + 50];
-export const toWorld = (v: View, x: number, y: number): [number, number] => [(x - 50) / v.zoom + v.center.x, (y - 50) / v.zoom + v.center.y];
+type View = Pick<CityMap, "center" | "zoom" | "ky">;
+/** World percent to city-view percent: the city sits at the middle, four times larger. A world that is taller or shorter than 700 px stretches y by `ky`. */
+export const toCity = (v: View, x: number, y: number): [number, number] => [(x - v.center.x) * v.zoom + 50, (y - v.center.y) * v.zoom * v.ky + 50];
+export const toWorld = (v: View, x: number, y: number): [number, number] => [(x - 50) / v.zoom + v.center.x, (y - 50) / (v.zoom * v.ky) + v.center.y];
 
 /** The city, town or port at four times the scale, fed by the world map. Null if the place is not a placed settlement of that kind. */
 export function buildCity(input: MapInput, cityId: string): CityMap | null {
@@ -206,7 +206,7 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
   return {
     width: W, height: H,
-    center: { x: +(c.x / 10).toFixed(4), y: +(c.y / 7).toFixed(4) }, zoom: Z,
+    center: { x: +(c.x / 10).toFixed(4), y: +((c.y * 100) / lay.H).toFixed(4) }, zoom: Z, ky: lay.H / H,
     areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!water[i]) },
     fields,
     coast: coastLines(chain(coastSegs(m, water))),

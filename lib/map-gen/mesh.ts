@@ -3,20 +3,23 @@ import { H, W, type Pt } from "./geometry";
 import { rng } from "./noise";
 
 export type Mesh = {
-  seed: number; cols: number; rows: number; n: number;
+  height: number; seed: number; cols: number; rows: number; n: number;
   pts: Pt[]; del: Delaunay<Pt>; nb: number[][]; poly: Pt[][]; border: Uint8Array; cc: Float64Array;
 };
 
 // A mesh only depends on its seed and size, so a few recent ones are kept.
 const cache = new Map<string, Mesh>();
 
-/** A jittered grid of points and their Voronoi cells. */
-export function makeMesh(seed: number, cols = 64, rows = 44): Mesh {
-  const ck = `${seed}:${cols}:${rows}`, hit = cache.get(ck);
+/** Rows that keep cells roughly square on a sheet of this height (44 for the standard 700). */
+export const meshRows = (h: number) => Math.max(8, Math.round(h / 15.9));
+
+/** A jittered grid of points and their Voronoi cells, on a sheet 1000 wide and `h` high. */
+export function makeMesh(seed: number, cols = 64, rows = 44, h = H): Mesh {
+  const ck = `${seed}:${cols}:${rows}:${h}`, hit = cache.get(ck);
   if (hit) return hit;
-  const R = rng(seed * 7919 + 13), sx = W / cols, sy = H / rows, pts: Pt[] = [];
+  const R = rng(seed * 7919 + 13), sx = W / cols, sy = h / rows, pts: Pt[] = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) pts.push([(c + 0.5 + (R() - 0.5) * 0.85) * sx, (r + 0.5 + (R() - 0.5) * 0.85) * sy]);
-  const del = Delaunay.from(pts), vor = del.voronoi([0, 0, W, H]), n = pts.length;
+  const del = Delaunay.from(pts), vor = del.voronoi([0, 0, W, h]), n = pts.length;
   const nb: number[][] = [], poly: Pt[][] = [], border = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     nb[i] = [...del.neighbors(i)];
@@ -25,8 +28,8 @@ export function makeMesh(seed: number, cols = 64, rows = 44): Mesh {
     if (!r || !c || r === rows - 1 || c === cols - 1) border[i] = 1;
   }
   // Circumcentres of hull triangles run off to infinity; pull them just outside the sheet.
-  const cc = Float64Array.from(vor.circumcenters, (v, i) => Math.max(-30, Math.min(i % 2 ? H + 30 : W + 30, v)));
-  const mesh = { seed, cols, rows, n, pts, del, nb, poly, border, cc };
+  const cc = Float64Array.from(vor.circumcenters, (v, i) => Math.max(-30, Math.min(i % 2 ? h + 30 : W + 30, v)));
+  const mesh = { height: h, seed, cols, rows, n, pts, del, nb, poly, border, cc };
   if (cache.size >= 6) cache.delete(cache.keys().next().value!);
   cache.set(ck, mesh);
   return mesh;

@@ -1,18 +1,15 @@
-import type { ReactNode, SVGProps } from "react";
-import { scaleBar, ZOOM, type CityMap } from "../../lib/map-gen";
+import { memo, type ReactNode, type SVGProps } from "react";
+import type { CityMap } from "../../lib/map-gen";
 import { curve, Glyphs, Labels, Markers, Sheet } from "./sheet";
 
 const f = (v: number) => Math.round(v * 10) / 10;
 const polys = (list: [number, number][][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
 
-/** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, widthKm, children, ...rest }: {
-  city: CityMap; widthKm: number; children?: ReactNode;
-} & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
   const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   const wall = curve.closed(city.wall);
   return (
-    <Sheet width={city.width} height={city.height} bar={scaleBar(widthKm / ZOOM)} {...rest}>
+    <>
       {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
       {city.fields.map(({ points, pattern }, index) => <path key={index} className="fld" fill={`url(#fld${pattern})`} d={polys([points])} />)}
       <path className="water" d={city.areas.water} />
@@ -47,6 +44,17 @@ export function GeneratedCity({ city, widthKm, children, ...rest }: {
       </>}
       <Markers markers={city.markers} />
       <Labels labels={city.labels} />
+    </>
+  );
+});
+
+/** A city as an inked sheet. `children` draw on top, for rings and handles. */
+export function GeneratedCity({ city, children, ...rest }: {
+  city: CityMap; children?: ReactNode;
+} & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+  return (
+    <Sheet width={city.width} height={city.height} {...rest}>
+      <CityLayer city={city} />
       {children}
     </Sheet>
   );

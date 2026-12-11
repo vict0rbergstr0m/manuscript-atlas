@@ -1,6 +1,6 @@
 import { polygonHull } from "d3-polygon";
 import { leadsTo, type PlaceType } from "../schema/place-types";
-import { region, toSheet, type Pt, type Region } from "./geometry";
+import { percentY, region, sheetHeight, toSheet, type Pt, type Region } from "./geometry";
 import { idNum, rng } from "./noise";
 import type { MapInput, MapPlace } from "./types";
 
@@ -21,7 +21,7 @@ export const defaultReach: Record<TerrainType, number> = { sea: 26, lake: 6, for
 export const POINT_AREA = 30;
 
 /** A place with a position, in sheet px. */
-export type Placed = { id: string; name: string; type: PlaceType; x: number; y: number; r: number; auto: boolean };
+export type Placed = { id: string; name: string; type: PlaceType; x: number; y: number; r: number; auto: boolean; unnamed?: boolean };
 
 export type Area = { kind: "polygon"; points: Pt[] } | { kind: "circle"; cx: number; cy: number; r: number };
 
@@ -70,6 +70,8 @@ export function areaOf(tree: Tree, pos: Map<string, Pt>, id: string, exclude?: S
 export const inArea = (a: Area, x: number, y: number) => a.kind === "circle" ? Math.hypot(x - a.cx, y - a.cy) <= a.r : region(a.points).has(x, y);
 
 export type Layout = {
+  /** The sheet's height in px. */
+  H: number;
   tree: Tree;
   /** Places with a position (given or automatic), in input order. */
   placed: Placed[]; byId: Map<string, Placed>;
@@ -81,8 +83,8 @@ export type Layout = {
 };
 
 export function layout(input: MapInput): Layout {
-  const tree = buildTree(input.places), pos = new Map<string, Pt>();
-  for (const p of input.places) if (isPlaced(p)) pos.set(p.id, toSheet(p.x!, p.y!));
+  const tree = buildTree(input.places), pos = new Map<string, Pt>(), H = sheetHeight(input.widthKm, input.heightKm);
+  for (const p of input.places) if (isPlaced(p)) pos.set(p.id, toSheet(p.x!, p.y!, H));
   const first = new Map<string, Pt[]>();
   for (const p of input.places) if (pos.has(p.id)) { const h = hullOf(tree, pos, p.id); if (h) first.set(p.id, h); }
 
@@ -102,8 +104,8 @@ export function layout(input: MapInput): Layout {
     for (let t = 0; t < 240 && !pick; t++) {
       let x = box[0] + R() * box[2], y = box[1] + R() * box[3];
       // Round to the stored precision first so the spot is still inside after saving.
-      const px = Math.round(x) / 10, py = Math.round((y / 7) * 10) / 10;
-      x = px * 10; y = py * 7;
+      const px = Math.round(x) / 10, py = percentY(y, H);
+      x = px * 10; y = (py * H) / 100;
       if (area.kind === "circle" ? Math.hypot(x - area.cx, y - area.cy) > area.r * 0.85 : !areaR!.has(x, y)) continue;
       if (t < 120 && outerR && !outerR.has(x, y)) continue;
       if (t < 160 && [...pos.values()].some((q) => Math.hypot(q[0] - x, q[1] - y) < 10)) continue;
@@ -111,19 +113,19 @@ export function layout(input: MapInput): Layout {
     }
     pick ??= pos.get(anc)!;
     pos.set(p.id, pick);
-    autoPlaced[p.id] = { x: Math.round(pick[0]) / 10, y: Math.round((pick[1] / 7) * 10) / 10 };
+    autoPlaced[p.id] = { x: Math.round(pick[0]) / 10, y: percentY(pick[1], H) };
   }
 
   const placed: Placed[] = [];
   for (const p of input.places) {
     const at = pos.get(p.id);
-    if (at) placed.push({ id: p.id, name: p.name, type: p.type, x: at[0], y: at[1], r: reachPx(p), auto: p.id in autoPlaced });
+    if (at) placed.push({ id: p.id, name: p.name, type: p.type, x: at[0], y: at[1], r: reachPx(p), auto: p.id in autoPlaced, ...(p.unnamed ? { unnamed: true } : {}) });
   }
   const hulls = new Map<string, Pt[]>(), regions = new Map<string, Region>();
   for (const p of placed) { const h = hullOf(tree, pos, p.id); if (h) { hulls.set(p.id, h); regions.set(p.id, region(h)); } }
   const settle = new Map<string, string>();
   for (const p of placed) { const s = tree.ancestors(p.id).find((a) => isSettlement(tree.byId.get(a)!.type)); if (s !== undefined) settle.set(p.id, s); }
-  return { tree, placed, byId: new Map(placed.map((p) => [p.id, p])), pos, hulls, regions, settle, autoPlaced };
+  return { H, tree, placed, byId: new Map(placed.map((p) => [p.id, p])), pos, hulls, regions, settle, autoPlaced };
 }
 
 function bounds(pts: Pt[]) {

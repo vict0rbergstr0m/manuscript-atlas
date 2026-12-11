@@ -8,6 +8,10 @@ export const placeTypes = [
 ] as const;
 export type PlaceType = typeof placeTypes[number];
 
+/** What an unnamed map feature can be: places that draw, with no name and no part in the story. */
+export const featureTypes = ["sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle"] as const satisfies readonly PlaceType[];
+export type FeatureType = typeof featureTypes[number];
+
 export const placeTypeLabels: Record<PlaceType, string> = {
   realm: "Realm or kingdom", region: "Region or province",
   sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",

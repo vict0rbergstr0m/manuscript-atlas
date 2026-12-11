@@ -1,0 +1,95 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import type { MapFeature } from "./schema/map";
+import type { FeatureType } from "./schema/place-types";
+import { ManuscriptEditError } from "./record-edits";
+
+/** Changes to the unnamed places and roads on the map. */
+export type FeatureEdit =
+  | { action: "add"; type: FeatureType; x: number; y: number }
+  | { action: "move"; id: string; x: number; y: number }
+  /** A null reach goes back to the default. */
+  | { action: "reach"; id: string; reach: number | null }
+  | { action: "remove"; id: string }
+  | { action: "road"; fromId: string; toId: string }
+  | { action: "unroad"; id: string }
+  /** Turns a feature into a location with this name, in the same save. */
+  | { action: "promote"; id: string; name: string };
+
+type Place = Exclude<MapFeature, { type: "road" }>;
+const gone = "That is no longer on the map.";
+
+/**
+ * `own` is the list the file being edited keeps, `known` every feature the map shows (own ones included) and `places` the IDs of its
+ * locations, which roads may join. `master` holds the IDs the analysis made: taking one of those off is noted in `removed`, as the analysis would bring it back.
+ */
+export type FeatureContext = { own: MapFeature[]; known: MapFeature[]; places: Iterable<string>; master?: Set<string>; removed?: string[] };
+
+/** Applies a change. Returns the ID of the feature or road that was added. */
+export function editFeatures({ own, known, places, master = new Set(), removed = [] }: FeatureContext, edit: Exclude<FeatureEdit, { action: "promote" }>): string | undefined {
+  const point = (id: string) => {
+    const feature = known.find((entry) => entry.id === id);
+    if (!feature || feature.type === "road") throw new ManuscriptEditError(gone);
+    // Moving or resizing a feature of the analysis keeps a copy of it in the author's list.
+    const mine = own.find((entry) => entry.id === id) as Place | undefined;
+    if (mine) return mine;
+    const copy = { ...feature };
+    own.push(copy);
+    return copy;
+  };
+  const drop = (list: MapFeature[], id: string) => {
+    const at = list.findIndex((entry) => entry.id === id);
+    if (at >= 0) list.splice(at, 1);
+  };
+  const take = (id: string) => {
+    drop(own, id);
+    if (master.has(id) && !removed.includes(`feature:${id}`)) removed.push(`feature:${id}`);
+  };
+  if (edit.action === "add") {
+    const id = fresh(known, places, "f");
+    own.push({ id, type: edit.type, x: edit.x, y: edit.y });
+    return id;
+  }
+  if (edit.action === "move") Object.assign(point(edit.id), { x: edit.x, y: edit.y });
+  else if (edit.action === "reach") {
+    const feature = point(edit.id);
+    if (edit.reach === null) delete feature.reach;
+    else feature.reach = edit.reach;
+  } else if (edit.action === "remove") {
+    if (!known.some((entry) => entry.id === edit.id && entry.type !== "road")) throw new ManuscriptEditError(gone);
+    take(edit.id);
+    // Its roads go with it.
+    for (const road of known.filter((entry) => entry.type === "road" && (entry.fromId === edit.id || entry.toId === edit.id))) take(road.id);
+  } else if (edit.action === "road") {
+    const ends = new Set([...known.filter(({ type }) => type !== "road").map(({ id }) => id), ...places]);
+    if (edit.fromId === edit.toId || !ends.has(edit.fromId) || !ends.has(edit.toId)) throw new ManuscriptEditError("Choose two different places for the road.");
+    if (known.some((entry) => entry.type === "road" && [entry.fromId, entry.toId].sort().join() === [edit.fromId, edit.toId].sort().join())) {
+      throw new ManuscriptEditError("Those two are already joined by a road.");
+    }
+    const id = fresh(known, places, "r");
+    own.push({ id, type: "road", fromId: edit.fromId, toId: edit.toId });
+    return id;
+  } else {
+    if (!known.some((entry) => entry.id === edit.id && entry.type === "road")) throw new ManuscriptEditError(gone);
+    take(edit.id);
+  }
+}
+
+function fresh(known: MapFeature[], places: Iterable<string>, prefix: string) {
+  const taken = new Set([...known.map(({ id }) => id), ...places]);
+  for (;;) {
+    const id = `${prefix}-${randomBytes(4).toString("hex")}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
+/** Roads that end at a feature now end at the location it became. They are copied into `own` when they came from elsewhere. */
+export function moveRoads({ own, known }: FeatureContext, from: string, to: string) {
+  for (const road of known) {
+    if (road.type !== "road" || (road.fromId !== from && road.toId !== from)) continue;
+    const moved = { ...road, fromId: road.fromId === from ? to : road.fromId, toId: road.toId === from ? to : road.toId };
+    const at = own.findIndex(({ id }) => id === road.id);
+    if (at >= 0) own[at] = moved;
+    else own.push(moved);
+  }
+}

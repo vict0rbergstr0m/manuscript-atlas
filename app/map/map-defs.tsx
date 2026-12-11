@@ -18,7 +18,8 @@ export function MapDefs() {
             <path d={`M0 ${size / 2}H${size}`} stroke={line} strokeWidth={stroke} />
           </pattern>
         ))}
-        <clipPath id="map-clip"><rect width="1000" height="700" /></clipPath>
+        {/* As tall as a sheet can be; the sheet itself clips to its own height. */}
+        <clipPath id="map-clip"><rect width="1000" height="2000" /></clipPath>
         <filter id="map-grain" x="0" y="0" width="100%" height="100%">
           <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" />
           <feColorMatrix values="0 0 0 0 .23 0 0 0 0 .18 0 0 0 0 .13 0 0 0 .5 0" />

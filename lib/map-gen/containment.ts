@@ -1,4 +1,4 @@
-import { nearestOnOutline, toSheet, type Pt } from "./geometry";
+import { nearestOnOutline, percentY, sheetHeight, toSheet, type Pt } from "./geometry";
 import { areaOf, buildTree, inArea, isSettlement, isTerritory, layout, type Area } from "./layout";
 import { solveWorld } from "./world";
 import type { PlaceType } from "../schema/place-types";
@@ -14,9 +14,9 @@ export function allowedArea(input: MapInput, placeId: string): Area | null {
   return areaOf(tree, lay.pos, anc, exclude, true);
 }
 
-/** The nearest allowed point to (x, y) percent, and whether it had to move. */
-export function clampInto(area: Area, x: number, y: number) {
-  const [sx, sy] = toSheet(x, y);
+/** The nearest allowed point to (x, y) percent, and whether it had to move. `h` is the sheet's height in px. */
+export function clampInto(area: Area, x: number, y: number, h?: number) {
+  const [sx, sy] = toSheet(x, y, h);
   if (inArea(area, sx, sy)) return { x, y, moved: false };
   let to: Pt, c: Pt;
   if (area.kind === "circle") {
@@ -28,19 +28,19 @@ export function clampInto(area: Area, x: number, y: number) {
     // A step inward so rounding never leaves the point on the outline.
     to = [edge[0] + ((c[0] - edge[0]) / d) * 2, edge[1] + ((c[1] - edge[1]) / d) * 2];
   }
-  return { x: Math.round(to[0]) / 10, y: Math.round((to[1] / 7) * 10) / 10, moved: true };
+  return { x: Math.round(to[0]) / 10, y: percentY(to[1], h), moved: true };
 }
 
 /** Joining by dropping. For a settlement: the region, else the realm, whose land holds the point (the place itself no longer counts). Otherwise the city, town or port whose walls or ground hold the point or lie within 40 px of it. */
 export function joinTarget(input: MapInput, x: number, y: number, drop?: { id: string; type: PlaceType }): string | undefined {
   if (drop && isSettlement(drop.type)) {
-    const s = solveWorld({ ...input, places: input.places.filter((p) => p.id !== drop.id) }), [sx, sy] = toSheet(x, y);
+    const s = solveWorld({ ...input, places: input.places.filter((p) => p.id !== drop.id) }), [sx, sy] = toSheet(x, y, sheetHeight(input.widthKm, input.heightKm));
     return s.claim.ids[s.claim.deep[s.mesh.del.find(sx, sy)]];
   }
-  const lay = layout(input), [sx, sy] = toSheet(x, y);
+  const lay = layout(input), [sx, sy] = toSheet(x, y, lay.H);
   let best: string | undefined, bd = 40;
   for (const p of lay.placed) {
-    if (!["city", "town", "port"].includes(p.type)) continue;
+    if (p.unnamed || !["city", "town", "port"].includes(p.type)) continue;
     const h = lay.hulls.get(p.id), d = h ? (lay.regions.get(p.id)!.has(sx, sy) ? 0 : nearestOnOutline(h, sx, sy).d) : Math.max(0, Math.hypot(sx - p.x, sy - p.y) - 16);
     if (d <= bd) { bd = d; best = p.id; }
   }

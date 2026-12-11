@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { findCategory, type Author, type Setup } from "./layers";
 import { bookFactsSchema, manuscriptSchema, type Manuscript } from "./manuscript";
-import { mapSchema } from "./map";
+import { mapSchema, type MapFeature } from "./map";
 import { locationAliases, mappedPlaceId, uniqueNames } from "./place-names";
 import { connectionPlots, plotConnectionSchema, plotlineSchema, type PlotConnection } from "./plotlines";
 import { pruneReferences } from "./prune";
@@ -214,6 +214,21 @@ function addRecords<T extends Entry>(base: T[], added: Entry[], kind: Kind, prov
   return result;
 }
 
+/** The author's features take the place of the master's with the same ID, like locations. */
+function mergeFeatures(base: MapFeature[] = [], own: MapFeature[] = [], removed: Set<string>) {
+  const features = new Map(base.map((feature) => [feature.id, feature]));
+  for (const feature of own) features.set(feature.id, feature);
+  return [...features.values()].filter(({ id }) => !removed.has(`feature:${id}`));
+}
+
+/** A road whose end is gone (a feature taken off, a location deleted) is left out. */
+function dropLostRoads(features: MapFeature[], locations: { id: string }[], warnings: string[]) {
+  const known = new Set([...features.filter(({ type }) => type !== "road").map(({ id }) => id), ...locations.map(({ id }) => id)]);
+  const kept = features.filter((feature) => feature.type !== "road" || (known.has(feature.fromId) && known.has(feature.toId)));
+  if (kept.length < features.length) warnings.push("A road on the map lost one of its ends and is not shown.");
+  return kept;
+}
+
 function applyAuthorData(data: Manuscript, author: Author, provenance: Provenance, warnings: string[], terms: Set<string>) {
   const { added } = author;
   if (Object.keys(author.looks).length) data.looks = structuredClone(author.looks);
@@ -239,12 +254,16 @@ function applyAuthorData(data: Manuscript, author: Author, provenance: Provenanc
     const image = author.map?.image ?? data.map?.image;
     const seed = author.map?.seed ?? data.map?.seed;
     const widthKm = author.map?.widthKm ?? data.map?.widthKm;
+    const heightKm = author.map?.heightKm ?? data.map?.heightKm;
+    const features = mergeFeatures(data.map?.features, author.map?.features, new Set(author.removed));
     data.map = {
       ...(image ? { image } : {}),
       ...(seed !== undefined ? { seed } : {}),
       ...(widthKm !== undefined ? { widthKm } : {}),
+      ...(heightKm !== undefined ? { heightKm } : {}),
       locations: addRecords([...locations.values()], added.locations, "location", provenance, warnings),
     };
+    if (features.length) data.map.features = dropLostRoads(features, data.map.locations, warnings);
   }
 
   const details = { ...data.placeDetails };
@@ -472,6 +491,7 @@ function remove(data: Manuscript, kind: Kind, id: string) {
     data.hiddenPlaces = union(data.hiddenPlaces,
       [location.name, ...location.formerNames ?? [], ...locationAliases(location, data.placeAliases)]);
     data.map.locations = keep(data.map.locations);
+    if (data.map.features) data.map.features = data.map.features.filter((feature) => feature.type !== "road" || (feature.fromId !== id && feature.toId !== id));
     // Places inside it move up to where it lay.
     for (const inner of data.map.locations) {
       if (inner.parentId !== id) continue;

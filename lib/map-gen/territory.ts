@@ -41,6 +41,18 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
   const up = list.map((t) => (t.parent !== undefined && index.has(t.parent) ? index.get(t.parent)! : -1));
   /** From the outermost territory down to t. */
   const chainOf = list.map((_, i) => { const c: number[] = []; for (let a = i; a >= 0; a = up[a]) c.unshift(a); return c; });
+  // An unnamed village or town has no parent. It counts as a settlement of the nearest territory's land (the innermost on a tie), and of the ones above it.
+  for (const s of lay.placed) {
+    if (!s.unnamed || !isSettlement(s.type)) continue;
+    const c = cell(s.id);
+    if (c < 0 || water[c]) continue;
+    let best = -1, bd = CLAIM;
+    list.forEach((t, i) => {
+      const d = Math.min(...t.seeds.map((q) => Math.hypot(pts[q][0] - s.x, pts[q][1] - s.y)));
+      if (d < bd || (d === bd && best >= 0 && t.depth > list[best].depth)) { bd = d; best = i; }
+    });
+    if (best >= 0) for (const i of chainOf[best]) { list[i].seeds.push(c); list[i].members.push(s.id); }
+  }
 
   const flood = (sources: [number, number][], allow: (i: number) => boolean) => {
     const D = new Float64Array(n).fill(Infinity), len = new Float64Array(n), own = new Int32Array(n).fill(-1), q = new Heap();

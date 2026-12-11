@@ -1,6 +1,6 @@
 import { polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
-import { allowedArea, buildCity, buildWorld, clampInto, labelWidth, joinTarget, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import { solveWorld } from "../lib/map-gen/world";
 import type { PlaceType } from "../lib/schema/place-types";
@@ -79,7 +79,6 @@ describe("map-gen world", () => {
       expect(a.log.some((l) => l.text.includes(`${Math.round(r.km)} km by road`))).toBe(true);
     });
     expect(travelDays(150, "ship")).toBe(1);
-    expect(scaleBar(400)).toEqual({ km: 50, px: 125 });
   });
 
   it("builds the 16-place sample quickly", () => {
@@ -288,5 +287,142 @@ describe("map-gen city buildings", () => {
     const c = buildCity(inp, "port")!;
     expect(c.markers.map((m) => m.id)).toEqual(expect.arrayContaining(["office", "back"]));
     expect(c.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Harbor Office", "Back Room"]));
+  });
+});
+
+describe("map-gen map size", () => {
+  const two = (widthKm: number, heightKm: number | undefined, a: Pt, b: Pt): MapInput => ({ seed: 3, widthKm, heightKm, places: [
+    { id: "a", name: "Aye", type: "village", x: a[0], y: a[1] }, { id: "b", name: "Bee", type: "village", x: b[0], y: b[1] },
+  ] });
+
+  it("makes the sheet as tall as the map's shape, and 70% of the width by default", () => {
+    expect(buildWorld(two(400, undefined, [10, 50], [90, 50])).height).toBe(700);
+    expect(buildWorld(two(400, 280, [10, 50], [90, 50]))).toEqual(buildWorld(two(400, undefined, [10, 50], [90, 50])));
+    const tall = buildWorld(two(400, 800, [10, 50], [90, 50])), flat = buildWorld(two(400, 100, [10, 50], [90, 50]));
+    expect([tall.width, tall.height, flat.width, flat.height]).toEqual([1000, 2000, 1000, 300]);
+    expect(buildWorld(two(400, 400, [10, 50], [90, 50])).height).toBe(1000);
+  });
+
+  it("keeps the mesh cells roughly square and places percentages on the taller sheet", () => {
+    const w = buildWorld(two(400, 400, [10, 25], [90, 75]));
+    expect(w.markers.map((m) => [m.x, m.y])).toEqual([[100, 250], [900, 750]]);
+    const m = solveWorld(two(400, 400, [10, 25], [90, 75])).mesh;
+    expect(m.rows).toBe(63);
+    expect(m.height / m.rows).toBeCloseTo(1000 / m.cols, 0);
+  });
+
+  it("measures roads in km along both axes", () => {
+    const across = buildWorld(two(400, 100, [10, 50], [90, 50])).roads[0].km;
+    const down = buildWorld(two(400, 100, [50, 10], [50, 90])).roads[0].km;
+    // 80% of 400 km, and 80% of 100 km, each a little longer for the bends.
+    expect(across).toBeGreaterThan(320);
+    expect(across).toBeLessThan(400);
+    expect(down).toBeGreaterThan(80);
+    expect(down).toBeLessThan(110);
+  });
+
+  it("turns city view coordinates round a world that is not 10:7", () => {
+    const inp: MapInput = { ...sample(), heightKm: 400 }, c = buildCity(inp, "vell")!;
+    expect(c.ky).toBeCloseTo(1000 / 700);
+    expect(toCity(c, c.center.x, c.center.y)).toEqual([50, 50]);
+    const [x, y] = toCity(c, 55, 70);
+    expect(toWorld(c, x, y)[0]).toBeCloseTo(55);
+    expect(toWorld(c, x, y)[1]).toBeCloseTo(70);
+    expect(c.width / c.height).toBeCloseTo(10 / 7);
+    expect(clampInto(allowedArea(inp, "the-lantern")!, 52, 61, 1000).moved).toBe(false);
+  });
+});
+
+describe("map-gen scale bar", () => {
+  it("rounds to 1, 2 or 5 times a power of ten", () => {
+    const cases: [number, number][] = [[143, 100], [99, 50], [49.9, 20], [19, 10], [9.9, 5], [4.9, 2], [1.9, 1], [0.7, 0.5], [0.29, 0.2], [0.05, 0.05], [1999, 1000], [2000, 2000], [5, 5]];
+    for (const [max, km] of cases) expect(roundLength(max)).toBe(km);
+    expect(roundLength(0)).toBe(1);
+  });
+
+  it("follows the zoom and the width of the view, in km and then in metres", () => {
+    // A 400 km map drawn 900 px wide at zoom 1; one screen pixel covers 400 / (900 * zoom) km.
+    const at = (zoom: number, widthKm = 400) => scaleBar(widthKm / (900 * zoom));
+    expect(at(1)).toMatchObject({ km: 50, label: "50 km" });
+    expect(at(0.5)).toMatchObject({ km: 100, label: "100 km" });
+    expect(at(2)).toMatchObject({ km: 20, label: "20 km" });
+    expect(at(12)).toMatchObject({ km: 5, label: "5 km" });
+    expect(at(1, 10)).toMatchObject({ km: 1, label: "1 km" });
+    expect(at(12, 10)).toMatchObject({ km: 0.1, label: "100 m" });
+    expect(at(12, 1)).toMatchObject({ km: 0.01, label: "10 m" });
+    for (const zoom of [0.5, 1, 3, 7, 12]) {
+      const bar = at(zoom);
+      expect(bar.px).toBeLessThanOrEqual(140 + 1e-6);
+      expect(bar.px).toBeGreaterThan(140 * 0.4);
+    }
+    // A wider view, at the same zoom, covers more km per pixel.
+    expect(scaleBar(0.5, 280).km).toBe(100);
+    expect(scaleBar(0.5, 140).km).toBe(50);
+  });
+});
+
+describe("map-gen unnamed features", () => {
+  const kingdom = (): MapInput => ({ seed: 7, widthKm: 400, places: [
+    { id: "celum", name: "Celum", type: "realm", x: 30, y: 50 },
+    { id: "vell", name: "Vell", type: "city", parentId: "celum", x: 30, y: 50 },
+    { id: "tristas", name: "Tristas", type: "realm", x: 80, y: 50 },
+    { id: "ost", name: "Ost", type: "town", parentId: "tristas", x: 80, y: 50 },
+  ] });
+  const withFeatures = (features: Parameters<typeof featureInput>[0], base = kingdom()): MapInput => {
+    const { places, roads } = featureInput(features);
+    return { ...base, places: [...base.places, ...places], roads };
+  };
+
+  it("makes places with no label, and no road or realm of their own unless the rules give them one", () => {
+    const w = buildWorld(withFeatures([{ id: "f-v", type: "village", x: 38, y: 50 }, { id: "f-w", type: "forest", x: 50, y: 20, reach: 9 }]));
+    expect(w.markers.map((m) => m.id)).toContain("f-v");
+    expect(w.labels.map((l) => l.id)).not.toContain("f-v");
+    expect(w.labels.map((l) => l.id)).not.toContain("f-w");
+    expect(w.glyphs.some((g) => g.icon === "g-tree" && Math.hypot(g.x - 500, g.y - 140) < 90)).toBe(true);
+    expect(w.houses.some((h) => Math.hypot(h.x - 380, h.y - 350) < 30)).toBe(true);
+    expect(w.roads.some((r) => [r.fromId, r.toId].includes("f-v"))).toBe(true);
+  });
+
+  it("counts a village or town among a realm's settlements", () => {
+    const base = buildWorld(kingdom()).territories.find(({ id }) => id === "celum")!;
+    const w = buildWorld(withFeatures([{ id: "f-v", type: "village", x: 38, y: 50 }, { id: "f-t", type: "town", x: 84, y: 55 }, { id: "f-far", type: "village", x: 5, y: 5 }]));
+    expect(w.territories.find(({ id }) => id === "celum")!.members).toBe(base.members + 1);
+    expect(w.territories.find(({ id }) => id === "tristas")!.members).toBe(buildWorld(kingdom()).territories.find(({ id }) => id === "tristas")!.members + 1);
+    // The land round a village joins the realm's.
+    expect(w.territories.find(({ id }) => id === "celum")!.area).toBeGreaterThan(base.area);
+    // A feature that is not a settlement, or stands far from any realm, joins none.
+    const forest = buildWorld(withFeatures([{ id: "f-w", type: "forest", x: 36, y: 50 }]));
+    expect(forest.territories.find(({ id }) => id === "celum")!.members).toBe(base.members);
+  });
+
+  it("never offers an unnamed city or town as a place to join", () => {
+    const inp = withFeatures([{ id: "f-c", type: "city", x: 60, y: 20 }]);
+    expect(joinTarget(inp, 60, 22, { id: "x", type: "inn" })).toBeUndefined();
+    expect(joinTarget(kingdom(), 31, 52, { id: "x", type: "inn" })).toBe("vell");
+  });
+
+  it("routes a road feature over the same ground and logs it", () => {
+    const three = [{ id: "f-a", type: "village", x: 20, y: 30 }, { id: "f-b", type: "village", x: 50, y: 30 }, { id: "f-c", type: "village", x: 80, y: 30 }] as const;
+    const plain = buildWorld(withFeatures([...three], { seed: 7, widthKm: 400, places: [] }));
+    expect(plain.roads).toHaveLength(2);
+    const drawn = buildWorld(withFeatures([...three, { id: "r-1", type: "road", fromId: "f-a", toId: "f-c" }], { seed: 7, widthKm: 400, places: [] }));
+    expect(drawn.roads).toHaveLength(3);
+    const road = drawn.roads[2];
+    expect([road.fromId, road.toId]).toEqual(["f-a", "f-c"]);
+    expect(road.km).toBeGreaterThan(220);
+    expect(drawn.log.map((l) => l.text)).toContain(`A road runs from an unnamed village to an unnamed village, ${Math.round(road.km)} km.`);
+    // A road between two already joined places adds nothing.
+    const twice = buildWorld(withFeatures([...three, { id: "r-2", type: "road", fromId: "f-a", toId: "f-b" }], { seed: 7, widthKm: 400, places: [] }));
+    expect(twice.roads).toHaveLength(2);
+  });
+
+  it("joins a feature to a location with a road, by the location's place", () => {
+    const { roads } = featureInput([{ id: "f-a", type: "forest", x: 10, y: 10 }, { id: "r-1", type: "road", fromId: "f-a", toId: "quay" }], (id) => `map-${id}`);
+    expect(roads).toEqual([{ id: "r-1", fromId: "f-a", toId: "map-quay" }]);
+    const inp: MapInput = { seed: 2, widthKm: 400, places: [
+      { id: "map-quay", name: "Quay", type: "village", x: 20, y: 60 }, { id: "f-b", name: "x", type: "village", x: 80, y: 60, unnamed: true },
+      { id: "f-c", name: "y", type: "village", x: 50, y: 20, unnamed: true },
+    ], roads: [{ id: "r", fromId: "map-quay", toId: "f-nowhere" }] };
+    expect(() => buildWorld(inp)).not.toThrow();
   });
 });

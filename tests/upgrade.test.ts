@@ -255,3 +255,77 @@ describe("map edits", () => {
     await expect(saved({ kind: "place", id: "map-quay", x: 1, y: 2, parentId: "map-quay" })).rejects.toThrow("Upgrade");
   });
 });
+
+describe("feature edits", () => {
+  const saved = async (change: Parameters<typeof saveManuscriptEdit>[2]) => saveManuscriptEdit(master, (await open()).revision!, change);
+  const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
+  const features = async () => (await open()).data.map?.features ?? [];
+
+  it("add, move, resize and remove an unnamed feature in the author file", async () => {
+    await upgrade();
+    const analysis = await readFile(master, "utf8");
+    const id = await feature({ action: "add", type: "village", x: 20, y: 30 });
+    expect(id).toMatch(/^f-/);
+    await feature({ action: "move", id, x: 25, y: 35 });
+    await feature({ action: "reach", id, reach: 7 });
+    expect(await features()).toEqual([{ id, type: "village", x: 25, y: 35, reach: 7 }]);
+    expect(await readFile(master, "utf8")).toBe(analysis);
+    expect((await json("book.author.json")).map.features).toHaveLength(1);
+    await feature({ action: "reach", id, reach: null });
+    expect(await features()).toEqual([{ id, type: "village", x: 25, y: 35 }]);
+    await feature({ action: "remove", id });
+    expect(await features()).toEqual([]);
+    // They never become locations.
+    expect((await open()).data.map?.locations.map(({ id: location }) => location)).toEqual(["quay"]);
+  });
+
+  it("add and remove a road, and drop the roads of a removed feature", async () => {
+    await upgrade();
+    const a = await feature({ action: "add", type: "town", x: 10, y: 10 });
+    const b = await feature({ action: "add", type: "village", x: 50, y: 50 });
+    const road = await feature({ action: "road", fromId: a, toId: b });
+    await feature({ action: "road", fromId: b, toId: "quay" });
+    await expect(saved({ kind: "feature", edit: { action: "road", fromId: b, toId: a } })).rejects.toThrow("already joined");
+    await expect(saved({ kind: "feature", edit: { action: "road", fromId: a, toId: a } })).rejects.toThrow("two different");
+    await expect(saved({ kind: "feature", edit: { action: "road", fromId: a, toId: "nowhere" } })).rejects.toThrow("two different");
+    expect((await features()).filter(({ type }) => type === "road")).toHaveLength(2);
+    await feature({ action: "unroad", id: road });
+    expect((await features()).filter(({ type }) => type === "road")).toHaveLength(1);
+    await feature({ action: "remove", id: b });
+    expect((await features()).map(({ id }) => id)).toEqual([a]);
+  });
+
+  it("make a feature a location in one save, keeping its roads", async () => {
+    await upgrade();
+    const id = await feature({ action: "add", type: "forest", x: 40, y: 60 });
+    await feature({ action: "reach", id, reach: 12 });
+    await feature({ action: "road", fromId: id, toId: "quay" });
+    const placeId = await feature({ action: "promote", id, name: "The Ashwood" });
+    const data = (await open()).data;
+    const made = data.map!.locations.find(({ name }) => name === "The Ashwood")!;
+    expect(made).toMatchObject({ type: "forest", x: 40, y: 60, reach: 12 });
+    expect(placeId).toContain(made.id);
+    expect(data.map!.features).toEqual([expect.objectContaining({ type: "road", fromId: made.id, toId: "quay" })]);
+    await expect(saved({ kind: "feature", edit: { action: "promote", id, name: "Again" } })).rejects.toThrow("no longer");
+  });
+
+  it("move and remove a feature that was in the master before the upgrade", async () => {
+    const book = bookV1() as Record<string, any>;
+    book.map = { ...book.map, features: [{ id: "f-old", type: "hills", x: 1, y: 2 }] };
+    await writeFile(master, JSON.stringify(book));
+    await upgrade();
+    await feature({ action: "move", id: "f-old", x: 3, y: 4 });
+    expect(await features()).toEqual([{ id: "f-old", type: "hills", x: 3, y: 4 }]);
+    await feature({ action: "remove", id: "f-old" });
+    expect(await features()).toEqual([]);
+  });
+
+  it("work in a master that is not upgraded, and keep the map height", async () => {
+    const id = await feature({ action: "add", type: "lake", x: 5, y: 5 });
+    await saved({ kind: "map-settings", heightKm: 90 });
+    expect((await json("book.json")).map).toMatchObject({ heightKm: 90, features: [{ id, type: "lake", x: 5, y: 5 }] });
+    await expect(saved({ kind: "feature", edit: { action: "promote", id, name: "Mere" } })).rejects.toThrow("Upgrade");
+    await feature({ action: "remove", id });
+    expect((await json("book.json")).map.features).toEqual([]);
+  });
+});

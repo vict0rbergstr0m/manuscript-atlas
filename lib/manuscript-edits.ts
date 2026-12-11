@@ -5,6 +5,7 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
+import { editFeatures, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { isLayered, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
 import { emptyAuthor } from "./schema/layers";
@@ -26,7 +27,9 @@ export type ManuscriptChange =
   | { kind: "unplace"; id: string }
   /** How far a terrain place reaches, in percent of the map's width; null goes back to the default. */
   | { kind: "reach"; id: string; reach: number | null }
-  | { kind: "map-settings"; seed?: number; widthKm?: number }
+  | { kind: "map-settings"; seed?: number; widthKm?: number; heightKm?: number }
+  /** Unnamed places and roads on the map. Returns the ID of what was added. */
+  | { kind: "feature"; edit: FeatureEdit }
   | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
   | { kind: "plot"; id: string; category: string; characterIds: string[] }
   /** The author's watch words and ignored words for the prose statistics. */
@@ -72,10 +75,11 @@ function mappedLocation(master: Manuscript, placeId: string) {
   return location;
 }
 
-function mapSettings(master: Manuscript, { seed, widthKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
+function mapSettings(master: Manuscript, { seed, widthKm, heightKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
   master.map = { ...(master.map ?? { locations: [] }) };
   if (seed !== undefined) master.map.seed = seed;
   if (widthKm !== undefined) master.map.widthKm = widthKm;
+  if (heightKm !== undefined) master.map.heightKm = heightKm;
 }
 
 function organizePlot(master: Manuscript, change: Extract<ManuscriptChange, { kind: "plot" }>) {
@@ -135,6 +139,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
   const master: Manuscript = JSON.parse(files.master);
   let uploadedPath: string | undefined;
   let saved = false;
+  let result: string | undefined;
   try {
     if (change.kind === "plot") {
       organizePlot(master, change);
@@ -150,6 +155,11 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
       else location.reach = change.reach;
     } else if (change.kind === "map-settings") {
       mapSettings(master, change);
+    } else if (change.kind === "feature") {
+      if (change.edit.action === "promote") throw new ManuscriptEditError("Upgrade the project to add locations.");
+      master.map ??= { locations: [] };
+      const list = master.map.features ??= [];
+      result = editFeatures({ own: list, known: list, places: master.map.locations.map(({ id }) => id) }, change.edit);
     } else {
       placeLocation(master, change);
     }
@@ -158,6 +168,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
   } finally {
     if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
   }
+  return result;
 }
 
 /** Layered projects never rewrite the master. Edits go to the author file, new categories to setup. */

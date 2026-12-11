@@ -1,27 +1,41 @@
 import { z } from "zod";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
+import { featureTypes } from "../../lib/schema/place-types";
 
 const coordinate = z.number().min(0).max(100);
 const pointSchema = selectionSchema.extend({ x: coordinate, y: coordinate, parentId: z.string().min(1).optional() });
+const id = z.string().min(1);
+const featureEdit = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("add"), type: z.enum(featureTypes), x: coordinate, y: coordinate }),
+  z.object({ action: z.literal("move"), id, x: coordinate, y: coordinate }),
+  z.object({ action: z.literal("reach"), id, reach: coordinate.nullable() }),
+  z.object({ action: z.literal("remove"), id }),
+  z.object({ action: z.literal("road"), fromId: id, toId: id }),
+  z.object({ action: z.literal("unroad"), id }),
+  z.object({ action: z.literal("promote"), id, name: z.string().trim().min(1).max(200) }),
+]);
+const size = z.number().positive().max(100000);
 const edits = z.union([
+  selectionSchema.extend({ feature: featureEdit }),
   pointSchema.extend({ placeId: z.string().min(1) }),
   pointSchema.extend({ locationId: z.string().min(1) }),
   selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
   selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
   selectionSchema.extend({
-    settings: z.object({ seed: z.number().int().optional(), widthKm: z.number().positive().max(100000).optional() })
-      .refine(({ seed, widthKm }) => seed !== undefined || widthKm !== undefined),
+    settings: z.object({ seed: z.number().int().optional(), widthKm: size.optional(), heightKm: size.optional() })
+      .refine(({ seed, widthKm, heightKm }) => seed !== undefined || widthKm !== undefined || heightKm !== undefined),
   }),
 ]);
 
 export async function PATCH(request: Request) {
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
   const edit = edits.safeParse(await request.json().catch(() => null));
-  if (!edit.success) return editError("Choose a place and a position, a reach from 0 to 100, or map settings.");
+  if (!edit.success) return editError("Choose a place and a position, a reach from 0 to 100, an unnamed feature, or map settings.");
   const data = edit.data;
   let change: ManuscriptChange;
-  if ("settings" in data) change = { kind: "map-settings", ...data.settings };
+  if ("feature" in data) change = { kind: "feature", edit: data.feature };
+  else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
   else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };
   else {

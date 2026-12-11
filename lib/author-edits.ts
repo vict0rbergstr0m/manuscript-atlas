@@ -1,5 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
+import { editFeatures, moveRoads, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -76,10 +77,31 @@ function setReach(layers: Layers, id: string, reach: number | null) {
   else own.reach = reach;
 }
 
-function setMapSettings({ author }: Layers, { seed, widthKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
+function setMapSettings({ author }: Layers, { seed, widthKm, heightKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
   author.map ??= { locations: [] };
   if (seed !== undefined) author.map.seed = seed;
   if (widthKm !== undefined) author.map.widthKm = widthKm;
+  if (heightKm !== undefined) author.map.heightKm = heightKm;
+}
+
+/** Unnamed features and roads live in the author's map. Returns the ID of what was added, or of the new location's page. */
+function editMapFeatures(layers: Layers, edit: FeatureEdit) {
+  const { view, analysis, author } = layers;
+  author.map ??= { locations: [] };
+  const own = author.map.features ??= [], known = view.map?.features ?? [];
+  const context = { own, known, places: (view.map?.locations ?? []).map(({ id }) => id), master: new Set(analysis.map?.features?.map(({ id }) => id)), removed: author.removed };
+  if (edit.action !== "promote") return editFeatures(context, edit);
+
+  const feature = known.find(({ id }) => id === edit.id);
+  if (!feature || feature.type === "road") throw new ManuscriptEditError("That is no longer on the map.");
+  // Nothing is written unless all of this succeeds, so a refused name leaves everything as it was.
+  const placeId = applyRecordEdit(layers, { type: "add", kind: "location", values: { name: edit.name, type: feature.type } })!;
+  const locationId = layers.author.added.locations.at(-1)!.id;
+  placeLocation(layers, { kind: "place", id: placeId, x: feature.x, y: feature.y });
+  if (feature.reach !== undefined) setReach(layers, placeId, feature.reach);
+  editFeatures(context, { action: "remove", id: edit.id });
+  moveRoads(context, edit.id, locationId);
+  return placeId;
 }
 
 function organizePlot(layers: Layers, change: Extract<ManuscriptChange, { kind: "plot" }>) {
@@ -160,5 +182,6 @@ export function applyAuthorEdit(layers: Layers, change:
   else if (change.kind === "unplace") unplace(layers, change.id);
   else if (change.kind === "reach") setReach(layers, change.id, change.reach);
   else if (change.kind === "map-settings") setMapSettings(layers, change);
+  else if (change.kind === "feature") return editMapFeatures(layers, change.edit);
   else placeLocation(layers, change);
 }

@@ -1,16 +1,12 @@
-import type { ReactNode, SVGProps } from "react";
-import { scaleBar, type World } from "../../lib/map-gen";
+import { memo, type ReactNode, type SVGProps } from "react";
+import type { World } from "../../lib/map-gen";
 import { Bridges, curve, Glyphs, Houses, Labels, Markers, Sheet } from "./sheet";
 
-/** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
-export function GeneratedMap({ world, widthKm, borders = true, children, ...rest }: {
-  world: World; widthKm: number; children?: ReactNode;
-  /** Draw the realms' tints and borders. */
-  borders?: boolean;
-} & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+/** What the world is drawn with. It does not change while the view zooms or something is dragged, so it is not drawn again. */
+const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; borders: boolean }) {
   const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
-    <Sheet width={world.width} height={world.height} bar={scaleBar(widthKm)} {...rest}>
+    <>
       {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
       {[0.05, 0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={world.areas.hill[index]} />)}
       <path className="ft" d={world.areas.forest} />
@@ -34,6 +30,19 @@ export function GeneratedMap({ world, widthKm, borders = true, children, ...rest
       <Glyphs glyphs={world.glyphs} />
       <Markers markers={world.markers} />
       <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} />
+    </>
+  );
+});
+
+/** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
+export function GeneratedMap({ world, borders = true, children, ...rest }: {
+  world: World; children?: ReactNode;
+  /** Draw the realms' tints and borders. */
+  borders?: boolean;
+} & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+  return (
+    <Sheet width={world.width} height={world.height} {...rest}>
+      <WorldLayer world={world} borders={borders} />
       {children}
     </Sheet>
   );

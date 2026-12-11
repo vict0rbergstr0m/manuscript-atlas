@@ -1,0 +1,13 @@
+import type { MapFeature } from "../schema/map";
+import type { MapPlace, MapRoad } from "./types";
+
+/** The engine's input for unnamed features: places with no label, and the roads drawn between places. `endpoint` turns a location ID in a road into the ID of its place. */
+export function featureInput(features: MapFeature[] = [], endpoint: (id: string) => string = (id) => id) {
+  const own = new Set(features.filter(({ type }) => type !== "road").map(({ id }) => id));
+  const places: MapPlace[] = [], roads: MapRoad[] = [];
+  for (const feature of features) {
+    if (feature.type === "road") roads.push({ id: feature.id, fromId: own.has(feature.fromId) ? feature.fromId : endpoint(feature.fromId), toId: own.has(feature.toId) ? feature.toId : endpoint(feature.toId) });
+    else places.push({ id: feature.id, name: `an unnamed ${feature.type}`, type: feature.type, x: feature.x, y: feature.y, ...(feature.reach !== undefined ? { reach: feature.reach } : {}), unnamed: true });
+  }
+  return { places, roads };
+}

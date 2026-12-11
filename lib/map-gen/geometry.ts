@@ -5,8 +5,15 @@ export type Pt = [number, number];
 /** The sheet every map is drawn on; places are stored as percentages of it. */
 export const W = 1000;
 export const H = 700;
-export const toSheet = (x: number, y: number): Pt => [x * 10, y * 7];
-export const toPercent = (x: number, y: number): Pt => [x / 10, y / 7];
+/** The sheet is always 1000 wide; its height follows the map's shape. `h` is that height. */
+export const toSheet = (x: number, y: number, h = H): Pt => [x * 10, (y * h) / 100];
+export const toPercent = (x: number, y: number, h = H): Pt => [x / 10, (y * 100) / h];
+/** A y in sheet px as a percent of the sheet's height, to one decimal. */
+export const percentY = (y: number, h = H) => Math.round(((y * 100) / h) * 10) / 10;
+
+/** Sheet height in px for a map's size in km; 700 (a ratio of 0.7) when the height is not set. Kept within a sane aspect. */
+export const sheetHeight = (widthKm: number, heightKm?: number) =>
+  heightKm && widthKm > 0 ? Math.round(Math.max(300, Math.min(2000, (W * heightKm) / widthKm))) : H;
 
 export const f1 = (v: number) => Math.round(v * 10) / 10;
 export const round1 = (p: Pt): Pt => [f1(p[0]), f1(p[1])];

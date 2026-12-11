@@ -1,9 +1,9 @@
 import { polygonArea } from "d3-polygon";
-import { H, W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
+import { W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { keepOnSheet } from "./labels";
 import { isInner, isSettlement, isTerrain, layout, type Layout, type Placed } from "./layout";
-import { cellsPath, cellsWhere, coastSegs, makeMesh, type Mesh } from "./mesh";
+import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
@@ -31,11 +31,13 @@ export function solveWorld(input: MapInput): Solved {
 }
 
 function solve(input: MapInput): Solved {
-  const lay = layout(input), mesh = makeMesh(input.seed), S = input.seed;
+  const lay = layout(input), H = lay.H, mesh = makeMesh(input.seed, 64, meshRows(H), H), S = input.seed;
   const { pts, del, n, nb, border } = mesh, kmPx = input.widthKm / 1000;
   const log: LogEntry[] = [];
-  const rule = (text: string) => log.push({ level: "rule", text });
-  const warn = (text: string) => log.push({ level: "warn", text });
+  // An unnamed feature is "an unnamed village", which starts a sentence with a capital.
+  const sentence = (text: string) => text.startsWith("an unnamed ") ? text[0].toUpperCase() + text.slice(1) : text;
+  const rule = (text: string) => log.push({ level: "rule", text: sentence(text) });
+  const warn = (text: string) => log.push({ level: "warn", text: sentence(text) });
   const km = (px: number) => `${Math.max(1, Math.round(px * kmPx))} km`;
 
   const P = lay.placed, byId = lay.byId, settle = lay.settle;
@@ -177,9 +179,8 @@ function solve(input: MapInput): Solved {
     }
   }
   const obstacles = terr.filter((p) => ["mountains", "hills", "lake", "sea", "marsh"].includes(p.type));
-  for (const [i, j] of edges) {
-    const a = nodes[i], b = nodes[j], cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
-    if (!cells) { warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`); continue; }
+  /** Lays a routed road: marks the ground, finds bridges and measures it. */
+  const lay1 = (a: Placed, b: Placed, cells: number[], roadId?: string) => {
     for (const c of cells) onRoad[c] = 1;
     const line = [at(a), ...cells.slice(1, -1).map((c) => pts[c]), at(b)].map(round1);
     for (let k = 1; k < cells.length - 1; k++) if (river[cells[k]] && !river[cells[k - 1]]) {
@@ -189,7 +190,13 @@ function solve(input: MapInput): Solved {
     let len = 0;
     for (let k = 1; k < line.length; k++) len += dist(line[k], line[k - 1]);
     const kmLen = Math.round(len * kmPx * 10) / 10;
-    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen });
+    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen, ...(roadId ? { roadId } : {}) });
+    return { len, kmLen };
+  };
+  for (const [i, j] of edges) {
+    const a = nodes[i], b = nodes[j], cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
+    if (!cells) { warn(`No land route between ${a.name} and ${b.name}. Travel there would be by boat.`); continue; }
+    const { len, kmLen } = lay1(a, b, cells);
     rule(`${a.name} to ${b.name}: ${Math.round(kmLen)} km by road, about ${daysPhrase(kmLen / 30)} on foot, ${daysPhrase(kmLen / 60).replace(/ days?$/, "")} on horseback.`);
     const ratio = len / dist(at(a), at(b));
     if (ratio > 1.35) {
@@ -197,6 +204,16 @@ function solve(input: MapInput): Solved {
       const ob = [...obstacles].sort((p, q) => Math.hypot(p.x - mx, p.y - my) / p.r - Math.hypot(q.x - mx, q.y - my) / q.r)[0];
       rule(`The road from ${a.name} to ${b.name} bends ${ob ? `around ${ob.name} ` : ""}and is ${Math.round((ratio - 1) * 100)}% longer than a straight line.`);
     }
+  }
+  // Roads the author drew come on top of the tree, over the same cost, unless the two are already joined.
+  for (const r of input.roads ?? []) {
+    const a = byId.get(r.fromId), b = byId.get(r.toId);
+    if (!a || !b || a === b) continue;
+    const joined = roads.find((o) => (o.fromId === a.id && o.toId === b.id) || (o.fromId === b.id && o.toId === a.id));
+    if (joined) { joined.roadId ??= r.id; continue; }
+    const cells = route(del.find(a.x, a.y), del.find(b.x, b.y));
+    if (!cells) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
+    rule(`A road runs from ${a.name} to ${b.name}, ${Math.round(lay1(a, b, cells, r.id).kmLen)} km.`);
   }
   const bridges: Spot[] = [...bridgeCells].map(([c, a]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((a * 180) / Math.PI) }));
   if (bridges.length) rule(`Roads cross rivers in ${bridges.length} place${bridges.length > 1 ? "s" : ""}, so ${bridges.length > 1 ? "bridges were" : "a bridge was"} drawn.`);
@@ -265,16 +282,16 @@ function solve(input: MapInput): Solved {
   for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: f1(p.x), y: f1(p.y), icon: icons[p.type], scale: settle.has(p.id) ? 0.8 : 1 });
 
   const labels: Label[] = [];
-  for (const p of terr) {
+  for (const p of terr.filter((p) => !p.unnamed)) {
     const sea = p.type === "sea" || p.type === "lake";
     labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y), kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, p.r / 7))) });
   }
-  for (const s of sets) {
+  for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
     if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...h.map((p) => p[1])) - 9), kind: "city" });
-    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement" });
+    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", ...(s.type === "village" ? { minor: true } : {}) });
   }
-  for (const p of inner) {
+  for (const p of inner.filter((p) => !p.unnamed)) {
     const orphan = p.type === "district" && !settle.has(p.id);
     labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 4 : 17)), kind: "inner", ...(orphan ? { warn: true } : {}) });
   }
@@ -293,7 +310,7 @@ function solve(input: MapInput): Solved {
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
     roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
-    markers, labels: keepOnSheet(labels.concat(land.labels)), autoPlaced: lay.autoPlaced, log,
+    markers, labels: keepOnSheet(labels.concat(land.labels), W, H), autoPlaced: lay.autoPlaced, log,
   };
   return { world, lay, mesh, e, fw, water, claim: land.claim };
 }
