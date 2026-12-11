@@ -23,12 +23,23 @@ In order:
 11. A Characters switch on the map.
 12. Labels that keep their screen size, detail by rank (`lib/map-gen/detail.ts`), label collision culling, and a "← World map" button plus Backspace in the city view.
 
-## In progress, not committed
-A Sonnet agent was implementing the plan section **"Auto-placement rework and multi-select"** when this was written.
-- Any uncommitted changes in the working tree are that agent's work, and nobody has reviewed them.
-- Review them against that plan section, run `npm run check` and `npm test`, look at `/map` and `/map?city=map-lantern-harbor`, then commit.
-- If the changes are incomplete or broken, finish them from the plan section, which states the bug and the fix.
-- **The bug:** the inner places of a town were auto-placed on the world map and blew up its wall.
+## Next task: auto-placement rework and multi-select (not started)
+A Sonnet agent was started on the plan section **"Auto-placement rework and multi-select"**, then stopped before it changed any file. The working tree is clean at the handoff commit, so start this from scratch. The plan section states the bug and the fix; in short:
+- **The bug, seen on the author's book:** Collis Regis was never placed by hand, so it got an auto spot from its conditions. Then its 22 districts, inns and buildings were auto-placed around it on the world map by rejection sampling (`layout()` in `lib/map-gen/layout.ts`) with a 10 px spacing rule against every other spot. The town's wall hull is drawn around them, so it grew hundreds of km wide and was covered in labels. Because each spot depends on all the others, placing one thing moves others.
+- **World map:**
+  - never auto-place district, inn, temple, building or room;
+  - auto-placed children never shape a settlement's hull, houses or size;
+  - auto spots for settlements avoid water and steep ground.
+- **City view (`buildCity` in `lib/map-gen/city.ts`):**
+  - stable, structured auto-layout: districts in sectors around the centre that honour direction conditions, buildings inside their district, rooms with no spot of their own;
+  - a spot depends only on the place's id, its parent and its sorted siblings.
+- **UI:** auto-placed markers look provisional (faded, dashed ring), with "Pin here" on the card and "Pin all suggested spots" in the list.
+- **Multi-select:**
+  - Shift-drag a box, or use a "Select" toggle, and Shift-click to toggle one marker;
+  - the selection card has "Remove from map" (one confirmation naming the counts), "Pin", and moving all selected markers together;
+  - Esc clears the selection;
+  - prefer a batch edit in `app/map-places/route.ts`, so the whole change is one save and one revision.
+- **Tests:** add the ones listed in the plan section. Then run `npm run check` and `npm test`, look at `/map` and `/map?city=map-lantern-harbor`, draw the author's map with `.local/render-book-map.tsx` to confirm Collis Regis no longer balloons, and commit.
 
 ## Left to do (see the plan)
 - **Phase 5:** the map grows as you read. The chapter slider reveals places and realms only once the story reaches them.
