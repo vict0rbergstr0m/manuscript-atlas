@@ -80,3 +80,12 @@ These override anything above that disagrees.
 5. **Joining by dropping.** Dropping a location that has **no parent yet** near a city or town makes it part of that city or town (it gets the parent). A location that already has a parent keeps it.
 6. **Real distances.** The map has a real width in kilometres (the author sets it; it defaults to 400 km). The scale bar shows kilometres. Road lengths are measured in kilometres, and travel time comes from speed, for example on foot about 30 km a day, on horseback about 60 km a day, by cart about 40 km a day, and by ship about 150 km a day. The rules log says things like "Vell to Merrow: 84 km by road, about 3 days on foot."
 7. **Editing properties** (name, type, parent, description) stays on the location page. The Map page only links to it.
+
+## Realms and regions (2026-12-11, next after city maps)
+The author asked for kingdoms: Celum, where the story is set, and its neighbour Tristas.
+- New types `realm` (kingdom, empire) and `region` (duchy, province) in a "Territories" group. They nest like other places: Celum › Duchy of Arn › Vell.
+- A territory is drawn from what is inside it. Each realm claims the land cells nearest its placed settlements (city, town, village, port, castle, anywhere below it in the tree, plus its own marker). "Nearest" uses the road cost (a multi-source Dijkstra over the cell graph), so borders follow ridges, big rivers and marshes. Water is unclaimed. Land far from every settlement stays unclaimed.
+- Drawing: a soft tint per realm, a dotted border along Voronoi edges between owners, a large spaced label, and fainter borders for regions inside their realm.
+- Log: which feature a border mostly follows ("Celum and Tristas meet along the Greyspine").
+- Dropping: a settlement with no parent dropped inside a realm's land joins it. A settlement already in another realm is not moved; the log warns instead.
+- Reveal: realms appear with the chapter slider like other places (phase 5).
