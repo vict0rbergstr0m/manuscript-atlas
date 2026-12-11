@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { cull, defaultReach, labelScale, opacityAt, rankOf, scaleBar, thresholds, ZOOM, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
@@ -55,7 +56,7 @@ function fan(standing: Standing[]) {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -82,6 +83,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   focus?: Point & { at: number };
   selectedIds?: Set<string>;
   selectionMode?: boolean;
+  openCityHref?: string;
   onSelectionMode?: (on: boolean) => void;
   onToggleSelection?: (id: string) => void;
   onSelectionBox?: (ids: string[]) => void;
@@ -365,6 +367,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     <div className="map-board">
       <div className="map-board-tools" aria-label="Map controls" role="group">
         {city && onLeaveCity && <button type="button" className="map-control" data-primary onClick={onLeaveCity}>← World map</button>}
+        {openCityHref && <Link className="map-control" data-primary href={openCityHref}>Open city map</Link>}
         {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
         {standing.length > 0 && <button type="button" className="map-control" aria-pressed={people} onClick={() => showPeople(!people)}>Characters</button>}
         {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}

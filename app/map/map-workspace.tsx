@@ -552,8 +552,10 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     </div>
   );
 
+  const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
+    openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined}
     reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={setCarrying}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     selectedIds={selectedIds} selectionMode={selectionMode} onSelectionMode={setSelectionMode}
@@ -567,7 +569,6 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const chapters = details && (frame ? details.chapters.filter(({ number }) => number <= frame.number) : details.chapters);
   const description = details && placeDescription(details, frame?.number);
   const terrain = (selectedPlace?.type ?? selectedFeature?.type) && (selectedPlace?.type ?? selectedFeature?.type)! in defaultReach;
-  const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
   const territory = selectedPlace && world.territories.find(({ id }) => id === selectedPlace.id);
   const log = city ? city.log : world.log;
   const reachOwner = selectedPlace ?? selectedFeature, reachType = selectedPlace?.type ?? selectedFeature?.type;
@@ -672,7 +673,6 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
               </ul>
             )}
             {chapters && <PlaceAppearances chapters={chapters} />}
-            {canOpen && <div className="map-edit-buttons"><Link className="map-control" href={cityHref(selectedPlace.id)}>Open city map</Link></div>}
             {editor && status(selectedPlace) === "auto" && (
               <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinPlace(selectedPlace.id)}>Pin here</button></div>
             )}
