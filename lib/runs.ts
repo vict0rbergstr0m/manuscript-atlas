@@ -342,8 +342,12 @@ export function prepareRun(masterPath: string, kind: "initial" | "update", now =
   });
 }
 
-/** The places of a run's context that so far only appear as scene labels, by ID. */
-const labelNames = (context?: RunContext) => new Map((context?.locations ?? []).filter(({ label }) => label).map(({ id, name }) => [id, name]));
+/**
+ * The places of a run's context a proposal may make into analysis locations, by ID: scene labels, and places only your
+ * map entries hold (pinned, never typed). Ones the master already has, or you added, are left as they are.
+ */
+const labelNames = (context?: RunContext) => new Map((context?.locations ?? [])
+  .filter(({ label, authorSet }) => label || !authorSet?.length).map(({ id, name }) => [id, name]));
 
 export async function findRun(masterPath: string, id: string) {
   const run = (await listRuns(masterPath)).find((entry) => entry.request.id === id);
