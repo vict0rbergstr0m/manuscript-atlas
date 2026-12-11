@@ -24,8 +24,7 @@ export type Spot = { x: number; y: number; angle: number };
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
 export type Marker = { id: string; x: number; y: number; icon: string; scale: number };
-export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean;
-  /** A small label (a village) that is drawn only once the map is zoomed in. */ minor?: boolean };
+export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
 export type Territory = { id: string; kind: "realm" | "region"; d: string; color: string; area: number; members: number };
@@ -46,6 +45,7 @@ export type World = {
   glyphs: Glyph[];
   markers: Marker[];
   labels: Label[];
+  /** How much detail each place needs before its label and marker show: 0 first; see detail.ts. */ ranks: Record<string, number>;
   /** Spots chosen for places that had none, in percent. */
   autoPlaced: Record<string, { x: number; y: number }>;
   conditionChecks: ConditionCheck[];
@@ -73,5 +73,6 @@ export type CityMap = {
   glyphs: Glyph[];
   markers: Marker[];
   labels: Label[];
+  ranks: Record<string, number>;
   log: LogEntry[];
 };

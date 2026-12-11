@@ -370,6 +370,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 }
 .map-control:hover { background: var(--accent-soft); }
 .map-control[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: white; }
+.map-control[data-primary] { border-color: var(--accent); background: var(--accent); color: white; font-weight: 650; }
 .map-view { display: grid; gap: .85rem; }
 .map-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .6rem 0 .2rem; color: var(--muted); }
 .map-crumbs b { font: 1.15rem/1.2 var(--serif); color: var(--ink); }
@@ -499,14 +500,15 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .ft { fill: #7c9a5a; opacity: .2; }
 .atlas-sheet .mt { fill: #7f9c78; opacity: .22; }
 .atlas-sheet .ht { fill: #5a4532; }
-.atlas-sheet .lbl { font-family: var(--serif); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: 3.5px; stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
-.atlas-sheet .city { font-size: 21px; }
-.atlas-sheet .set { font-size: 15px; text-anchor: start; }
-.atlas-sheet .small { font-size: 12px; font-style: italic; }
-.atlas-sheet .dist { font-size: 21px; font-style: italic; letter-spacing: .22em; fill: #5b2b21; }
+/* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
+.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * 1px); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+.atlas-sheet .city { --fs: 21; }
+.atlas-sheet .set { --fs: 15; text-anchor: start; }
+.atlas-sheet .small { --fs: 12; font-style: italic; }
+.atlas-sheet .dist { --fs: 21; font-style: italic; letter-spacing: .22em; fill: #5b2b21; }
 .atlas-sheet .terr { font-style: italic; letter-spacing: .16em; fill: #4b3d2e; }
 .atlas-sheet .sea { fill: #2f555c; stroke: #a9c4c4; letter-spacing: .32em; font-style: italic; }
-.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: #5b3f2a; fill-opacity: .8; stroke-width: 4px; }
+.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: #5b3f2a; fill-opacity: .8; stroke-width: calc(4px * var(--lz, 1)); }
 .atlas-sheet .lbl.region { font-style: italic; letter-spacing: .2em; fill: #5b3f2a; fill-opacity: .7; }
 .atlas-sheet .lbl.warn { fill: #b3261e; }
 .atlas-sheet .tint { fill-opacity: .2; stroke: none; }
@@ -535,10 +537,18 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .ghost { fill: #b3261e; fill-opacity: .25; stroke: #b3261e; stroke-width: 1.4; pointer-events: none; }
 .atlas-sheet .road-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
 .atlas-sheet .road-sel { fill: none; stroke: #b3261e; stroke-width: 5; stroke-opacity: .35; stroke-linecap: round; pointer-events: none; }
-/* Small labels wait until the map is zoomed in far enough to read them (the world only). */
-.map-terrain[data-fade] .lbl.minor, .map-terrain[data-fade] .lbl.small { opacity: 0; transition: opacity .25s; }
-.map-terrain[data-fade][data-detail="1"] .lbl.minor, .map-terrain[data-fade][data-detail="2"] .lbl.minor,
-.map-terrain[data-fade][data-detail="2"] .lbl.small { opacity: 1; }
+/* Detail by rank: the canvas sets --o0 to --o7 (how much of each rank shows at this zoom) and marks the labels that collide (data-cull) and the places that always show (data-force). */
+.atlas-sheet [data-rank] { opacity: var(--o, 1); transition: opacity .15s; }
+.atlas-sheet [data-rank="0"] { --o: var(--o0, 1); }
+.atlas-sheet [data-rank="1"] { --o: var(--o1, 1); }
+.atlas-sheet [data-rank="2"] { --o: var(--o2, 1); }
+.atlas-sheet [data-rank="3"] { --o: var(--o3, 1); }
+.atlas-sheet [data-rank="4"] { --o: var(--o4, 1); }
+.atlas-sheet [data-rank="5"] { --o: var(--o5, 1); }
+.atlas-sheet [data-rank="6"] { --o: var(--o6, 1); }
+.atlas-sheet [data-rank="7"] { --o: var(--o7, 1); }
+.atlas-sheet [data-rank][data-cull] { opacity: 0; }
+.atlas-sheet [data-rank][data-force] { opacity: 1; }
 .map-terrain[data-editing="true"] .handle { cursor: grab; }
 .map-window[data-road] .map-terrain .handle { cursor: crosshair; }
 .map-terrain .handle { cursor: pointer; }

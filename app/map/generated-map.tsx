@@ -28,8 +28,8 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
       ))}
       <Houses houses={world.houses} />
       <Glyphs glyphs={world.glyphs} />
-      <Markers markers={world.markers} />
-      <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} />
+      <Markers markers={world.markers} ranks={world.ranks} />
+      <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} ranks={world.ranks} />
     </>
   );
 });

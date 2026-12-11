@@ -42,8 +42,8 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
           </g>
         ))}
       </>}
-      <Markers markers={city.markers} />
-      <Labels labels={city.labels} />
+      <Markers markers={city.markers} ranks={city.ranks} />
+      <Labels labels={city.labels} ranks={city.ranks} />
     </>
   );
 });

@@ -1,6 +1,7 @@
 import { polygonArea } from "d3-polygon";
 import { W, chain, coastLines, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
+import { ranksOf } from "./detail";
 import { keepOnSheet } from "./labels";
 import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
@@ -314,7 +315,7 @@ function solve(input: MapInput): Solved {
     // With several blobs the name sits above the wall near the city's own spot, not above a far blob.
     const near = h && s.blobs.length > 1 ? h.filter((p) => Math.abs(p[0] - s.x) <= 40) : h;
     if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...(near?.length ? near : h).map((p) => p[1])) - 9), kind: "city" });
-    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", ...(s.type === "village" ? { minor: true } : {}) });
+    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement" });
   }
   for (const p of inner.filter((p) => !p.unnamed)) {
     const orphan = p.type === "district" && !settle.has(p.id);
@@ -335,7 +336,7 @@ function solve(input: MapInput): Solved {
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
     roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
-    markers, labels: keepOnSheet(labels.concat(land.labels), W, H), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
+    markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };
   const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, down, step: (c, m) => step(c, m), kmPx };
   const checks = checkConditions(out);

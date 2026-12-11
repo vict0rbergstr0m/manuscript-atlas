@@ -1,5 +1,5 @@
 import { curveBasis, curveCatmullRom, curveCatmullRomClosed, line } from "d3-shape";
-import type { SVGProps } from "react";
+import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 
@@ -45,7 +45,7 @@ export function Compass() {
       <circle r="24" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
       <path d="M0-21L5 0L0 21L-5 0Z" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
       <path d="M0-21L5 0H-5Z" fill="#b3261e" />
-      <text className="lbl" y="-28" fontSize="14">N</text>
+      <text className="lbl" y="-28" style={{ fontSize: 14 }}>N</text>
     </svg>
   );
 }
@@ -57,8 +57,9 @@ export function Glyphs({ glyphs }: { glyphs: Glyph[] }) {
   return glyphs.map((glyph, index) => <use key={index} href={`#${glyph.icon}`} transform={place(glyph)} />);
 }
 
-export function Markers({ markers }: { markers: Marker[] }) {
-  return markers.map((marker) => <use key={marker.id} href={`#${marker.icon}`} transform={place(marker)} />);
+/** `ranks` says when each place's marker shows (see detail.ts); the canvas fades it by zoom with CSS, so this layer need not redraw. */
+export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<string, number> }) {
+  return markers.map((marker) => <use key={marker.id} href={`#${marker.icon}`} transform={place(marker)} data-id={marker.id} data-rank={ranks[marker.id] ?? 0} />);
 }
 
 export function Houses({ houses }: { houses: Spot[] }) {
@@ -79,8 +80,14 @@ const labelClass: Record<Label["kind"], string> = {
   sea: "sea", terrain: "terr", city: "city", settlement: "set", inner: "small", district: "dist", gate: "small", realm: "realm", region: "region",
 };
 
-export function Labels({ labels }: { labels: Label[] }) {
-  return labels.map(({ id, text, x, y, kind, size, warn, minor }, index) => (
-    <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}${minor ? " minor" : ""}`} x={x} y={y} fontSize={size}>{text}</text>
+/** Kinds whose font size the stylesheet sets; the others use the label's own size. */
+const classSized = new Set<Label["kind"]>(["city", "settlement", "inner", "district", "gate"]);
+
+/** Gate labels are about the place a road leads to, so they key apart from that place's own. */
+export function Labels({ labels, ranks }: { labels: Label[]; ranks: Record<string, number> }) {
+  return labels.map(({ id, text, x, y, kind, size, warn }, index) => (
+    <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}`} x={x} y={y}
+      style={size && !classSized.has(kind) ? { "--fs": size } as CSSProperties : undefined}
+      data-id={kind === "gate" ? `gate:${id}` : id} data-rank={kind === "gate" ? 1 : ranks[id] ?? 0}>{text}</text>
   ));
 }

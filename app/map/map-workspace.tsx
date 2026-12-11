@@ -432,6 +432,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         event.preventDefault();
         search.current?.focus();
         search.current?.select();
+      } else if (event.key === "Backspace" && cityId && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !target?.closest("button, a")) {
+        event.preventDefault();
+        router.push(worldHref);
       } else if (event.key === "Escape") {
         if (roadMode) { setRoadMode(false); setRoadFrom(undefined); }
         else if (query || chips.length) { setQuery(""); setChips([]); }
@@ -441,7 +444,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [roadMode, query, chips]);
+  }, [roadMode, query, chips, cityId, worldHref]); // eslint-disable-line react-hooks/exhaustive-deps -- router is stable
 
   // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city.
   const ownerType = selectedPlace?.type ?? selectedFeature?.type, owner = selectedFeature ?? selectedPlace;
@@ -481,7 +484,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onRoadMode={toggleRoadMode} onPickRoadEnd={pickRoadEnd}
     blobs={blobSpots} onMoveBlob={moveBlob}
-    onOpenPlace={openCity} onDropPlace={dropPlace} onDropFeature={addFeature} />;
+    onOpenPlace={openCity} onLeaveCity={() => router.push(worldHref)} onDropPlace={dropPlace} onDropFeature={addFeature} />;
 
   const details = selectedPlace && model.placeDetails[selectedPlace.id];
   const parent = selectedPlace?.parentId ? byId.get(selectedPlace.parentId) : undefined;

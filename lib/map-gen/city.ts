@@ -1,4 +1,5 @@
 import { H, W, chain, coastLines, f1, region, round1, segDist, segX, shrink, type Pt } from "./geometry";
+import { ranksOf } from "./detail";
 import { keepOnSheet } from "./labels";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
@@ -218,6 +219,6 @@ export function buildCity(input: MapInput, cityId: string): CityMap | null {
     piers,
     wall: wall.map(round1), walled,
     towers: walled ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
-    gardens, blocks, lots, gates, bridges, glyphs: gl, markers, labels: keepOnSheet(labels), log,
+    gardens, blocks, lots, gates, bridges, glyphs: gl, markers, labels: keepOnSheet(labels), ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

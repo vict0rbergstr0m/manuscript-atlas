@@ -1,6 +1,6 @@
 import { polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
-import { allowedArea, buildCity, buildWorld, clampInto, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
 import { solveWorld } from "../lib/map-gen/world";
 import type { PlaceType } from "../lib/schema/place-types";
@@ -518,5 +518,60 @@ describe("map-gen blobs", () => {
     expect(shaped.blocks.some((b) => Math.hypot(b[0][0] - x, b[0][1] - y) < 70)).toBe(true);
     expect(shaped.log.some((l) => l.text.includes("shaped from 2 blobs"))).toBe(true);
     expect(wallOf([{ x: 54, y: 50, reach: 3 }])).toEqual(shaped);
+  });
+});
+
+describe("map-gen detail", () => {
+  it("ranks places by type and by how deep they lie in holders", () => {
+    expect(["realm", "sea", "city", "town", "lake", "village", "marsh", "district", "inn", "room"].map((type) => rankOf(type as PlaceType))).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 5, 5]);
+    const ranks = ranksOf([
+      { id: "v", type: "city" }, { id: "d", type: "district", parentId: "v" }, { id: "b", type: "building", parentId: "d" },
+      { id: "r", type: "room", parentId: "b" }, { id: "s", type: "room", parentId: "r" }, { id: "x", type: "village", unnamed: true },
+      { id: "loop", type: "inn", parentId: "loop" },
+    ]);
+    expect(ranks).toMatchObject({ v: 1, d: 4, b: 5, r: 6, s: 7, x: 4, loop: 5 });
+    expect(rankOf("room", 99)).toBe(7);
+    expect(ranksOf([{ id: "d", type: "district" }, { id: "i", type: "inn", parentId: "d" }, { id: "t", type: "room", parentId: "i" }], "city")).toEqual({ d: 0, i: 1, t: 3 });
+  });
+
+  it("shows more as the scale grows, and the default view shows ranks 0 to 2", () => {
+    for (const view of ["world", "city"] as const) {
+      const mins = thresholds(view, Array(40).fill(3));
+      expect(mins).toEqual([...mins].sort((a, b) => a - b));
+      for (let rank = 0; rank < mins.length; rank++) for (const [a, b] of [[0.2, 0.5], [0.5, 1], [1, 3], [3, 9]]) expect(opacityAt(mins[rank], b)).toBeGreaterThanOrEqual(opacityAt(mins[rank], a));
+    }
+    const world = thresholds("world", Array(40).fill(3));
+    expect([0, 1, 2].every((rank) => opacityAt(world[rank], 0.8) === 1)).toBe(true);
+    expect(opacityAt(world[3], 0.8)).toBe(0);
+    expect(thresholds("world", [0, 1, 2, 3])[3]).toBeLessThan(world[3]);
+    expect(opacityAt(world[5], 8)).toBe(1);
+  });
+
+  it("keeps a label's screen size up to a gentle growth", () => {
+    expect(labelScale(1)).toBe(1);
+    expect(labelScale(8) * 8).toBeCloseTo(8 ** 0.15);
+  });
+
+  it("hides the lower rank of two overlapping labels, the same way every time", () => {
+    const box = (x: number) => ({ x0: x, y0: 0, x1: x + 50, y1: 10 });
+    const items = [{ id: "c", rank: 3, box: box(0) }, { id: "a", rank: 2, box: box(30) }, { id: "b", rank: 2, box: box(100) }, { id: "d", rank: 3, box: box(40) }];
+    const hidden = cull(items);
+    expect([...hidden].sort()).toEqual(["c", "d"]);
+    expect(cull([...items].reverse())).toEqual(hidden);
+    // a tie goes to the larger area, then the lower ID
+    expect([...cull([{ id: "q", rank: 1, box: box(0) }, { id: "p", rank: 1, box: box(10) }])]).toEqual(["q"]);
+    expect([...cull([{ id: "q", rank: 1, box: box(0), area: 9 }, { id: "p", rank: 1, box: box(10), area: 1 }])]).toEqual(["p"]);
+    // forced labels stay over a better rank
+    expect([...cull([{ id: "a", rank: 0, box: box(0) }, { id: "z", rank: 5, box: box(10), force: true }])]).toEqual(["a"]);
+  });
+
+  it("gives every placed place a rank in the world and city", () => {
+    const input = sample(), world = buildWorld(input), city = buildCity(input, "vell")!;
+    expect(world.ranks.vell).toBe(1);
+    expect(world.ranks.merrow).toBe(3);
+    expect(world.ranks["northern-slum"]).toBe(4);
+    expect(city.ranks.vell).toBe(0);
+    expect(city.ranks["northern-slum"]).toBe(0);
+    expect(city.ranks["the-lantern"]).toBe(1);
   });
 });
