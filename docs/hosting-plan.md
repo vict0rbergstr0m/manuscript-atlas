@@ -47,17 +47,25 @@ Obsidian (laptop/phone) ──remotely-save──▶ R2 bucket ◀──S3 API�
      - Versions are ETags without quotes. A 412 or 409 on a write, or an `If-Match` on a missing file, becomes the app's "changed while saving".
      - Reads cache the bytes by key for 2 s with no request, then revalidate with `If-None-Match` (a 304 reuses them). Lists are cached 2 s. Own writes and removals clear both. The cache holds at most 50 MB. Someone else's change (remotely-save) can show up to 2 s late; edits are still guarded by the ETag.
      - `makeFolder` writes a hidden `.keep` object (`If-None-Match: *`); `list` hides it. remotely-save skips dot files, so in S3 mode `createRun` also writes a visible `out/README.md`, which the run check ignores (it only reads `out/book.json`, `out/report.md` and `out/chapters/*.json`). An empty `out/chapters/` is not synced, so the agent creates it.
-     - The state folder (`ATLAS_STATE_DIR`, registry, comparisons, demo notes) stays on the local disk in S3 mode, routed by path in `files()`, until phase 4.
+     - The state folder stayed on the local disk in S3 mode until phase 4.
      - The client turns off the SDK's default checksums, which R2 rejects.
      - Backup listing reads `modified` from one recursive list instead of a stat per backup.
 4. **Projects without file dialogs.**
-   - On the server, "Open manuscript" lists the projects found under `ATLAS_ROOT` (every `Manuscript Atlas/manuscript.setup.json`) instead of opening zenity.
+   - On the server, "Open manuscript" lists the projects found under `ATLAS_ROOT` instead of opening zenity.
    - The registry and app state live in the bucket under `.atlas-state/`.
    - The local version keeps its dialogs.
+   - **Built** (`lib/projects.ts`, README "Storage on R2"):
+     - Discovery walks folders with one list each, down to four levels, skipping hidden folders (`.obsidian`, `.atlas-state`), `runs/`, `history/` and `node_modules/`. A project is a `<name>.setup.json` next to `<name>.json`, or a lone `manuscript.json` in a `Manuscript Atlas` folder (before layers). It shows the title and the setup file's chapter count; an unreadable master is left out. It is not cached beyond the storage's 2 s list cache.
+     - In S3 mode the page shows that list with one Open button each, plus the demo. With no project selected (no cookie) and exactly one found, that one opens without asking; with none or several, the demo shows as before.
+     - New projects use the same wizard. The browse buttons give way to a suggestion list of the folders discovery searches (chapter folder, and where to save). The setup actions no longer insist on 127.0.0.1 in S3 mode, since the login protects them.
+     - `stateDirectory()` is the virtual folder `/.atlas-state` in S3 mode (`<ATLAS_ROOT>/.atlas-state/`: project registry, `comparisons.json`, demo notes). `ATLAS_STATE_DIR` is ignored there, and the path router in `files()` is gone. The dot folder keeps remotely-save from syncing it to the laptop; nothing there is needed on the laptop. Registry writes skip identical content and use `expected` versions.
+     - Registry entries hold virtual paths, which stay valid across redeploys and a changed `ATLAS_ROOT`. A selected project that is gone, or a cookie the registry no longer knows, goes back to `/manuscripts` with a message and the list.
+     - In S3 mode the whole book folder is the boundary for chapter files (`sourceRoots`), so projects made on the laptop open without a registry approval. Their rename-detection hashes start empty.
 5. **Runs across the sync.**
    - The run prompt names the run folder by its path inside the vault. A per-device setting, or the CLI, resolves it on the laptop, so the agent works on the local copy.
    - The run page says when `out/` hasn't synced up yet.
    - The validate CLI keeps working on local folders.
+   - Still tied to 127.0.0.1 in S3 mode: the update/run actions, project upgrade, and prose-authors (`isLocalHost`), and the zenity buttons in upgrade.
 6. **Moving in.**
    - Upload the book folder through remotely-save.
    - Point the app at it and sign in.

@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { activeManuscript, bundledDemo, listSavedProjects } from "../../lib/manuscript";
+import { discoverProjects } from "../../lib/projects";
+import { remoteStorage } from "../../lib/storage";
 import { ProjectStatus } from "../project-status";
 import { ManuscriptPicker } from "./picker";
+import { ProjectList } from "./project-list";
 
 export default async function ManuscriptsPage() {
-  const [active, saved] = await Promise.all([activeManuscript(), listSavedProjects()]);
+  const remote = remoteStorage();
+  const [active, saved, found] = await Promise.all([activeManuscript(), remote ? [] : listSavedProjects(), remote ? discoverProjects() : []]);
 
   return (
     <>
@@ -24,7 +28,9 @@ export default async function ManuscriptsPage() {
         <h2 id="manuscript-files">Manuscripts</h2>
         {"data" in active && <p className="muted">Currently open <strong>{active.data.title}</strong></p>}
         {"error" in active && <p className="error">{active.error}</p>}
-        <ManuscriptPicker previous={saved} demo={bundledDemo.value} active={"filename" in active ? active.filename : undefined} />
+        {remote
+          ? <ProjectList projects={found} demo={bundledDemo.value} active={"sourcePath" in active ? active.sourcePath : undefined} />
+          : <ManuscriptPicker previous={saved} demo={bundledDemo.value} active={"filename" in active ? active.filename : undefined} />}
       </section>
     </>
   );

@@ -12,7 +12,8 @@ import { layerSuffixes, type Category } from "./schema/layers";
 import type { AuthorTimeline } from "./schema/story";
 import { scenesInChapter, validateManuscript, type Manuscript } from "./schema/manuscript";
 import { merge, splitTitles, type MergeResult } from "./schema/merge";
-import { files as storage } from "./storage";
+import { discoverProjects } from "./projects";
+import { files as storage, remoteStorage } from "./storage";
 import { isMissingFile, stateDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
@@ -29,6 +30,8 @@ type ManuscriptResult = {
   /** Set for layered (version 2) projects. */
   layers?: Omit<MergeResult, "data"> & { categories: Category[]; timeline: AuthorTimeline };
 } | { error: string };
+
+const reopen = () => remoteStorage() ? "That project is not in the list any more. Choose one below." : "Browse for the manuscript again to reopen it.";
 
 function isMasterFilename(filename: string) {
   const lower = filename.toLowerCase();
@@ -53,10 +56,10 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
 
   if (filename.startsWith(localManuscriptPrefix)) {
     const filePath = await rememberedManuscript(filename);
-    return filePath ? readManuscriptFile(filePath, filename) : { error: "Browse for the manuscript again to reopen it." };
+    return filePath ? readManuscriptFile(filePath, filename) : { error: reopen() };
   }
 
-  return { error: "Browse for the manuscript again to reopen it." };
+  return { error: reopen() };
 }
 
 export async function openSelectedManuscript(selectedPath: string): Promise<ManuscriptResult> {
@@ -90,7 +93,8 @@ async function readManuscriptFile(filePath: string, identifier: string): Promise
   try {
     files = await readProjectFiles(filePath);
   } catch (error) {
-    return { error: isMissingFile(error) ? `"${label}" was not found. Browse to reopen it if it moved.`
+    return { error: isMissingFile(error) ? remoteStorage() ? `The project "${label}" was not found. It may have been moved or deleted. Choose a project below.`
+      : `"${label}" was not found. Browse to reopen it if it moved.`
       : `"${label}" or its setup or author file could not be read.` };
   }
 
@@ -137,10 +141,20 @@ function parseManuscript(parsed: unknown, filename: string, label: string, notes
   };
 }
 
-export const activeManuscript = cache(async () => {
-  const store = await cookies();
-  return loadManuscript(store.get(manuscriptCookie)?.value ?? bundledDemo.value);
-});
+/** The selected manuscript. With nothing selected on a server, the one project in the bucket, if there is exactly one; otherwise the demo. */
+export async function selectedManuscript(selected: string | undefined) {
+  if (selected === undefined && remoteStorage()) {
+    try {
+      const projects = await discoverProjects();
+      if (projects.length === 1) return openSelectedManuscript(projects[0].path);
+    } catch (error) {
+      console.error("Could not look for projects", error);
+    }
+  }
+  return loadManuscript(selected ?? bundledDemo.value);
+}
+
+export const activeManuscript = cache(async () => selectedManuscript((await cookies()).get(manuscriptCookie)?.value));
 
 export async function requireManuscript() {
   const manuscript = await activeManuscript();

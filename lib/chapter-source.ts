@@ -3,15 +3,15 @@ import path from "node:path";
 import demoProse from "../examples/lantern-archive.prose.json";
 import { rememberedProjectSource } from "./local-manuscripts";
 import { bundledDemo } from "./manuscript";
-import { files } from "./storage";
+import { files, remoteStorage } from "./storage";
 import { isMissingFile, readRegularFile } from "./vault";
 
 /** The folders chapter files may be read from for this master. */
 export async function sourceRoots(masterPath: string) {
   const masterDirectory = await files().realPath(path.dirname(masterPath));
   const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
-  const sourceRoot = masterDirectory;
-  const roots = [sourceRoot];
+  // In a bucket the whole book folder is the boundary, so projects made on the laptop need no approval.
+  const roots = remoteStorage() ? ["/"] : [masterDirectory];
   if (approved && await files().realPath(approved).catch(() => undefined) === approved) roots.push(approved);
   return { masterDirectory, roots, message: undefined };
 }

@@ -7,25 +7,19 @@ import { createS3Storage, s3SettingsFromEnv } from "./s3";
 export { toKey, toPath, type PathEntry, type PathStorage } from "./paths";
 export { InvalidKey, NotFound, WriteConflict, type Entry, type Storage, type Version, type WriteOptions } from "./types";
 
-/** Where the app keeps its own files (project registry, demo notes). Always on the local disk. */
+/**
+ * Where the app keeps its own files (project registry, comparisons, demo notes). On the local disk it is `ATLAS_STATE_DIR`, or `.local` in the
+ * app directory. With `s3` it is the virtual folder `/.atlas-state` in the bucket (`<ATLAS_ROOT>/.atlas-state/`). It starts with a dot, so
+ * remotely-save does not sync it to the laptop.
+ */
 export function stateDirectory() {
+  if (remoteStorage()) return "/.atlas-state";
   const directory = process.env.ATLAS_STATE_DIR;
   return directory ? path.resolve(directory) : path.join(process.cwd(), ".local");
 }
 
 /** True when project files live in a bucket, where folders are only placeholders and `out/` needs a visible file to sync. */
 export const remoteStorage = () => (process.env.ATLAS_STORAGE || "fs") === "s3";
-
-/** The bucket's storage, with the state folder kept on the local disk (it moves to the bucket in a later phase). */
-function routed(remote: PathStorage): PathStorage {
-  const local = (file: string) => {
-    const relative = path.relative(stateDirectory(), file);
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-  };
-  return Object.fromEntries(Object.keys(remote).map((name) => [
-    name, (file: string, ...rest: unknown[]) => ((local(file) ? localFiles : remote) as never as Record<string, (...args: unknown[]) => unknown>)[name](file, ...rest),
-  ])) as PathStorage;
-}
 
 let bucket: { signature: string; files: PathStorage } | undefined;
 
@@ -40,7 +34,7 @@ export function files(): PathStorage {
   if (name !== "s3") throw new Error(`Unknown ATLAS_STORAGE "${name}". Use "fs" or "s3".`);
   const settings = s3SettingsFromEnv();
   const signature = JSON.stringify(settings);
-  if (bucket?.signature !== signature) bucket = { signature, files: routed(pathStorage(createS3Storage(settings))) };
+  if (bucket?.signature !== signature) bucket = { signature, files: pathStorage(createS3Storage(settings)) };
   return bucket.files;
 }
 

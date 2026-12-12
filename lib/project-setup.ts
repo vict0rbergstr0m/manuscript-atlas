@@ -11,11 +11,12 @@ import { chapterState, findRenames, parseChapterName, sortChapterFiles, type Cha
 import { emptyAuthor, layerPaths, type Analysis, type Setup } from "./schema/layers";
 import { chapterFiles, sameValue } from "./schema/merge";
 import { buildSetupLists, SetupError, type SetupInput } from "./schema/setup-input";
+import { projectFolderName } from "./projects";
 import { files as storage } from "./storage";
 
 export { SetupError };
 
-export const projectFolderName = "Manuscript Atlas";
+export { projectFolderName };
 const changed = "The project files changed. Reload the page and try again.";
 
 async function existingDirectory(selected: string, message: string) {

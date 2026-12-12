@@ -81,7 +81,9 @@ async function readRegistryPath(file: string) {
 }
 
 async function writeRegistryFile(destination: string, contents: string) {
-  await files().write(destination, contents, { mode: 0o600 });
+  const current = await files().read(destination);
+  if (current?.text === contents) return;
+  await files().write(destination, contents, { expected: current?.version ?? "absent", mode: 0o600 });
 }
 
 export async function rememberedManuscript(identifier: string) {

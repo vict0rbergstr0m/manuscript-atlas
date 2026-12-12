@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { activeManuscript } from "../../lib/manuscript";
 import { loadProjectSettings } from "../../lib/project-setup";
+import { listFolders } from "../../lib/projects";
+import { remoteStorage } from "../../lib/storage";
 import { ChapterStatus } from "./chapter-status";
 import { SetupForm } from "./setup-form";
 
@@ -20,13 +22,14 @@ async function settings(masterPath: string) {
 export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   const query = await searchParams;
   if (!query.settings) {
+    const folders = remoteStorage() ? ["/", ...await listFolders()] : undefined;
     return (
       <>
         <header className="page-heading">
           <h1>New project</h1>
           <p className="lede">Set your chapters, categories, and guidance before any AI reads the book. Your manuscript files are only read.</p>
         </header>
-        <SetupForm />
+        <SetupForm folders={folders} />
       </>
     );
   }

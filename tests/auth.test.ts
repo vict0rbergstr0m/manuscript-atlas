@@ -171,3 +171,10 @@ describe("gate", () => {
     expect(() => decideGate({ pathname: "/", env: { ATLAS_PASSWORD_HASH: "h" } })).toThrow(AuthConfigError);
   });
 });
+
+describe("login with bucket storage", () => {
+  it("refuses to run without a password hash", () => {
+    expect(() => loginConfig({ ATLAS_STORAGE: "s3" })).toThrow(AuthConfigError);
+    expect(loginConfig({}).enabled).toBe(false);
+  });
+});

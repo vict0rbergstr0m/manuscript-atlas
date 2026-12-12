@@ -19,8 +19,8 @@ const number = new Intl.NumberFormat("en");
 const shortName = (file: string) => file.split("/").at(-1)!;
 const splitWords = (value: string) => [...new Set(value.split(/[\n,]/).map((word) => word.trim()).filter(Boolean))];
 
-/** The new-project wizard, and with `project`, the same fields as one settings page. */
-export function SetupForm({ filename, project }: { filename?: string; project?: ProjectSettings }) {
+/** The new-project wizard, and with `project`, the same fields as one settings page. With `folders` (on a server) the folder fields suggest them instead of opening a file dialog. */
+export function SetupForm({ filename, project, folders }: { filename?: string; project?: ProjectSettings; folders?: string[] }) {
   const settings = Boolean(project);
   const [step, setStep] = useState(0);
   const [title, setTitle] = useState(project?.title ?? "");
@@ -172,9 +172,9 @@ export function SetupForm({ filename, project }: { filename?: string; project?: 
   const folderFields = (
     <div className="setup-path">
       <label>Chapter folder
-        <input value={folder} onChange={(event) => setFolder(event.currentTarget.value)} placeholder="/home/you/Book/Chapters" spellCheck={false} />
+        <input value={folder} onChange={(event) => setFolder(event.currentTarget.value)} placeholder={folders ? "/Chapters" : "/home/you/Book/Chapters"} list={folders && "atlas-folders"} spellCheck={false} />
       </label>
-      <button type="button" className="manuscript-secondary" disabled={busy} onClick={() => browse("chapters")}>Browse…</button>
+      {!folders && <button type="button" className="manuscript-secondary" disabled={busy} onClick={() => browse("chapters")}>Browse…</button>}
       {settings && (
         <button type="button" className="manuscript-secondary" disabled={busy || !folder.trim()} onClick={changeFolder}>Use this folder</button>
       )}
@@ -193,6 +193,7 @@ export function SetupForm({ filename, project }: { filename?: string; project?: 
         </ol>
       )}
 
+      {folders && <datalist id="atlas-folders">{folders.map((entry) => <option key={entry} value={entry} />)}</datalist>}
       {show(0) && (
         <section className="panel">
           <h2>Project</h2>
@@ -201,9 +202,9 @@ export function SetupForm({ filename, project }: { filename?: string; project?: 
             <>
               <div className="setup-path">
                 <label>Save the project in
-                  <input value={parent} onChange={(event) => setParent(event.currentTarget.value)} placeholder="/home/you/Book" spellCheck={false} />
+                  <input value={parent} onChange={(event) => setParent(event.currentTarget.value)} placeholder={folders ? "/" : "/home/you/Book"} list={folders && "atlas-folders"} spellCheck={false} />
                 </label>
-                <button type="button" className="manuscript-secondary" disabled={busy} onClick={() => browse("parent")}>Browse…</button>
+                {!folders && <button type="button" className="manuscript-secondary" disabled={busy} onClick={() => browse("parent")}>Browse…</button>}
               </div>
               <p className="muted">A new <strong>Manuscript Atlas</strong> folder is created there.</p>
             </>

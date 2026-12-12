@@ -8,6 +8,7 @@ import { chooseLocalPath } from "../lib/local-manuscripts";
 import { isLocalHost } from "../lib/local-host";
 import { loadUpgradePreview, upgradeProject, UpgradeError } from "../lib/upgrade-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
+import { remoteStorage } from "../lib/storage";
 import { signedIn } from "../lib/require-session";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
@@ -21,6 +22,17 @@ export async function openManuscript(_previous: string, form: FormData): Promise
   if ("error" in manuscript) return manuscript.error;
 
   return selectManuscript(manuscript.filename, form.get("next") === "/updates" ? "/updates" : "/");
+}
+
+/** Opens a project from the list of those found in the bucket. */
+export async function openProject(_previous: string, form: FormData): Promise<string> {
+  if (!await signedIn()) return "Sign in again.";
+  const project = form.get("path");
+  if (!remoteStorage()) return "Open projects with Browse for JSON.";
+  if (typeof project !== "string" || !project) return "Choose a project.";
+  const manuscript = await openSelectedManuscript(project);
+  if ("error" in manuscript) return manuscript.error;
+  return selectManuscript(manuscript.filename);
 }
 
 export async function browseManuscript(): Promise<string> {

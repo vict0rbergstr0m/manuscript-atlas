@@ -12,7 +12,11 @@ export type LoginConfig = { enabled: false } | { enabled: true; hash: string; se
 
 export function loginConfig(env: Record<string, string | undefined> = process.env): LoginConfig {
   const hash = env.ATLAS_PASSWORD_HASH?.trim();
-  if (!hash) return { enabled: false };
+  if (!hash) {
+    // On the server (storage in the bucket) the login is what keeps the book private, so it may not be off.
+    if (env.ATLAS_STORAGE?.trim() === "s3") throw new AuthConfigError("ATLAS_STORAGE=s3 needs a login: set ATLAS_PASSWORD_HASH and ATLAS_SESSION_SECRET.");
+    return { enabled: false };
+  }
   const secret = env.ATLAS_SESSION_SECRET ?? "";
   if (secret.length < 32) {
     throw new AuthConfigError("ATLAS_PASSWORD_HASH is set, so ATLAS_SESSION_SECRET must be set to at least 32 characters.");
