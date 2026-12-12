@@ -57,6 +57,7 @@ Obsidian (laptop/phone) ──remotely-save──▶ R2 bucket ◀──S3 API�
    - Then keep `.local/agent-target.json` for laptop runs only.
 
 ## Things to know
+- **Keep the Atlas folder name without a leading dot.** remotely-save skips every path that starts with "." (only `.obsidian` has a setting), so a `.manuscript-atlas` folder would never reach the bucket. It also skips names starting with "_" unless "sync _ files" is turned on. To keep `Manuscript Atlas/` out of the way in Obsidian, add it under Settings → Files and links → Excluded files, which keeps it out of search, the graph and link suggestions. A small CSS snippet hiding `.nav-folder-title[data-path$="Manuscript Atlas"]` and the folder's children takes it out of the file explorer too.
 - **Conflicts:** remotely-save resolves conflicts per file by time. Avoid editing Atlas JSON by hand on the laptop while the app is in use. The app's conditional writes protect its own edits, but they can't stop remotely-save overwriting the bucket copy with an older laptop copy. Keep remotely-save's conflict setting on "keep newer". obsidian-git history on the laptop stays the long-term undo.
 - **No bucket version history:** R2 keeps no versions. The app's `history/` backups and the laptop's git history are the backups.
 - **The public site:** until phase 1 lands, it should hold nothing private. Today it only has the bundled demo.
