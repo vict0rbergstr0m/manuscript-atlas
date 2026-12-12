@@ -1,18 +1,18 @@
 import "server-only";
-import { realpath } from "node:fs/promises";
 import path from "node:path";
 import demoProse from "../examples/lantern-archive.prose.json";
 import { rememberedProjectSource } from "./local-manuscripts";
 import { bundledDemo } from "./manuscript";
+import { files } from "./storage";
 import { isMissingFile, readRegularFile } from "./vault";
 
 /** The folders chapter files may be read from for this master. */
 export async function sourceRoots(masterPath: string) {
-  const masterDirectory = await realpath(path.dirname(masterPath));
+  const masterDirectory = await files().realPath(path.dirname(masterPath));
   const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
   const sourceRoot = masterDirectory;
   const roots = [sourceRoot];
-  if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
+  if (approved && await files().realPath(approved).catch(() => undefined) === approved) roots.push(approved);
   return { masterDirectory, roots, message: undefined };
 }
 
@@ -34,7 +34,7 @@ export async function readChapterSource(masterPath: string | undefined, sourcePa
     if (message) return { message };
     const candidate = path.resolve(masterDirectory, sourcePath);
     // Where the file really is decides, so an allowed folder reached through a link still works.
-    const file = await realpath(candidate).catch((error) => {
+    const file = await files().realPath(candidate).catch((error) => {
       if (roots.some((root) => isWithin(root, candidate))) throw error;
     });
     if (!file || !roots.some((root) => isWithin(root, file)) || path.extname(file).toLowerCase() !== ".md") return outside;

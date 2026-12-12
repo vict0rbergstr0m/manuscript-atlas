@@ -1,6 +1,5 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { open, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
@@ -17,6 +16,7 @@ import type { Dismissed } from "./schema/findings";
 import { merge, splitTitles } from "./schema/merge";
 import { mappedPlaceId } from "./schema/place-names";
 import { titleTerms } from "./schema/titles";
+import { files as storage } from "./storage";
 
 export { ManuscriptEditError };
 
@@ -137,15 +137,7 @@ async function writeImage(masterPath: string, change: Extract<ManuscriptChange, 
     .replace(/[^a-z0-9_-]+/gi, "-").slice(0, 50).replace(/^-+|-+$/g, "") || "manuscript";
   const name = `${stem}-portrait-${randomUUID()}.${change.extension}`;
   const destination = path.join(path.dirname(masterPath), name);
-  const file = await open(destination, "wx");
-  try {
-    await file.writeFile(change.bytes);
-  } catch (error) {
-    await rm(destination, { force: true });
-    throw error;
-  } finally {
-    await file.close();
-  }
+  await storage().writeBytes(destination, change.bytes, { expected: "absent" });
   return { name, destination };
 }
 
@@ -200,7 +192,7 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
     await writeJsonFile(sourcePath, master, { expected: files.master });
     saved = true;
   } finally {
-    if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
+    if (!saved && uploadedPath) await storage().remove(uploadedPath);
   }
   return result;
 }
@@ -214,7 +206,7 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
   // Edits are compared with the AI's records as the app shows them.
   const analysis = splitTitles(parsed.analysis, titleTerms(parsed.analysis.glossary, parsed.author.added.glossary));
   const layers = { view: merge(parsed.setup, parsed.analysis, parsed.author).data, analysis, setup, author };
-  const mode = (await stat(sourcePath)).mode & 0o777;
+  const mode = (await storage().stat(sourcePath))?.mode;
   let uploadedPath: string | undefined;
   let saved = false;
   let result: string | undefined;
@@ -242,7 +234,7 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
     await writeJsonFile(files.paths.author, author, { expected: files.author, mode });
     saved = true;
   } finally {
-    if (!saved && uploadedPath) await rm(uploadedPath, { force: true });
+    if (!saved && uploadedPath) await storage().remove(uploadedPath);
   }
   return result;
 }

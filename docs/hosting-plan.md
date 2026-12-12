@@ -42,6 +42,14 @@ Obsidian (laptop/phone) ──remotely-save──▶ R2 bucket ◀──S3 API�
    - **Conditional writes:** `If-Match` on the object's ETag, or `If-None-Match: *` for new files, so two writers can't overwrite each other. A failed precondition becomes the app's existing "files changed, refresh" message.
    - **Reads:** a short in-memory cache keyed on the ETag. Lists are cached for a few seconds.
    - **Tests:** a fake S3 in tests, plus an opt-in smoke test against a real bucket.
+   - **Built** (`lib/storage/s3.ts`, README "Storage on R2"):
+     - Paths are virtual: `/Manuscript Atlas/manuscript.json` is the object `<ATLAS_ROOT>/Manuscript Atlas/manuscript.json`, so `ATLAS_ROOT` is the book folder and the app's master path is relative to it. `ATLAS_ROOT` may be empty.
+     - Versions are ETags without quotes. A 412 or 409 on a write, or an `If-Match` on a missing file, becomes the app's "changed while saving".
+     - Reads cache the bytes by key for 2 s with no request, then revalidate with `If-None-Match` (a 304 reuses them). Lists are cached 2 s. Own writes and removals clear both. The cache holds at most 50 MB. Someone else's change (remotely-save) can show up to 2 s late; edits are still guarded by the ETag.
+     - `makeFolder` writes a hidden `.keep` object (`If-None-Match: *`); `list` hides it. remotely-save skips dot files, so in S3 mode `createRun` also writes a visible `out/README.md`, which the run check ignores (it only reads `out/book.json`, `out/report.md` and `out/chapters/*.json`). An empty `out/chapters/` is not synced, so the agent creates it.
+     - The state folder (`ATLAS_STATE_DIR`, registry, comparisons, demo notes) stays on the local disk in S3 mode, routed by path in `files()`, until phase 4.
+     - The client turns off the SDK's default checksums, which R2 rejects.
+     - Backup listing reads `modified` from one recursive list instead of a stat per backup.
 4. **Projects without file dialogs.**
    - On the server, "Open manuscript" lists the projects found under `ATLAS_ROOT` (every `Manuscript Atlas/manuscript.setup.json`) instead of opening zenity.
    - The registry and app state live in the bucket under `.atlas-state/`.

@@ -11,6 +11,15 @@ import {
 
 useRunProject();
 
+describe("the out/ placeholder", () => {
+  it("is not counted against the agent's output", async () => {
+    const id = await prepareRun(master, "initial", at());
+    await answer(id, bookOutput(), [arrivalOutput(), tideOutput()]);
+    await writeFile(path.join(runDirectory(id), "out", "README.md"), "The agent writes its results here.\n");
+    expect(await problems(id)).toEqual([]);
+  });
+});
+
 describe("preparing a run", () => {
   it("copies the chapters under dated names, with a prompt, guides, and the current state", async () => {
     const id = await prepareRun(master, "initial", new Date(2026, 2, 7, 14, 5));

@@ -1,5 +1,4 @@
 import "server-only";
-import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -13,6 +12,7 @@ import { layerSuffixes, type Category } from "./schema/layers";
 import type { AuthorTimeline } from "./schema/story";
 import { scenesInChapter, validateManuscript, type Manuscript } from "./schema/manuscript";
 import { merge, splitTitles, type MergeResult } from "./schema/merge";
+import { files as storage } from "./storage";
 import { isMissingFile, stateDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
@@ -66,7 +66,7 @@ export async function openSelectedManuscript(selectedPath: string): Promise<Manu
 
   let filePath: string;
   try {
-    filePath = await realpath(selectedPath);
+    filePath = await storage().realPath(selectedPath);
   } catch {
     return { error: "The selected file could not be found or opened." };
   }

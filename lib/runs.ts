@@ -1,5 +1,4 @@
 import "server-only";
-import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { queueWrite, readOptionalFile, writeJsonFile, WriteConflict } from "./atomic-json";
 import { categoriesHash } from "./categories-hash";
@@ -15,7 +14,8 @@ import { authorPlaceFields, buildAnalysis } from "./schema/run-apply";
 import { conflictId, reviewRun, settleConflicts } from "./schema/run-diff";
 import { requestSchema, runGuides, runIdPattern, type RunContext, type RunKind, type RunRequest } from "./schema/run";
 import { diffParagraphs, formatDiff, readerLines } from "./text-diff";
-import { readRegularFile } from "./vault";
+import { files as storage, remoteStorage } from "./storage";
+import { readBundledFile, readRegularFile } from "./vault";
 
 export class RunError extends Error {}
 
@@ -30,15 +30,9 @@ export function timestamp(date: Date) {
 
 /** Creates a folder that did not exist, adding -2, -3 and so on to the name if needed. */
 async function newFolder(parent: string, name: string) {
-  await mkdir(parent, { recursive: true, mode: 0o700 });
   for (let number = 1; ; number++) {
     const candidate = number === 1 ? name : `${name}-${number}`;
-    try {
-      await mkdir(path.join(parent, candidate), { mode: 0o700 });
-      return candidate;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
+    if (await storage().makeFolder(path.join(parent, candidate))) return candidate;
   }
 }
 
@@ -66,13 +60,13 @@ export type RunSummary = {
 /** This master's runs, newest first. */
 export async function listRuns(masterPath: string): Promise<RunSummary[]> {
   const folder = path.dirname(masterPath);
-  const names = await readdir(path.join(folder, "runs")).catch(() => [] as string[]);
+  const names = (await storage().list(path.join(folder, "runs"))).map(({ name }) => name);
   const runs = await Promise.all(names.filter((name) => runIdPattern.test(name)).map(async (id) => {
     const request = await readRequest(folder, id);
     if (!request || request.id !== id || request.master !== path.basename(masterPath)) return [];
     const applied = await readOptionalFile(path.join(folder, "runs", id, "applied.json"));
     const output = isProseKind(request.kind) ? "findings.json" : "book.json";
-    const hasOutput = Boolean(await stat(path.join(folder, "runs", id, "out", output)).catch(() => undefined));
+    const hasOutput = await storage().exists(path.join(folder, "runs", id, "out", output));
     return [{ request, hasOutput, appliedAt: applied ? String(JSON.parse(applied).appliedAt) : undefined }];
   }));
   return runs.flat().sort((a, b) => b.request.createdAt.localeCompare(a.request.createdAt) || b.request.id.localeCompare(a.request.id));
@@ -198,11 +192,11 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
   const id = await newFolder(path.join(folder, "runs"), `${stamp}-${kind}`);
   const runDirectory = path.join(folder, "runs", id);
   try {
-    const mode = (await stat(masterPath)).mode & 0o777;
-    const write = (name: string, contents: string) => writeFile(path.join(runDirectory, name), contents, { flag: "wx", mode });
-    for (const name of ["chapters", "text", ...plan.output]) {
-      await mkdir(path.join(runDirectory, name), { recursive: true, mode: 0o700 });
-    }
+    const mode = (await storage().stat(masterPath))?.mode;
+    const write = (name: string, contents: string) => storage().write(path.join(runDirectory, name), contents, { expected: "absent", mode });
+    for (const name of ["chapters", "text", ...plan.output]) await storage().makeFolder(path.join(runDirectory, name));
+    // A bucket keeps folders as hidden placeholders that never sync, so out/ needs a visible file to reach the laptop.
+    if (remoteStorage()) await write("out/README.md", "The agent writes its results here.\n");
 
     const names = new Set<string>();
     const listed: RunChapter[] = [];
@@ -237,7 +231,6 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
       if (plan.diffs && last && last.textHash !== chapter.hash) {
         const before = await snapshotContents(folder, last.snapshots).catch(() => undefined);
         if (before) {
-          await mkdir(path.join(runDirectory, "diffs"), { recursive: true, mode: 0o700 });
           await write(path.join("diffs", `${chapter.id}.diff`), formatDiff(diffParagraphs(readerLines(before), readerLines(contents))));
           entry.diff = `runs/${id}/diffs/${chapter.id}.diff`;
         }
@@ -264,13 +257,13 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
       ...(plan.places ? { places: true } : {}),
     };
     for (const guide of ["common", runGuides[kind]]) {
-      await write(`${guide}.md`, await readRegularFile(path.join(process.cwd(), "docs", "agent", `${guide}.md`)));
+      await write(`${guide}.md`, await readBundledFile("docs", "agent", `${guide}.md`));
     }
     await write("prompt.md", plan.prompt(request, runDirectory, process.cwd()));
     // Written last: a run without it is not listed.
     await write("request.json", json(request));
   } catch (error) {
-    await rm(runDirectory, { recursive: true, force: true });
+    await storage().remove(runDirectory, { recursive: true });
     throw error;
   }
   return id;
@@ -374,7 +367,7 @@ export async function loadRun(masterPath: string, id: string) {
   const { setup, author, raw, revision } = await readProject(masterPath);
   result.revision = revision;
   if (!run.hasOutput) return result;
-  const check = await checkRun(directory);
+  const check = await checkRun(directory, storage());
   result.problems = check.problems;
   if (check.output) {
     const next = analysisSchema.parse(buildAnalysis(raw, run.request, check.output, new Date().toISOString(), authorPlaceFields(author), labelNames(check.context)));
@@ -386,8 +379,8 @@ export async function loadRun(masterPath: string, id: string) {
 export async function backUp(masterPath: string, label: "apply" | "restore" | "findings", now: Date, contents: { name: string; contents: string }[]) {
   const history = path.join(path.dirname(masterPath), "history");
   const name = await newFolder(history, `${timestamp(now)}-${label}`);
-  const mode = (await stat(masterPath)).mode & 0o777;
-  for (const file of contents) await writeFile(path.join(history, name, file.name), file.contents, { flag: "wx", mode });
+  const mode = (await storage().stat(masterPath))?.mode;
+  for (const file of contents) await storage().write(path.join(history, name, file.name), file.contents, { expected: "absent", mode });
   return name;
 }
 
@@ -404,7 +397,7 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
     const { setup, author, raw, files, revision: current } = await readProject(masterPath);
     if (current !== revision) throw new RunError(changedFiles);
     const directory = path.join(path.dirname(masterPath), "runs", id);
-    const check = await checkRun(directory);
+    const check = await checkRun(directory, storage());
     const blocking = check.problems.filter((problem) => !(ownEdits && problem.own));
     if (blocking.length || !check.output) {
       throw new RunError(blocking.every(({ own }) => own)
@@ -430,7 +423,7 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
       if (error instanceof WriteConflict) throw new RunError(changedFiles);
       throw error;
     }
-    await writeFile(path.join(directory, "applied.json"),
+    await storage().write(path.join(directory, "applied.json"),
       json({ appliedAt: now.toISOString(), backup, usedAi: conflicts.map(conflictId).filter((key) => useAi.has(key)) }));
     return { backup };
   });
@@ -446,13 +439,13 @@ function backedUpFile(masterPath: string, label: string) {
 /** Copies made before an apply or a restore, newest first. */
 export async function listBackups(masterPath: string) {
   const history = path.join(path.dirname(masterPath), "history");
-  const names = await readdir(history).catch(() => [] as string[]);
-  const found = await Promise.all(names.filter((name) => backupName.test(name)).map(async (name) => {
+  const listed = new Map((await storage().list(history, { recursive: true })).map((entry) => [entry.path, entry]));
+  const found = (await storage().list(history)).map(({ name }) => name).filter((name) => backupName.test(name)).flatMap((name) => {
     const label = name.match(backupName)![1] as "apply" | "restore" | "findings";
-    const info = await stat(path.join(history, name, backedUpFile(masterPath, label))).catch(() => undefined);
-    return info ? [{ name, label, saved: info.mtimeMs }] : [];
-  }));
-  return found.flat().sort((a, b) => b.saved - a.saved || b.name.localeCompare(a.name));
+    const info = listed.get(path.join(history, name, backedUpFile(masterPath, label)));
+    return info ? [{ name, label, saved: info.modified ?? 0 }] : [];
+  });
+  return found.sort((a, b) => b.saved - a.saved || b.name.localeCompare(a.name));
 }
 
 /** Puts an earlier master or findings file back. The one it replaces is backed up first; the author's files stay. */
@@ -474,7 +467,7 @@ export function restoreBackup(masterPath: string, name: string, revision: string
     const target = path.join(path.dirname(masterPath), filename);
     const replaced = findings ? await readOptionalFile(target) : files.master;
     if (replaced !== null) await backUp(masterPath, findings ? "findings" : "restore", now, [{ name: filename, contents: replaced }]);
-    const mode = (await stat(masterPath)).mode & 0o777;
+    const mode = (await storage().stat(masterPath))?.mode;
     await writeJsonFile(target, earlier, { expected: replaced, mode }).catch((error) => {
       throw error instanceof WriteConflict ? new RunError(changedFiles) : error;
     });

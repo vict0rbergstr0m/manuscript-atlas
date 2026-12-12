@@ -1,6 +1,5 @@
 /** Checks an agent's output against its run folder. Pure file reading, shared by the CLI and the app. */
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { z } from "zod";
 import { containsQuote, squeeze, visibleText } from "./quote-match";
@@ -9,6 +8,7 @@ import {
   findingsOutputSchema, findingTypes, isProseKind, proseContextSchema, wasDismissed,
   type FindingOutput, type ProseContext, type ProseKind,
 } from "./schema/findings";
+import { localFiles, type PathStorage } from "./storage/paths";
 import { leadsTo } from "./schema/place-types";
 import { isSizedSettlement } from "./schema/settlement";
 import { checkActs, scenesInChapter } from "./schema/manuscript";
@@ -38,17 +38,10 @@ export type RunCheck = {
 
 export const sha256 = (contents: string) => createHash("sha256").update(contents).digest("hex");
 
-async function optional(file: string) {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
+const optional = (files: PathStorage, file: string) => files.readText(file);
 
-async function readJson<T>(root: string, file: string, schema: z.ZodType<T>, problems: Problem[]): Promise<T | undefined> {
-  const source = await optional(path.join(root, file));
+async function readJson<T>(files: PathStorage, root: string, file: string, schema: z.ZodType<T>, problems: Problem[]): Promise<T | undefined> {
+  const source = await optional(files, path.join(root, file));
   if (source === null) {
     problems.push({ file, message: "The file is missing." });
     return;
@@ -65,10 +58,10 @@ async function readJson<T>(root: string, file: string, schema: z.ZodType<T>, pro
   problems.push(...result.error.issues.map((issue) => ({ file, path: issue.path.join("."), message: issue.message })));
 }
 
-async function checkProtected(runDirectory: string, request: RunRequest, problems: Problem[]) {
+async function checkProtected(files: PathStorage, runDirectory: string, request: RunRequest, problems: Problem[]) {
   const project = path.resolve(runDirectory, "../..");
   for (const [name, expected] of Object.entries(request.protected)) {
-    const contents = await optional(path.join(project, name));
+    const contents = await optional(files, path.join(project, name));
     if ((contents === null ? null : sha256(contents)) === expected) continue;
     // Prose runs do not write the master, so an analysis applied meanwhile does not spoil them.
     const master = name === request.master && !isProseKind(request.kind);
@@ -76,21 +69,21 @@ async function checkProtected(runDirectory: string, request: RunRequest, problem
       ? "The master changed since this run was prepared. The agent must not write it; if another run was applied, prepare a new run."
       : "This file changed since the run was prepared (applying another run does that). The agent must not write it." });
   }
-  const context = await optional(path.join(runDirectory, "context.json"));
+  const context = await optional(files, path.join(runDirectory, "context.json"));
   if (context === null || sha256(context) !== request.contextHash) {
     problems.push({ file: "context.json", message: "This run input was changed. Write only under out/." });
   }
 }
 
 /** Reader-visible text of each chapter, from the copies the agent was given to read. */
-async function snapshotTexts(runDirectory: string, request: RunRequest, problems: Problem[]) {
+async function snapshotTexts(files: PathStorage, runDirectory: string, request: RunRequest, problems: Problem[]) {
   const project = path.resolve(runDirectory, "../..");
   const texts = new Map<string, string>();
   for (const chapter of request.chapters) {
     const parts = [];
     for (const snapshot of chapter.snapshots) {
       const intact = async (file: string, expected?: string) => {
-        const contents = await optional(path.join(project, file));
+        const contents = await optional(files, path.join(project, file));
         if (contents !== null && sha256(contents) === expected) return contents;
         problems.push({ file, message: "This chapter snapshot is missing or was changed. Snapshots are read only." });
       };
@@ -104,9 +97,9 @@ async function snapshotTexts(runDirectory: string, request: RunRequest, problems
   return texts;
 }
 
-async function readChapters(runDirectory: string, request: RunRequest, problems: Problem[]) {
+async function readChapters(files: PathStorage, runDirectory: string, request: RunRequest, problems: Problem[]) {
   const chapters = new Map<string, ChapterOutput>();
-  const names = await readdir(path.join(runDirectory, "out", "chapters")).catch(() => [] as string[]);
+  const names = (await files.list(path.join(runDirectory, "out", "chapters"))).map(({ name }) => name);
   const known = new Set(request.chapters.map(({ id }) => id));
   const present = new Set<string>();
   let complete = true;
@@ -118,7 +111,7 @@ async function readChapters(runDirectory: string, request: RunRequest, problems:
       continue;
     }
     present.add(id);
-    const output = await readJson(runDirectory, file, chapterOutputSchema, problems);
+    const output = await readJson(files, runDirectory, file, chapterOutputSchema, problems);
     if (!output) complete = false;
     else if (output.id !== id) problems.push({ file, path: "id", message: `Expected "${id}", the file's name.` });
     else chapters.set(id, output);
@@ -132,17 +125,17 @@ async function readChapters(runDirectory: string, request: RunRequest, problems:
   return { chapters, complete };
 }
 
-async function checkReport(runDirectory: string, problems: Problem[]) {
-  if ((await optional(path.join(runDirectory, "out", "report.md")))?.trim()) return;
+async function checkReport(files: PathStorage, runDirectory: string, problems: Problem[]) {
+  if ((await optional(files, path.join(runDirectory, "out", "report.md")))?.trim()) return;
   problems.push({ file: "out/report.md", message: "Write a short report of what you did and what is uncertain." });
 }
 
-async function checkProseRun(runDirectory: string, request: RunRequest, kind: ProseKind, problems: Problem[]): Promise<RunCheck> {
-  const context = await readJson(runDirectory, "context.json", proseContextSchema, problems);
-  await checkProtected(runDirectory, request, problems);
-  const texts = await snapshotTexts(runDirectory, request, problems);
-  const output = await readJson(runDirectory, "out/findings.json", findingsOutputSchema, problems);
-  await checkReport(runDirectory, problems);
+async function checkProseRun(files: PathStorage, runDirectory: string, request: RunRequest, kind: ProseKind, problems: Problem[]): Promise<RunCheck> {
+  const context = await readJson(files, runDirectory, "context.json", proseContextSchema, problems);
+  await checkProtected(files, runDirectory, request, problems);
+  const texts = await snapshotTexts(files, runDirectory, request, problems);
+  const output = await readJson(files, runDirectory, "out/findings.json", findingsOutputSchema, problems);
+  await checkReport(files, runDirectory, problems);
   if (!context || !output) return { problems, request };
   checkFindings(kind, context, output.findings, texts, problems);
   return { problems, request, prose: { context, findings: output.findings, texts } };
@@ -224,17 +217,17 @@ function checkFindings(kind: ProseKind, context: ProseContext, findings: Finding
   }
 }
 
-export async function checkRun(runDirectory: string): Promise<RunCheck> {
+export async function checkRun(runDirectory: string, files: PathStorage = localFiles): Promise<RunCheck> {
   const problems: Problem[] = [];
-  const request = await readJson(runDirectory, "request.json", requestSchema, problems);
+  const request = await readJson(files, runDirectory, "request.json", requestSchema, problems);
   if (!request) return { problems };
-  if (isProseKind(request.kind)) return checkProseRun(runDirectory, request, request.kind, problems);
-  const context = await readJson(runDirectory, "context.json", contextSchema, problems);
-  await checkProtected(runDirectory, request, problems);
-  const texts = await snapshotTexts(runDirectory, request, problems);
-  const book = await readJson(runDirectory, "out/book.json", bookOutputSchema, problems);
-  const { chapters, complete } = await readChapters(runDirectory, request, problems);
-  await checkReport(runDirectory, problems);
+  if (isProseKind(request.kind)) return checkProseRun(files, runDirectory, request, request.kind, problems);
+  const context = await readJson(files, runDirectory, "context.json", contextSchema, problems);
+  await checkProtected(files, runDirectory, request, problems);
+  const texts = await snapshotTexts(files, runDirectory, request, problems);
+  const book = await readJson(files, runDirectory, "out/book.json", bookOutputSchema, problems);
+  const { chapters, complete } = await readChapters(files, runDirectory, request, problems);
+  await checkReport(files, runDirectory, problems);
   if (!context || !book || !complete) return { problems, request, context };
 
   checkRecords(request, context, book, chapters, texts, problems);

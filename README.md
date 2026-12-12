@@ -366,3 +366,19 @@ In Coolify, set these as secrets:
 
 With a hash but no good secret, the app refuses every request. Wrong passwords are limited to 5 per 15 minutes for each address and 50 per hour overall, kept in memory, so a restart clears them. The site also asks search engines to stay away.
 
+
+## Storage on R2
+
+By default the app reads and writes files on your own disk. To keep a book in a Cloudflare R2 (or other S3-compatible) bucket, set these, as secrets in Coolify:
+- `ATLAS_STORAGE=s3`
+- `S3_ENDPOINT`: `https://<account>.r2.cloudflarestorage.com`
+- `S3_BUCKET`: the bucket name.
+- `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`: an R2 token for that bucket, with read and write.
+- `S3_REGION`: optional, `auto` by default.
+- `ATLAS_ROOT`: the book folder's path inside the bucket, for example `Reverence book`. Empty means the bucket's top.
+
+A missing setting stops the app at its first file access with an error that names the variable. Keep the bucket private. In remotely-save, turn **encryption off**: the app cannot read encrypted files.
+
+In this mode the app's paths are relative to `ATLAS_ROOT`: the master is `/Manuscript Atlas/manuscript.json`, which is the object `<ATLAS_ROOT>/Manuscript Atlas/manuscript.json`. Edits use the ETag, so a file changed meanwhile gives the usual "files changed, refresh" message. Reads are cached for 2 seconds and by ETag after that, within 50 MB. The project registry and demo notes (`ATLAS_STATE_DIR`) stay on the server's disk for now. Empty folders are hidden `.keep` objects that remotely-save does not sync, so each run folder gets a visible `out/README.md`.
+
+To test against a real bucket, run `ATLAS_S3_SMOKE=1 npm test -- storage-s3.smoke` with the `S3_*` variables set. It works only under a random `atlas-smoke/` prefix and removes it.
