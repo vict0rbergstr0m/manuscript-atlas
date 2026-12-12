@@ -4,6 +4,7 @@ import { activeManuscript } from "../../lib/manuscript";
 import { imageExtension } from "../../lib/manuscript-edits";
 import { recordId } from "../../lib/schema/plotlines";
 import { serveImage } from "../../lib/serve-image";
+import { requireSession } from "../../lib/require-session";
 
 const maxImageSize = 5 * 1024 * 1024;
 const characterSchema = selectionSchema.extend({ character: recordId });
@@ -16,6 +17,8 @@ const wrongImage = "Choose a PNG, JPEG, or WebP image.";
 const tooLarge = "Choose an image smaller than 5 MB.";
 
 export async function GET(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   const manuscript = await activeManuscript();
   const parameters = new URL(request.url).searchParams;
   if ("error" in manuscript || parameters.get("manuscript") !== manuscript.filename || !manuscript.sourcePath) {
@@ -28,6 +31,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit characters.", 403);
   if (Number(request.headers.get("content-length")) > maxImageSize + 64 * 1024) return editError(tooLarge, 413);
 
@@ -47,6 +52,8 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit characters.", 403);
   const edit = lookSchema.safeParse(await request.json().catch(() => null));
   if (!edit.success) return editError("Choose a colour.");

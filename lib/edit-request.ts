@@ -15,7 +15,9 @@ export function editError(error: string, status = 400) {
 export function isSameOrigin(request: Request) {
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
-  return Boolean(host && origin === `${new URL(request.url).protocol}//${host}`);
+  // Behind a proxy that ends TLS, the request arrives as http and the proxy names the real protocol.
+  const protocol = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ?? new URL(request.url).protocol.replace(":", "");
+  return Boolean(host && origin === `${protocol}://${host}`);
 }
 
 export async function applyEdit(selection: z.infer<typeof selectionSchema>, change: ManuscriptChange) {

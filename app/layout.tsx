@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { loginConfig } from "../lib/auth";
 import { activeManuscript } from "../lib/manuscript";
+import { signedIn } from "../lib/require-session";
 import { RememberProject } from "./manuscripts/remember-project";
 import { ReadButton } from "./reading";
 import "./globals.css";
@@ -18,7 +20,9 @@ const navigation: [string, [href: string, label: string][]][] = [
 ];
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const manuscript = await activeManuscript();
+  // Signed out, the page shows nothing of the project: no menu, no title, and the project is not read.
+  const inside = await signedIn();
+  const manuscript = inside ? await activeManuscript() : { error: "" };
 
   return (
     <html lang="en">
@@ -36,13 +40,16 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 <ReadButton key={manuscript.filename} project={manuscript.filename} chapterIds={manuscript.data.chapters.map(({ id }) => id)} />
               )}
             </div>
-            <nav className="site-nav" aria-label="Main navigation">
+            {inside && <nav className="site-nav" aria-label="Main navigation">
               {navigation.map(([group, links]) => (
                 <ul key={group} aria-label={group}>
                   {links.map(([href, label]) => <li key={href}><Link href={href}>{label}</Link></li>)}
                 </ul>
               ))}
-            </nav>
+              {loginConfig().enabled && (
+                <form method="post" action="/logout"><button type="submit" className="quiet-button">Sign out</button></form>
+              )}
+            </nav>}
           </div>
         </header>
         <main id="content" className="shell main">{children}</main>

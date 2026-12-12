@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { isLocalHost } from "../../lib/local-host";
 import { chooseLocalPath } from "../../lib/local-manuscripts";
+import { signedIn } from "../../lib/require-session";
 import { activeManuscript } from "../../lib/manuscript";
 import {
   acceptRename, createProject, inspectChapterFolder, inspectNewProject, markAnalyzed, saveProjectSettings, SetupError,
@@ -12,6 +13,7 @@ import { setupInputSchema } from "../../lib/schema/setup-input";
 
 async function attempt<T>(task: () => Promise<T>): Promise<T | { error: string }> {
   try {
+    if (!await signedIn()) throw new SetupError("Sign in again.");
     if (!await isLocalHost()) throw new SetupError("Open the atlas at 127.0.0.1 on this computer to set up projects.");
     return await task();
   } catch (error) {

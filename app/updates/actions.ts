@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isLocalHost } from "../../lib/local-host";
 import { activeManuscript } from "../../lib/manuscript";
+import { signedIn } from "../../lib/require-session";
 import { applyProseRun, prepareProseRun, type ProseRunInput } from "../../lib/prose-runs";
 import { applyRun, findRun, prepareRun, restoreBackup, RunError } from "../../lib/runs";
 import { isProseKind } from "../../lib/schema/findings";
@@ -11,6 +12,7 @@ import { isProseKind } from "../../lib/schema/findings";
 /** Runs a change on the project the page was showing, and returns the message to show if it fails. */
 async function attempt<T>(form: FormData, task: (masterPath: string) => Promise<T>): Promise<{ value: T } | { error: string }> {
   try {
+    if (!await signedIn()) throw new RunError("Sign in again.");
     if (!await isLocalHost()) throw new RunError("Open the atlas at 127.0.0.1 on this computer to run updates.");
     const manuscript = await activeManuscript();
     if ("error" in manuscript || manuscript.filename !== form.get("filename") || !manuscript.sourcePath || !manuscript.layers) {
