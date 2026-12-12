@@ -15,6 +15,18 @@ npm run dev
 
 Open [the notebook](http://127.0.0.1:3000). For a production build, run `npm run build` and `npm start`.
 
+## Run with Docker
+
+```sh
+docker build -t manuscript-atlas .
+docker run -d --name manuscript-atlas -p 127.0.0.1:3000:3000 \
+  -v manuscript-atlas-state:/app/.local manuscript-atlas
+```
+
+Open [the notebook](http://127.0.0.1:3000) on the server. The named volume preserves the project registry and demo notes when the container is replaced. To use manuscript files, mount their folders into the container (for example, add `-v /path/on/server:/vault`) and use container paths such as `/vault` in the app. Mounted folders must be accessible to the container's `node` user (UID 1000); folders the app writes to must be writable.
+
+The app has no authentication and is intended for local use: do not expose it directly to the internet or an untrusted network. For access from another computer, use an SSH tunnel to the server's `127.0.0.1:3000` and open the local end at `http://127.0.0.1:3000`. Some project operations require a localhost URL. The container has no desktop session, so Zenity file dialogs are unavailable: type folder paths instead, but opening an existing JSON through **Browse for JSON** is not supported. AI agents working outside the container need access to the mounted files and may need container paths translated to host paths.
+
 ## Open and update a manuscript
 
 - Choose **Open manuscript → New project** to set up a book from its chapter folder (see below).

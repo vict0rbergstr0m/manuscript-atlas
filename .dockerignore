@@ -1,0 +1,7 @@
+.git
+.local
+.next
+node_modules
+reference-books
+*.tsbuildinfo
+.env*
