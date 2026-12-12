@@ -9,5 +9,5 @@ COPY . .
 RUN npm run build && mkdir -p .local && chown -R node:node .local .next
 
 USER node
-EXPOSE 3000
+EXPOSE 3001
 CMD ["./node_modules/.bin/next", "start", "--hostname", "0.0.0.0"]
