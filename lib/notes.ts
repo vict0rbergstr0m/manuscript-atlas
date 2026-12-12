@@ -1,7 +1,5 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import { queueWrite, readOptionalFile, writeJsonFile, WriteConflict } from "./atomic-json";
 import type { Note, NoteFields, NoteTarget } from "./note-types";
 import { notesSchema } from "./schema/notes";
@@ -62,7 +60,6 @@ export function saveNote(
     if (index < 0) notes.push(note);
     else notes[index] = note;
 
-    if (store.starterNotes !== undefined) await mkdir(path.dirname(store.path), { recursive: true });
     try {
       await writeJsonFile(store.path, notes, { expected: source });
     } catch (error) {

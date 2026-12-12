@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
+import { files } from "./storage";
 
 /** Where the app keeps its own files (project registry, demo notes). */
 export function stateDirectory() {
@@ -14,10 +15,12 @@ export function isMissingFile(error: unknown) {
   return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 }
 
-export async function readRegularFile(filePath: string) {
-  const file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+export const readRegularFile = (filePath: string) => files().readRequired(filePath);
+
+/** A file that ships with the app, like the agent guides. It never lives in the project storage. */
+export async function readBundledFile(...parts: string[]) {
+  const file = await open(path.join(process.cwd(), ...parts), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await file.stat()).isFile()) throw new Error("Expected a regular file.");
     return await file.readFile("utf8");
   } finally {
     await file.close();

@@ -1,10 +1,10 @@
 import "server-only";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { readChapterSource } from "./chapter-source";
 import { textHash, wordCount } from "./chapter-text";
 import { chapterFiles } from "./schema/merge";
 import type { Manuscript } from "./schema/manuscript";
+import { files } from "./storage";
 import { readRegularFile } from "./vault";
 
 /** A file path as stored in project files: relative to the master's folder, with forward slashes. */
@@ -17,11 +17,11 @@ const generated = ["Agent guide.md", "Initial.md", "Update.md"];
 /** Markdown files directly in the folder. Subfolders such as Archive are not searched. */
 export async function listChapterFiles(masterDirectory: string, folder: string) {
   const own = path.resolve(folder) === path.resolve(masterDirectory) ? generated : [];
-  const entries = await readdir(folder, { withFileTypes: true });
+  const entries = await files().list(folder);
   return entries
-    .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && /\.md$/i.test(entry.name) &&
+    .filter((entry) => entry.kind === "file" && !entry.name.startsWith(".") && /\.md$/i.test(entry.name) &&
       !/[\\\p{Cc}]/u.test(entry.name) && !own.includes(entry.name))
-    .map((entry) => projectPath(masterDirectory, path.join(folder, entry.name)))
+    .map((entry) => projectPath(masterDirectory, entry.path))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 

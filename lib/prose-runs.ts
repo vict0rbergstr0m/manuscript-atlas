@@ -1,6 +1,5 @@
 /** AI runs that write findings: coaching, voice, verdicts on the statistics, continuity, and plot logic. */
 import "server-only";
-import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { queueWrite, readOptionalFile, writeJsonFile, WriteConflict } from "./atomic-json";
 import { containsQuote, squeeze, visibleText } from "./quote-match";
@@ -15,6 +14,7 @@ import {
 } from "./schema/findings";
 import { merge } from "./schema/merge";
 import { runGuides, type RunRequest } from "./schema/run";
+import { files as storage } from "./storage";
 
 export type ProseRunInput =
   | { kind: "coach"; chapterIds: string[]; passage?: string }
@@ -216,7 +216,7 @@ function stored(kind: ProseKind, findings: FindingOutput[], texts: Map<string, s
 
 async function preview(masterPath: string, directory: string, request: RunRequest) {
   const kind = request.kind as ProseKind;
-  const check = await checkRun(directory);
+  const check = await checkRun(directory, storage());
   if (!check.prose) return { check };
   const { context, findings, texts } = check.prose;
   const { author } = await readProject(masterPath);
@@ -279,13 +279,13 @@ export function applyProseRun(masterPath: string, id: string, { revision, ownEdi
       name: path.basename(target), contents: earlier.contents ?? `${JSON.stringify(emptyFindings(), null, 2)}\n`,
     }]);
     try {
-      const mode = (await stat(masterPath)).mode & 0o777;
+      const mode = (await storage().stat(masterPath))?.mode;
       await writeJsonFile(target, { schemaVersion: 2, findings: result.findings }, { expected: earlier.contents, mode });
     } catch (error) {
       if (error instanceof WriteConflict) throw new RunError(changedFiles);
       throw error;
     }
-    await writeFile(path.join(directory, "applied.json"), `${JSON.stringify({ appliedAt: now.toISOString(), backup }, null, 2)}\n`);
+    await storage().write(path.join(directory, "applied.json"), `${JSON.stringify({ appliedAt: now.toISOString(), backup }, null, 2)}\n`);
     return { backup };
   });
 }

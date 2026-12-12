@@ -1,5 +1,4 @@
 import "server-only";
-import { mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { categoriesHash } from "./categories-hash";
@@ -12,6 +11,7 @@ import { chapterState, findRenames, parseChapterName, sortChapterFiles, type Cha
 import { emptyAuthor, layerPaths, type Analysis, type Setup } from "./schema/layers";
 import { chapterFiles, sameValue } from "./schema/merge";
 import { buildSetupLists, SetupError, type SetupInput } from "./schema/setup-input";
+import { files as storage } from "./storage";
 
 export { SetupError };
 
@@ -21,8 +21,8 @@ const changed = "The project files changed. Reload the page and try again.";
 async function existingDirectory(selected: string, message: string) {
   try {
     if (!path.isAbsolute(selected)) throw new Error("Expected an absolute path.");
-    const resolved = await realpath(selected);
-    if (!(await stat(resolved)).isDirectory()) throw new Error("Expected a directory.");
+    const resolved = await storage().realPath(selected);
+    if ((await storage().stat(resolved))?.kind !== "folder") throw new Error("Expected a directory.");
     return resolved;
   } catch {
     throw new SetupError(message);
@@ -42,7 +42,7 @@ async function chapterFolderInventory(masterDirectory: string, selected: string)
 export async function inspectNewProject(parent: string, chapters: string) {
   const location = await existingDirectory(parent, "Choose an existing folder to save the project in, given as a full path.");
   const projectFolder = path.join(location, projectFolderName);
-  if (await stat(projectFolder).catch(() => undefined)) {
+  if (await storage().exists(projectFolder)) {
     throw new SetupError(`${projectFolder} already exists. Choose another folder, or open that project with Browse for JSON.`);
   }
   return { projectFolder, ...await chapterFolderInventory(projectFolder, chapters) };
@@ -56,10 +56,9 @@ export async function createProject(parent: string, chapters: string, input: Set
   const author = { ...emptyAuthor(), watchWords: input.watchWords };
   const analysis = { schemaVersion: 2, title: input.title, chapters: [], scenes: [], characters: [], analysis: { chapters: {} } };
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-  const written: string[] = [];
   let created = false;
   try {
-    await mkdir(projectFolder, { mode: 0o700 });
+    if (!await storage().makeFolder(projectFolder)) throw new Error(`${projectFolder} already exists.`);
     created = true;
     const paths = layerPaths(master);
     for (const { file, contents } of [
@@ -67,22 +66,13 @@ export async function createProject(parent: string, chapters: string, input: Set
       { file: paths.setup, contents: json(setup) },
       { file: paths.author, contents: json(author) },
     ]) {
-      const handle = await open(file, "wx", 0o600);
-      written.push(file);
-      try {
-        await handle.writeFile(contents, "utf8");
-      } finally {
-        await handle.close();
-      }
+      await storage().write(file, contents, { expected: "absent", mode: 0o600 });
     }
     await rememberManuscript(master);
     await rememberProjectSource(master, folder);
     await rememberFileHashes(master, Object.fromEntries(files.flatMap(({ file, hash }) => hash ? [[file, hash]] : [])));
   } catch (error) {
-    if (created) {
-      await Promise.allSettled(written.map((file) => rm(file, { force: true })));
-      await rmdir(projectFolder).catch(() => undefined);
-    }
+    if (created) await storage().remove(projectFolder, { recursive: true }).catch(() => undefined);
     throw error;
   }
   return { title: input.title, folder: projectFolder, filename: localManuscriptId(master) };
@@ -98,7 +88,7 @@ export async function readProject(masterPath: string) {
 async function registeredFolder(masterPath: string, chapterFolder: string) {
   const { masterDirectory, roots, message } = await sourceRoots(masterPath);
   const folder = path.resolve(masterDirectory, chapterFolder);
-  const resolved = await realpath(folder).catch(() => undefined);
+  const resolved = await storage().realPath(folder).catch(() => undefined);
   if (!resolved || !roots.some((root) => isWithin(root, resolved))) {
     return { masterDirectory, folder, files: [] as FileInfo[],
       message: message ?? "The chapter folder is missing, or the app has not been allowed to read it. Choose it again below." };
@@ -188,7 +178,7 @@ export type ProjectSettings = Awaited<ReturnType<typeof loadProjectSettings>>;
 
 /** Lists a newly chosen chapter folder for an existing project. Writes nothing. */
 export async function inspectChapterFolder(masterPath: string, selected: string) {
-  return chapterFolderInventory(path.dirname(await realpath(masterPath)), selected);
+  return chapterFolderInventory(path.dirname(await storage().realPath(masterPath)), selected);
 }
 
 function conflictAsSetupError(error: unknown): never {
@@ -199,7 +189,7 @@ function conflictAsSetupError(error: unknown): never {
 async function openForWrite(masterPath: string, revision: string) {
   const project = await readProject(masterPath);
   if (project.revision !== revision) throw new SetupError(changed);
-  const mode = (await stat(masterPath)).mode & 0o777;
+  const mode = (await storage().stat(masterPath))?.mode;
   return { ...project, mode };
 }
 
@@ -211,7 +201,7 @@ export function saveProjectSettings(masterPath: string, revision: string, input:
   return queueWrite(async () => {
     const project = await openForWrite(masterPath, revision);
     const { files, setup, analysis, author } = project;
-    const masterDirectory = path.dirname(await realpath(masterPath));
+    const masterDirectory = path.dirname(await storage().realPath(masterPath));
     const chosen = selectedFolder ? await chapterFolderInventory(masterDirectory, selectedFolder) : undefined;
     const inventory = chosen ?? await registeredFolder(masterPath, setup.chapterFolder);
     const allowedFiles = new Set([

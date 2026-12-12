@@ -1,5 +1,4 @@
 import "server-only";
-import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { categoriesHash } from "./categories-hash";
@@ -10,6 +9,7 @@ import { projectRevision, readProjectFiles, type ProjectFiles } from "./project-
 import { validateManuscript, type Manuscript } from "./schema/manuscript";
 import { chapterFiles } from "./schema/merge";
 import { buildUpgrade, previewUpgrade, type UpgradeChoices, type UpgradeFolder } from "./schema/upgrade";
+import { files as storage } from "./storage";
 
 export class UpgradeError extends Error {}
 
@@ -38,8 +38,8 @@ type ChapterFolder = UpgradeFolder & {
 };
 
 async function existingFolder(selected: string) {
-  const resolved = path.isAbsolute(selected) ? await realpath(selected).catch(() => undefined) : undefined;
-  return resolved && (await stat(resolved)).isDirectory() ? resolved : undefined;
+  const resolved = path.isAbsolute(selected) ? await storage().realPath(selected).catch(() => undefined) : undefined;
+  return resolved && (await storage().stat(resolved))?.kind === "folder" ? resolved : undefined;
 }
 
 /**
@@ -57,7 +57,7 @@ async function chapterFolder(masterPath: string, master: Manuscript, confirmed?:
   const conventional = path.resolve(masterDirectory, "..", "Chapters");
   let folder = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
     ?? await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)))
-    ?? ((await stat(conventional).catch(() => undefined))?.isDirectory() ? conventional : masterDirectory);
+    ?? ((await storage().stat(conventional))?.kind === "folder" ? conventional : masterDirectory);
 
   let resolved = await existingFolder(folder);
   if (confirmed !== undefined) {
@@ -68,7 +68,7 @@ async function chapterFolder(masterPath: string, master: Manuscript, confirmed?:
   }
   const allowed = confirmed !== undefined ? [masterDirectory, resolved!] : roots;
   const readable = async (target: string) => {
-    const real = await realpath(target).catch(() => undefined);
+    const real = await storage().realPath(target).catch(() => undefined);
     return real !== undefined && allowed.some((root) => isWithin(root, real));
   };
   const outside = [];
@@ -119,16 +119,15 @@ export function upgradeProject(masterPath: string, revision: string, choices: Up
     }
 
     const directory = path.dirname(masterPath);
-    const mode = (await stat(masterPath)).mode & 0o777;
+    const mode = (await storage().stat(masterPath))?.mode;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const history = path.join(directory, "history", `${stamp}-upgrade`);
-    await mkdir(history, { recursive: true, mode: 0o700 });
     const backup = path.join(history, path.basename(masterPath));
-    await writeFile(backup, files.master, { flag: "wx", mode });
+    await storage().write(backup, files.master, { expected: "absent", mode });
 
     // Before the files change: if this fails, nothing has been upgraded.
     if (choices.folder !== undefined) {
-      await rememberProjectSource(path.join(await realpath(directory), path.basename(masterPath)), folder.folderPath);
+      await rememberProjectSource(path.join(await storage().realPath(directory), path.basename(masterPath)), folder.folderPath);
     }
     const created: string[] = [];
     try {
@@ -140,7 +139,7 @@ export function upgradeProject(masterPath: string, revision: string, choices: Up
         analysis: { ...upgraded.analysis.analysis, categoriesHash: categoriesHash(upgraded.setup.categories) } };
       await writeJsonFile(masterPath, analysis, { expected: files.master });
     } catch (error) {
-      await Promise.allSettled(created.map((file) => rm(file, { force: true })));
+      await Promise.allSettled(created.map((file) => storage().remove(file)));
       if (error instanceof WriteConflict) throw new UpgradeError("A project file changed while upgrading. Nothing was upgraded.");
       throw error;
     }

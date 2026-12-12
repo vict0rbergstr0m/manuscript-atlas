@@ -1,9 +1,9 @@
 import "server-only";
 import { execFile, type ExecFileException } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
+import { files } from "./storage";
 import { readRegularFile, stateDirectory } from "./vault";
 
 const run = promisify(execFile);
@@ -38,8 +38,8 @@ export function localManuscriptId(filePath: string) {
 }
 
 export async function rememberedManuscriptIds() {
-  const entries = await readdir(registryDirectory()).catch(() => []);
-  return entries.filter((entry) => /^[0-9a-f]{64}$/.test(entry)).map((entry) => localManuscriptPrefix + entry);
+  const entries = await files().list(registryDirectory());
+  return entries.filter((entry) => entry.kind === "file" && /^[0-9a-f]{64}$/.test(entry.name)).map((entry) => localManuscriptPrefix + entry.name);
 }
 
 function registryFile(filePath: string) {
@@ -81,15 +81,7 @@ async function readRegistryPath(file: string) {
 }
 
 async function writeRegistryFile(destination: string, contents: string) {
-  const registry = registryDirectory();
-  const temporary = path.join(registry, `.${randomUUID()}.tmp`);
-  await mkdir(registry, { recursive: true, mode: 0o700 });
-  try {
-    await writeFile(temporary, contents, { flag: "wx", mode: 0o600 });
-    await rename(temporary, destination);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  await files().write(destination, contents, { mode: 0o600 });
 }
 
 export async function rememberedManuscript(identifier: string) {

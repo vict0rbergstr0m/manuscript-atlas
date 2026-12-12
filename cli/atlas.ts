@@ -1,7 +1,7 @@
-import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { hashPassword } from "../lib/auth";
 import { checkRun, formatProblem } from "../lib/run-check";
+import { localFiles } from "../lib/storage/paths";
 
 /** The password comes from a pipe, or is typed without echo. It is never an argument. */
 async function readPassword() {
@@ -53,7 +53,7 @@ async function main([command, target, ...rest]: string[]) {
     return 2;
   }
   // npm runs scripts in the app folder; a relative path means the folder the command was typed in.
-  const directory = await realpath(path.resolve(process.env.INIT_CWD ?? process.cwd(), target)).catch(() => undefined);
+  const directory = await localFiles.realPath(path.resolve(process.env.INIT_CWD ?? process.cwd(), target)).catch(() => undefined);
   if (!directory) {
     console.error(`There is no run folder at ${target}.`);
     return 2;

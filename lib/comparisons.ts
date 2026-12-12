@@ -4,7 +4,6 @@
  */
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { queueWrite, readOptionalFile, writeJsonFile } from "./atomic-json";
@@ -43,7 +42,6 @@ async function read() {
 async function change(edit: (books: Entry[]) => Entry[]) {
   return queueWrite(async () => {
     const { contents, books } = await read();
-    await mkdir(stateDirectory(), { recursive: true, mode: 0o700 });
     await writeJsonFile(file(), { schemaVersion: 1, books: edit(books) }, { expected: contents, mode: 0o600 });
   });
 }
