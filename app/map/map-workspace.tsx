@@ -13,6 +13,7 @@ import { featureTypes, isRoadEndpoint, placeTypeGroups, placeTypeLabels, type Fe
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
 import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
+import { clusterKey } from "./character-clusters";
 import { MapCanvas, startFeatureDrag, startPlaceDrag, statusLabel, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
 import { selectionForDelete } from "./map-keyboard";
@@ -86,6 +87,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const [chapterId, setChapter] = useState(initialChapter);
   const [filtered, setFiltered] = useState<string[]>([]);
   const [characterId, selectCharacter] = useState<string>();
+  /** The cluster of characters at one place that the reader opened on the map. */
+  const [openCluster, setOpenCluster] = useState<string>();
   const [placeId, selectPlace] = useState(() => places.find(({ id, locationId }) => id === highlightedPlace || locationId === highlightedPlace)?.id);
   /** What the author just changed, shown until the saved project arrives. It belongs to one list of places. */
   const [pending, setPending] = useState<{ base: MapListPlace[]; at: Record<string, Override> }>();
@@ -150,13 +153,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   }
   /** Where something at a location stands: its own spot, an automatic one, or the nearest placed place around it. `within` says the city shown is at or above that place. */
   function spotOf(locationId: string) {
-    let found: Point | undefined, within = false;
+    let found: Point | undefined, within = false, name = "";
     for (let at = byId.get(mappedPlaceId(locationId)), guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) {
       within ||= at.id === cityId;
-      found ??= position(at);
+      if (!found && (found = position(at))) name = at.name;
       if (found && (within || !city)) break;
     }
-    return found && { ...found, within };
+    return found && { ...found, within, name };
   }
   /** World percent to the percent of the sheet shown; undefined when it falls off a city sheet. */
   function onSheet(x: number, y: number): Point | undefined {
@@ -171,11 +174,14 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const standing = useMemo<Standing[]>(() => visible.flatMap((character) => {
     const found = character.locationId ? spotOf(character.locationId) : undefined;
     const spot = found && (!city || found.within) ? onSheet(found.x, found.y) : undefined;
-    return spot ? [{ character, ...spot, placeName: character.placeName ?? "" }] : [];
+    return spot ? [{ character, ...spot, placeName: character.placeName ?? "", spotName: found?.name ?? "" }] : [];
   }), [visible, city, world, byId, cityId]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const onMap = new Set(standing.map(({ character }) => character.id));
   const selectedCharacter = visible.find(({ id }) => id === characterId);
+  const clusterMembers = openCluster ? standing.filter(({ x, y }) => clusterKey(x, y) === openCluster).sort((a, b) => Number(a.character.status === "last-known") - Number(b.character.status === "last-known") || a.character.name.localeCompare(b.character.name)) : [];
+  // A cluster is opened for one chapter and one map.
+  useEffect(() => setOpenCluster(undefined), [chapterId, cityId]);
   /* eslint-disable react-hooks/exhaustive-deps -- position and onSheet only read these */
   const spots = useMemo<Spot[]>(() => {
     const out: Spot[] = shown.flatMap((place) => {
@@ -621,7 +627,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   );
 
   const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
-  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id}
+  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
     openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined}
@@ -775,6 +781,22 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
           {selectedCharacter ? <CharacterDetail character={selectedCharacter} placeName={selectedCharacter.placeName} />
             : <p className="muted">Select a place or character on the map to see details.</p>}
+        </section>
+      )}
+
+      {clusterMembers.length > 1 && (
+        <section className="panel map-character-list" aria-label="Characters at this place">
+          <h3>At {clusterMembers[0].spotName || "this place"}</h3>
+          <ul role="list">
+            {clusterMembers.map(({ character }) => (
+              <li key={character.id}>
+                <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
+                  <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
+                  <small>{statusLabel(character)}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

@@ -421,26 +421,37 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .map-terrain > svg { display: block; width: 100%; height: 100%; user-select: none; }
 .map-marker {
   position: absolute;
-  width: 2.8rem;
-  height: 2.8rem;
+  z-index: var(--z, 1);
+  width: 1.6rem;
+  height: 1.6rem;
   min-height: 0;
-  transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  padding: .1rem;
+  padding: 0;
   border: 2px solid #fffefa;
   border-radius: 50%;
-  font-size: .69rem;
+  font-size: .5rem;
+  font-weight: 700;
   line-height: 1;
-  overflow-wrap: anywhere;
-  box-shadow: 0 0 0 1px #3b584e, 0 2px 6px #173a3a33;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #3b584e, 0 1px 4px #173a3a33;
+  transition: transform .15s ease, opacity .15s ease;
 }
-.map-marker[data-status="known"] { transition: top .4s ease, left .4s ease; }
+.map-marker[data-status="known"] { transition: top .4s ease, left .4s ease, transform .15s ease, opacity .15s ease; }
 .map-marker[data-status="last-known"] { border-style: dashed; filter: saturate(.35); }
-.map-marker img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 3px solid; border-color: inherit; }
-.map-marker[data-portrait] img { padding: 0; border: 0; box-shadow: inset 0 0 0 2px #fff; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
-.map-marker[data-portrait] > span { position: absolute; top: calc(100% - .2rem); left: 50%; translate: -50% 0; padding: 0 .25rem; border-radius: .2rem; background: #fffefa; color: var(--ink); white-space: nowrap; }
-.map-marker[aria-pressed="true"] { z-index: 1; box-shadow: 0 0 0 2px #56402d, 0 2px 6px #173a3a33; }
+.map-marker[data-hidden] { opacity: 0; pointer-events: none; }
+.map-marker img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.map-marker[aria-pressed="true"] { z-index: 20; box-shadow: 0 0 0 2px #56402d, 0 1px 4px #173a3a33; }
+/* One button over a collapsed cluster (and a small one at the centre of an open one) to open and close it. */
+.map-cluster {
+  position: absolute; z-index: 30; height: 1.6rem; min-height: 0; padding: 0; background: transparent; border: 0; border-radius: 999px;
+  transition: transform .15s ease;
+}
+.map-cluster[data-open] { width: .9rem; height: .9rem; border: 1.5px solid #56402d; background: #fffefacc; }
+.map-cluster-badge {
+  position: absolute; left: 100%; top: -.25rem; margin-left: -.55rem; padding: .1rem .3rem; border-radius: 999px;
+  border: 1.5px solid #fffefa; background: #3b2f23; color: #fffefa; font: 700 .55rem/1 var(--sans, inherit); white-space: nowrap;
+}
 .map-key { padding: .65rem .8rem; font-size: .81rem; }
 .map-key { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
 .map-key span { display: flex; align-items: center; gap: .4rem; }
@@ -482,7 +493,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
   .map-character-list ul { max-height: 14rem; overflow-y: auto; padding: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .map-marker[data-status="known"] { transition: none; }
+  .map-marker, .map-marker[data-status="known"], .map-cluster { transition: none; }
 }
 
 .map-edit-buttons {

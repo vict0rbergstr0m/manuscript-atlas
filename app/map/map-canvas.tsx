@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
+import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
 import { Compass, curve } from "./sheet";
@@ -40,28 +41,12 @@ export function startFeatureDrag(event: DragEvent, type: FeatureType) {
 
 /** A place that has a spot on the map, in percent of the sheet shown. A fixed one can be selected but not moved. */
 export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean; /** An unnamed feature. */ unnamed?: boolean; /** A deterministic suggested position, not pinned yet. */ auto?: boolean };
-export type Standing = { character: CharacterPosition; x: number; y: number; placeName: string };
+export type Standing = { character: CharacterPosition; x: number; y: number; placeName: string; /** The place the dot stands at, which may hold the character's own. */ spotName: string };
 
 export function statusLabel(character: CharacterPosition) {
   if (character.status === "known") return "Known location";
   if (character.status === "last-known") return `Last known · Ch. ${character.source.chapterNumber}`;
   return "Location unknown";
-}
-
-/** Characters at the same spot fan out above it. */
-function fan(standing: Standing[]) {
-  const groups = new Map<string, Standing[]>();
-  for (const item of standing) {
-    const key = `${item.x},${item.y}`;
-    groups.set(key, [...groups.get(key) ?? [], item]);
-  }
-  return [...groups.values()].flatMap((group) => group.map((item, index) => {
-    const columns = Math.min(3, group.length), column = index % columns, row = Math.floor(index / columns);
-    const onRight = item.x > 80, onLeft = item.x < 20;
-    const offsetX = 52 * (onLeft ? column : onRight ? column - columns + 1 : column - (columns - 1) / 2);
-    const offsetY = (item.y < 24 ? 1 : -1) * (31 + 52 * row);
-    return { ...item, offsetX, offsetY };
-  }));
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
@@ -109,23 +94,36 @@ const SpotHandles = memo(function SpotHandles({ spots, visible, city, editable, 
   ));
 });
 
-const CharacterMarkers = memo(function CharacterMarkers({ placed, selectedCharacter, onSelect }: { placed: ReturnType<typeof fan>; selectedCharacter?: string; onSelect: (id: string) => void }) {
-  return placed.map(({ character, x, y, placeName, offsetX, offsetY }) => (
-    <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
-      data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}
-      style={{ left: `calc(${x}% + ${offsetX}px)`, top: `calc(${y}% + ${offsetY}px)`, background: character.look.color, color: character.look.ink }}
-      aria-pressed={selectedCharacter === character.id} aria-controls="map-character-card"
-      aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
-      title={`${character.name} · ${statusLabel(character)}`}
-      onClick={() => onSelect(character.id)}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
-      {character.look.portrait && <img src={character.look.portrait} alt="" draggable={false} />}
-      <span>{character.short}</span>
-    </button>
-  ));
+type Layout = { dots: Dot<Member & Standing>[]; clusters: Cluster<Member & Standing>[]; zoomed: boolean };
+
+const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharacter, onSelect, onToggle }: { layout: Layout; selectedCharacter?: string; onSelect: (id: string) => void; onToggle: (id: string, byKeyboard: boolean) => void }) {
+  return <>
+    {layout.dots.map(({ item: { character, x, y, placeName }, cluster, offsetX, offsetY, z, shown, folded }) => (
+      <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
+        data-status={character.status} data-portrait={character.look.portrait ? "" : undefined} data-cluster={cluster} data-hidden={!shown || undefined}
+        style={{ left: `${x}%`, top: `${y}%`, transform: `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px))`, "--z": z, background: character.look.color, color: character.look.ink } as CSSProperties}
+        tabIndex={shown && !folded ? undefined : -1} aria-hidden={shown && !folded ? undefined : true}
+        aria-pressed={selectedCharacter === character.id} aria-controls="map-character-card"
+        aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
+        title={`${character.name} · ${statusLabel(character)}`}
+        onClick={() => onSelect(character.id)}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
+        {character.look.portrait ? <img src={character.look.portrait} alt="" draggable={false} /> : <span>{character.short}</span>}
+      </button>
+    ))}
+    {layout.clusters.filter(({ items, open }) => items.length > 1 && (open ? !layout.zoomed : true)).map(({ id, x, y, items, open, width, badge }) => (
+      <button type="button" className="map-cluster" key={id} data-cluster={id} data-open={open || undefined}
+        style={{ left: `${x}%`, top: `${y}%`, width: open ? undefined : width, transform: `translate(-50%, -50%) translateY(${open ? 0 : -LIFT}px)` }}
+        aria-expanded={open}
+        aria-label={`${open ? "Close" : "Open"} ${items.length} characters at ${items[0].spotName || "this place"}`}
+        onClick={(event) => onToggle(id, event.detail === 0)}>
+        {badge > 0 && !open && <span className="map-cluster-badge" aria-hidden="true">+{badge}</span>}
+      </button>
+    ))}
+  </>;
 });
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onReset, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onReset, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -133,6 +131,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   spots: Spot[];
   standing: Standing[];
   selectedCharacter?: string;
+  /** The cluster of characters (see `clusterKey`) the reader opened. */
+  openCluster?: string;
   selected?: Spot & { reach?: number };
   /** The road (by the ID the author's file gives it) that is selected. */
   selectedRoad?: string;
@@ -157,6 +157,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   onToggleSelection?: (id: string) => void;
   onSelectionBox?: (ids: string[]) => void;
   onSelectCharacter: (id: string) => void;
+  onOpenCluster?: (id?: string) => void;
   onSelectPlace: (id: string) => void;
   onSelectRoad?: (id: string) => void;
   onRoadMode?: (on: boolean) => void;
@@ -179,7 +180,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   // Whether characters stand on the map is remembered on this computer.
   const [people, setPeople] = useState(true);
   useEffect(() => { if (localStorage.getItem("atlas-map-characters") === "off") setPeople(false); }, []);
-  const showPeople = (on: boolean) => { setPeople(on); localStorage.setItem("atlas-map-characters", on ? "on" : "off"); };
+  const showPeople = (on: boolean) => { setPeople(on); if (!on) onOpenCluster?.(undefined); localStorage.setItem("atlas-map-characters", on ? "on" : "off"); };
   const [iconSize, setIconSize] = useState(100);
   useEffect(() => { setIconSize(loadIconSize(localStorage)); }, []);
   function sizeIcons(value: number) {
@@ -302,6 +303,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    if (openCluster) onOpenCluster?.(undefined);
     if (editable && (selectionMode || event.shiftKey)) {
       const point = pointAt(event.clientX, event.clientY);
       if (!point) return;
@@ -482,8 +484,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     return () => clearTimeout(timer);
   }, [camera, size]); // eslint-disable-line react-hooks/exhaustive-deps
   // The memoised layers get handlers that never change and call the latest ones from here.
-  const handlers = useRef({ pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter });
-  handlers.current = { pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter };
+  const handlers = useRef({ pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter, onOpenCluster, openCluster });
+  handlers.current = { pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter, onOpenCluster, openCluster };
   const on = useMemo<SpotHandlers>(() => ({
     pick: (event, id, fixed) => handlers.current.pick(event, id, fixed),
     carry: (event) => handlers.current.carry(event),
@@ -494,7 +496,30 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const selectRoad = useCallback((id: string) => handlers.current.onSelectRoad?.(id), []);
   const selectCharacter = useCallback((id: string) => handlers.current.onSelectCharacter(id), []);
   const roadPaths = useMemo(() => world.roads.flatMap(({ points, roadId, junctionIndex }) => roadId ? [{ roadId, d: curve.road(points, junctionIndex) }] : []), [world]);
-  const placed = useMemo(() => fan(standing), [standing]);
+  // Every cluster is open once the view is close enough; the camera only commits when a gesture settles, so this changes then.
+  const zoomedIn = camera.zoom >= OPEN_ZOOM;
+  const layout = useMemo(() => layoutClusters(standing.map((item) => ({ ...item, id: item.character.id, name: item.character.name, status: item.character.status })), { openId: openCluster, zoomed: zoomedIn }), [standing, openCluster, zoomedIn]);
+  /** A keyboard open moves focus to the first dot of the cluster. */
+  const focusDots = useRef(false);
+  const toggleCluster = useCallback((id: string, byKeyboard: boolean) => {
+    const open = handlers.current.openCluster === id;
+    focusDots.current = !open && byKeyboard;
+    handlers.current.onOpenCluster?.(open ? undefined : id);
+  }, []);
+  const markers = (cluster: string) => [...terrain.current?.querySelectorAll<HTMLElement>("[data-cluster]") ?? []].filter((element) => element.dataset.cluster === cluster);
+  useEffect(() => {
+    if (!openCluster) return;
+    if (focusDots.current) markers(openCluster).find((element) => element.classList.contains("map-marker") && element.tabIndex === 0)?.focus();
+    focusDots.current = false;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const inside = markers(openCluster).includes(document.activeElement as HTMLElement);
+      onOpenCluster?.(undefined);
+      if (inside) markers(openCluster).find((element) => element.classList.contains("map-cluster"))?.focus();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [openCluster]); // eslint-disable-line react-hooks/exhaustive-deps
   const kx = sheet.width / 100, ky = sheet.height / 100;
   const bar = width > 0 ? scaleBar(widthKm / (city?.zoom ?? 1) / sheet.width / scale) : undefined;
   const startOf = roadFrom ? spots.find(({ id }) => id === roadFrom) : undefined;
@@ -576,7 +601,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               ? <GeneratedCity city={city} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
-          {width > 0 && people && <CharacterMarkers placed={placed} selectedCharacter={selectedCharacter} onSelect={selectCharacter} />}
+          {width > 0 && people && <CharacterMarkers layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
         </div>
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />
