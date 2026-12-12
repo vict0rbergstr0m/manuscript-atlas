@@ -50,11 +50,29 @@ async function readRequest(folder: string, id: string) {
   }
 }
 
+/** How much of a run's output has arrived: nothing yet, some of it (files reach a bucket one by one), or every file the run needs. */
+export type RunProgress = { stage: "prepared" | "partial" | "complete"; present: string[]; missing: string[] };
+
+/** The files the agent must write under out/, relative to it. Chapters that are not required are optional. */
+export function expectedOutput(request: RunRequest) {
+  return isProseKind(request.kind) ? ["findings.json", "report.md"]
+    : ["book.json", "report.md", ...request.chapters.filter(({ required }) => required).map(({ id }) => `chapters/${id}.json`)];
+}
+
+/** What is under out/ now against what the run needs. The README that keeps out/ in a bucket is not output. */
+async function outputProgress(directory: string, request: RunRequest): Promise<RunProgress> {
+  const out = path.join(directory, "out");
+  const present = (await storage().list(out, { recursive: true })).map(({ path: file }) => path.relative(out, file)).filter((file) => file !== "README.md").sort();
+  const missing = expectedOutput(request).filter((file) => !present.includes(file));
+  return { stage: !present.length ? "prepared" : missing.length ? "partial" : "complete", present, missing };
+}
+
 export type RunSummary = {
   request: RunRequest;
   appliedAt?: string;
-  /** The agent has written something. */
+  /** The agent has written the run's main file (`book.json`, or `findings.json`). */
   hasOutput: boolean;
+  progress: RunProgress;
 };
 
 /** This master's runs, newest first. */
@@ -65,9 +83,9 @@ export async function listRuns(masterPath: string): Promise<RunSummary[]> {
     const request = await readRequest(folder, id);
     if (!request || request.id !== id || request.master !== path.basename(masterPath)) return [];
     const applied = await readOptionalFile(path.join(folder, "runs", id, "applied.json"));
-    const output = isProseKind(request.kind) ? "findings.json" : "book.json";
-    const hasOutput = await storage().exists(path.join(folder, "runs", id, "out", output));
-    return [{ request, hasOutput, appliedAt: applied ? String(JSON.parse(applied).appliedAt) : undefined }];
+    const progress = await outputProgress(path.join(folder, "runs", id), request);
+    const hasOutput = progress.present.includes(isProseKind(request.kind) ? "findings.json" : "book.json");
+    return [{ request, hasOutput, progress, appliedAt: applied ? String(JSON.parse(applied).appliedAt) : undefined }];
   }));
   return runs.flat().sort((a, b) => b.request.createdAt.localeCompare(a.request.createdAt) || b.request.id.localeCompare(a.request.id));
 }
@@ -141,7 +159,7 @@ function prompt(request: RunRequest, runDirectory: string, appDirectory: string)
   const backfill = required.filter((chapter) => chapter.backfill);
   const guide = runGuides[request.kind];
   return [
-    `Do the Manuscript Atlas ${request.kind} run in this folder: ${JSON.stringify(runDirectory)}`,
+    ...runIntro(request.kind, runDirectory),
     "",
     `1. Read common.md and ${guide}.md in the run folder and follow them.`,
     "2. Read request.json and context.json there.",
@@ -154,7 +172,7 @@ function prompt(request: RunRequest, runDirectory: string, appDirectory: string)
     ...(backfill.length ? [
       `   The text of these is unchanged: ${backfill.map(({ id }) => id).join(", ")}. Keep their records from context.json \"previous\" and add the story details, with a storyDay or storyPeriod for every scene (see \"Story details\" in the guide). Then complete threads, facts, and objects from the whole book.`,
     ] : []),
-    "4. Write only inside the out/ folder of the run. Change nothing else anywhere.",
+    `4. Write only inside the out/ folder of the run. Change nothing else anywhere.${remoteStorage() ? " Create out/chapters/ yourself; it is not synced while empty." : ""}`,
     "5. Check your work, fix every problem, and repeat until it prints OK:",
     validateCommand(runDirectory, appDirectory),
     "",
@@ -171,6 +189,7 @@ export type RunPlan = {
   /** Whether the run keeps a copy of this chapter, and whether the agent must work on it. */
   covers: (chapter: ProjectStatus["chapters"][number], index: number) => { copy: boolean; required: boolean; backfill?: boolean };
   context: object;
+  /** `runDirectory` is the run folder as the prompt names it. */
   prompt: (request: RunRequest, runDirectory: string, appDirectory: string) => string;
   /** Update runs: add what changed since the last analysis. */
   diffs?: boolean;
@@ -259,7 +278,7 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
     for (const guide of ["common", runGuides[kind]]) {
       await write(`${guide}.md`, await readBundledFile("docs", "agent", `${guide}.md`));
     }
-    await write("prompt.md", plan.prompt(request, runDirectory, process.cwd()));
+    await write("prompt.md", plan.prompt(request, runFolderName(runDirectory), process.cwd()));
     // Written last: a run without it is not listed.
     await write("request.json", json(request));
   } catch (error) {
@@ -269,8 +288,32 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
   return id;
 }
 
+/**
+ * What a run folder is called in the prompt. On a server the agent works on the author's synced copy of the folder, so the name is its
+ * path inside the book folder, not the app's virtual path or one on the server.
+ */
+export const runFolderName = (runDirectory: string) => remoteStorage() ? runDirectory.replace(/^\/+/, "") : runDirectory;
+
+/** Where to find a run folder: its path in the book folder, and with `ATLAS_LOCAL_ROOT` (the book folder on the author's computer) the full path there. */
+export function runLocation(directory: string): { directory: string; relative?: string; local?: string } {
+  if (!remoteStorage()) return { directory };
+  const relative = runFolderName(directory);
+  const root = process.env.ATLAS_LOCAL_ROOT?.trim();
+  return { directory, relative, ...(root ? { local: path.join(root, relative) } : {}) };
+}
+
+/** The prompt's first line. */
+export function runIntro(kind: string, name: string) {
+  const first = `Do the Manuscript Atlas ${kind} run in this folder: ${JSON.stringify(name)}`;
+  return !remoteStorage() ? [first] : [
+    `${first} (inside the book folder, the one with Chapters/ and Manuscript Atlas/, in this computer's copy of the vault)`,
+    `In the Manuscript Atlas app folder, \`npm run --silent atlas -- run-path ${JSON.stringify(name)}\` prints the full path. Work only in that local copy. If it is missing or lacks files, the sync has not finished: wait for it.`,
+  ];
+}
+
 export function validateCommand(runDirectory: string, appDirectory: string) {
-  return `   npm --prefix ${JSON.stringify(appDirectory)} run --silent atlas -- validate ${JSON.stringify(runDirectory)}`;
+  return remoteStorage() ? `   npm run --silent atlas -- validate ${JSON.stringify(runDirectory)}   (in the Manuscript Atlas app folder)`
+    : `   npm --prefix ${JSON.stringify(appDirectory)} run --silent atlas -- validate ${JSON.stringify(runDirectory)}`;
 }
 
 /**
@@ -356,6 +399,7 @@ export async function loadRun(masterPath: string, id: string) {
   const result = {
     ...run,
     directory,
+    location: runLocation(directory),
     prompt: await read("prompt.md"),
     report: await read(path.join("out", "report.md")),
     revision: "",

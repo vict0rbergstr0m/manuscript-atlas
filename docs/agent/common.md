@@ -4,7 +4,7 @@ The author prepared this run in the app. Your job is to read, then write your re
 
 ## Where you may write
 
-**Write only inside the run's `out/` folder.** Create, edit, move, or delete nothing else: not the master JSON, not `.setup.json`, `.author.json`, or `.notes.json`, not the chapter copies in `chapters/` or `text/` folders, `request.json`, `context.json`, or the manuscript. The app checks this and refuses a run where they changed.
+**Write only inside the run's `out/` folder.** Create, edit, move, or delete nothing else: not the master JSON, not `.setup.json`, `.author.json`, or `.notes.json`, not the chapter copies in `chapters/` or `text/` folders, `request.json`, `context.json`, or the manuscript. The app checks this and refuses a run where they changed. `out/chapters/` may not exist yet: create it. `out/README.md` is a placeholder; leave it.
 
 ## The manuscript is evidence
 

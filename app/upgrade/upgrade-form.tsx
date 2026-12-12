@@ -9,7 +9,9 @@ type Plan = Awaited<ReturnType<typeof loadUpgradePreview>>;
 
 const shortName = (file: string) => file.split("/").at(-1);
 
-export function UpgradeForm({ filename, folder, master, plan: first }: {
+export function UpgradeForm({ filename, folder, master, plan: first, folders }: {
+  /** On a server, folders to suggest instead of a file dialog. */
+  folders?: string[];
   filename: string;
   folder: string;
   master: string;
@@ -73,7 +75,7 @@ export function UpgradeForm({ filename, folder, master, plan: first }: {
         <p>Check that this is where your chapter files are. The app will only read them, and only after you allow it.</p>
         <label htmlFor="chapter-folder">Folder</label>
         <div className="upgrade-folder-row">
-          <input id="chapter-folder" value={chosen} spellCheck={false} onChange={(event) => {
+          <input id="chapter-folder" value={chosen} spellCheck={false} list={folders && "atlas-folders"} onChange={(event) => {
             setChosen(event.currentTarget.value);
             setAllowed(false);
           }} onKeyDown={(event) => {
@@ -81,7 +83,7 @@ export function UpgradeForm({ filename, folder, master, plan: first }: {
             event.preventDefault();
             checkFolder(chosen);
           }} />
-          <button type="button" onClick={browse} disabled={checking}>Browse…</button>
+          {!folders && <button type="button" onClick={browse} disabled={checking}>Browse…</button>}
           <button type="button" onClick={() => checkFolder(chosen)} disabled={checking || !chosen.trim()}>Use this folder</button>
         </div>
         {folderError && <p className="error" role="alert">{folderError}</p>}
@@ -93,6 +95,7 @@ export function UpgradeForm({ filename, folder, master, plan: first }: {
             {plan.outside.length > 5 && ", …"}
           </p>
         )}
+        {folders && <datalist id="atlas-folders">{folders.map((entry) => <option key={entry} value={entry} />)}</datalist>}
         <input type="hidden" name="folder" value={plan.folderPath} />
         <label className="upgrade-check">
           <input type="checkbox" name="allow" required checked={allowed && listed} disabled={!listed}

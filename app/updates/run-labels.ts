@@ -10,6 +10,6 @@ export function runDate(createdAt: string) {
   return new Date(createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function runState({ appliedAt, hasOutput }: Pick<RunSummary, "appliedAt" | "hasOutput">) {
-  return appliedAt ? "Applied" : hasOutput ? "Ready to review" : "Waiting for the agent";
+export function runState({ appliedAt, progress }: Pick<RunSummary, "appliedAt" | "progress">) {
+  return appliedAt ? "Applied" : progress.stage === "complete" ? "Ready to review" : progress.stage === "partial" ? "Output incomplete" : "Waiting for the agent";
 }

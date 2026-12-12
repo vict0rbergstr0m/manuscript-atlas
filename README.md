@@ -82,7 +82,7 @@ The bundled demo stays in the single-file layout.
 The app calls no AI. You give a prompt to an agent that can read and write files on this computer, then review what it wrote. Open **Updates**:
 
 1. **Prepare** a run. The first one covers every chapter. An update covers new and changed chapters; it is also offered when your categories changed, even if no text did. **Prepare full analysis** reads everything again.
-2. **Copy the prompt** and give it to your agent. The agent reads copies of the chapters, writes only into the run's `out/` folder, and checks itself with `npm run --silent atlas -- validate "<run folder>"`.
+2. **Copy the prompt** and give it to your agent. The agent reads copies of the chapters, writes only into the run's `out/` folder, and checks itself with `npm run --silent atlas -- validate "<run folder>"`. On a server, see "Runs with a server" below.
 3. **Review**. The page runs the same checks and shows the agent's report, the added, changed, and retired records, and where the AI now differs from your edits. Your value is kept unless you choose the AI's.
 4. **Apply**. The master is first copied to `history/`. The app records the text the run was prepared from, so anything you wrote meanwhile still shows as changed. **Backups** on the same page restores an earlier analysis (your own files are left as they are).
 
@@ -99,6 +99,15 @@ Each run is a folder beside the master, `runs/<date_time>-<kind>/`:
 | `out/` | agent | `chapters/<id>.json`, `book.json`, `report.md`; prose, continuity, and plot logic runs write `findings.json` and `report.md` |
 
 A chapter whose text did not change is not copied again; the run points to the earlier copy. The app never deletes copies. **See what changed** on Updates compares a chapter's text now with the copy behind its analysis, or any two copies, by paragraph and word. The instructions agents follow are in [docs/agent](docs/agent).
+
+### Runs with a server
+
+With the app on a server (`ATLAS_STORAGE=s3`), the agent still runs on your computer, on your synced copy of the book:
+1. In the app, **Prepare** a run. The run page shows its folder, for example `Manuscript Atlas/runs/2026-03-07_1405-update`, in your book folder. remotely-save brings it down; that can take a few minutes.
+2. On your computer, in the Manuscript Atlas app folder, find the folder with `npm run --silent atlas -- run-path <run id>`. The run page offers `cd "$(npm run --silent atlas -- run-path <run id>)"`, or a plain `cd` to the full path if the server has `ATLAS_LOCAL_ROOT` set. The book folder is found from `--root "<folder>"`, `ATLAS_LOCAL_ROOT`, `.local/agent-target.json` (`"root"`, or the folder above the one holding its `"master"`).
+3. Give the agent the prompt from the run page. It writes `out/` on your computer and checks it with `validate`, which takes the same path as the prompt (`Manuscript Atlas/runs/<id>`).
+4. remotely-save sends `out/` up. The run page shows which stage the output is at: **Waiting for the agent** (nothing in `out/`), **Output incomplete** (it lists the missing files; they arrive one by one, so refresh after a minute), or **Ready to review**, where the app checks everything and shows problems or the Apply button. The agent creates `out/chapters/` itself; an empty folder never syncs.
+5. **Apply** as usual. It is refused if the project changed since the page loaded. The backup in `history/` is an ordinary folder, so it syncs to your computer too.
 
 Coaching, voice checks, and verdicts on the statistics are runs of the same kind; see **AI opinions on your prose** below.
 
@@ -379,6 +388,6 @@ By default the app reads and writes files on your own disk. To keep a book in a 
 
 A missing setting stops the app at its first file access with an error that names the variable. Keep the bucket private. In remotely-save, turn **encryption off**: the app cannot read encrypted files.
 
-In this mode the app's paths are relative to `ATLAS_ROOT`: the master is `/Manuscript Atlas/manuscript.json`, which is the object `<ATLAS_ROOT>/Manuscript Atlas/manuscript.json`. Edits use the ETag, so a file changed meanwhile gives the usual "files changed, refresh" message. Reads are cached for 2 seconds and by ETag after that, within 50 MB. The project registry, comparisons and demo notes live in the bucket under `<ATLAS_ROOT>/.atlas-state/` (`ATLAS_STATE_DIR` is ignored), a dot folder remotely-save does not sync. **Open manuscript** lists the projects found under `ATLAS_ROOT` (up to four folders deep) with one Open button each; if there is exactly one and none is selected, it opens by itself. New projects choose their folders from a list instead of a file dialog. Empty folders are hidden `.keep` objects that remotely-save does not sync, so each run folder gets a visible `out/README.md`.
+In this mode the app's paths are relative to `ATLAS_ROOT`: the master is `/Manuscript Atlas/manuscript.json`, which is the object `<ATLAS_ROOT>/Manuscript Atlas/manuscript.json`. Edits use the ETag, so a file changed meanwhile gives the usual "files changed, refresh" message. Reads are cached for 2 seconds and by ETag after that, within 50 MB. The project registry, comparisons and demo notes live in the bucket under `<ATLAS_ROOT>/.atlas-state/` (`ATLAS_STATE_DIR` is ignored), a dot folder remotely-save does not sync. **Open manuscript** lists the projects found under `ATLAS_ROOT` (up to four folders deep) with one Open button each; if there is exactly one and none is selected, it opens by itself. New projects choose their folders from a list instead of a file dialog. Empty folders are hidden `.keep` objects that remotely-save does not sync, so each run folder gets a visible `out/README.md`. The update and run actions, project upgrade and book comparisons do not need 127.0.0.1 in this mode; the login protects them. `ATLAS_LOCAL_ROOT` is optional on the server: the book folder's path on your computer, used only to show a `cd` command on the run page.
 
 To test against a real bucket, run `ATLAS_S3_SMOKE=1 npm test -- storage-s3.smoke` with the `S3_*` variables set. It works only under a random `atlas-smoke/` prefix and removes it.

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { chooseLocalPath } from "../lib/local-manuscripts";
-import { isLocalHost } from "../lib/local-host";
+import { hostAllowed } from "../lib/local-host";
 import { loadUpgradePreview, upgradeProject, UpgradeError } from "../lib/upgrade-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
 import { remoteStorage } from "../lib/storage";
@@ -63,7 +63,7 @@ export async function upgradeManuscript(_previous: string, form: FormData): Prom
   const folder = String(form.get("folder") ?? "");
   if (!folder || form.get("allow") !== "on") return "Confirm the chapter folder before upgrading.";
   try {
-    if (!await isLocalHost()) return "Open the atlas at 127.0.0.1 on this computer to upgrade projects.";
+    if (!await hostAllowed()) return "Open the atlas at 127.0.0.1 on this computer to upgrade projects.";
     await upgradeProject(manuscript.sourcePath, String(form.get("revision")),
       { picks, protect: form.get("protect") === "on", folder });
   } catch (error) {
@@ -79,7 +79,7 @@ export async function upgradeManuscript(_previous: string, form: FormData): Prom
 export async function previewUpgradeFolder(filename: string, folder: string) {
   try {
     if (!await signedIn()) return { error: "Sign in again." };
-    if (!await isLocalHost()) return { error: "Open the atlas at 127.0.0.1 on this computer to upgrade projects." };
+    if (!await hostAllowed()) return { error: "Open the atlas at 127.0.0.1 on this computer to upgrade projects." };
     const manuscript = await activeManuscript();
     if ("error" in manuscript || manuscript.filename !== filename || !manuscript.sourcePath || manuscript.layers) {
       return { error: "The active manuscript changed or is already upgraded. Reload the page." };

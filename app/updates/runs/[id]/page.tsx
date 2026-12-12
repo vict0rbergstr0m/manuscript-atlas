@@ -12,6 +12,7 @@ import { buildPlaces } from "../../../../lib/places";
 import { merge } from "../../../../lib/schema/merge";
 import { readProject } from "../../../../lib/project-setup";
 import { ApplyForm, CopyPrompt } from "../../forms";
+import { RunCheck, RunFolder } from "../../run-status";
 import { runProject } from "../../project";
 import { kindLabels, runDate, runState } from "../../run-labels";
 import { Unavailable } from "../../unavailable";
@@ -101,7 +102,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
   });
   if (isProseKind(found.request.kind)) return <ProseRun masterPath={project.masterPath!} filename={project.filename!} id={id} />;
   const { run, names } = await load(project.masterPath!, id);
-  const { request, appliedAt, hasOutput, problems, review, report, revision } = run;
+  const { request, appliedAt, progress, problems, review, report, revision } = run;
   const required = request.chapters.filter((chapter) => chapter.required);
   const blocking = problems.filter(({ own }) => !own);
 
@@ -126,7 +127,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
               ))}
             </ul>
           ) : <p>{request.places ? "No chapter text changed; this run is for place types, parents, conditions and population estimates." : "No chapter text changed; this run refits the plots to your categories."}</p>}
-          <p className="muted small">The agent reads copies kept in {run.directory}.</p>
+          <RunFolder id={request.id} location={run.location} />
         </section>
 
         {!appliedAt && run.prompt && (
@@ -135,19 +136,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
           </section>
         )}
 
-        {!appliedAt && (
-          <section className="panel" aria-labelledby="check-heading">
-            <h2 id="check-heading">Check</h2>
-            {!hasOutput ? <p>Waiting for the agent to write out/book.json.</p>
-              : problems.length ? (
-                <>
-                  <p className="error">{problems.length} problem(s).{blocking.length ? " Ask the agent to fix them." : ""}</p>
-                  <ul className="prose-items">{problems.map((problem, index) => <li key={index}>{formatProblem(problem)}</li>)}</ul>
-                </>
-              ) : <p role="status">The output passed every check.</p>}
-            <p><a href={`/updates/runs/${request.id}`}>Check again</a></p>
-          </section>
-        )}
+        {!appliedAt && <RunCheck id={request.id} progress={progress} problems={problems} remote={run.location.relative !== undefined} />}
 
         {report && (
           <section className="panel run-report" aria-labelledby="report-heading">
@@ -156,7 +145,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
           </section>
         )}
 
-        {!appliedAt && hasOutput && (
+        {!appliedAt && progress.stage === "complete" && (
           <ApplyForm filename={project.filename!} run={request.id} revision={revision}
             needsConfirmation={problems.some(({ own }) => own)} blocked={blocking.length > 0 || !review}>
             {review && (

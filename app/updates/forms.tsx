@@ -61,6 +61,31 @@ export function CopyPrompt({ prompt }: { prompt: string }) {
   );
 }
 
+/** A shell command to copy, for the author's own computer. */
+export function CopyCommand({ command, hint }: { command: string; hint: string }) {
+  const [status, setStatus] = useState("");
+  const box = useRef<HTMLInputElement>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setStatus("Copied.");
+    } catch {
+      box.current?.focus();
+      box.current?.select();
+      setStatus("Selected. Use your keyboard’s copy shortcut.");
+    }
+  }
+  return (
+    <div className="stack">
+      <label>{hint}<input ref={box} value={command} readOnly spellCheck={false} /></label>
+      <div className="manuscript-actions">
+        <button type="button" className="manuscript-secondary" onClick={() => void copy()}>Copy command</button>
+        {status && <p className="muted" role="status">{status}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function ApplyForm({ filename, run, revision, needsConfirmation, blocked, effect, children }: {
   filename: string; run: string; revision: string; needsConfirmation: boolean; blocked: boolean; effect?: string; children?: ReactNode;
 }) {

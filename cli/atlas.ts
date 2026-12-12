@@ -1,5 +1,6 @@
 import path from "node:path";
 import { hashPassword } from "../lib/auth";
+import { findLocalRun, localTarget } from "../lib/local-run";
 import { checkRun, formatProblem } from "../lib/run-check";
 import { localFiles } from "../lib/storage/paths";
 
@@ -46,14 +47,34 @@ async function hashCommand(extra: string[]) {
   return 0;
 }
 
-async function main([command, target, ...rest]: string[]) {
-  if (command === "hash-password") return hashCommand(target ? [target, ...rest] : []);
-  if (command !== "validate" || !target) {
-    console.error('Usage: npm run --silent atlas -- validate "<run folder>" | hash-password');
+const usage = 'Usage: npm run --silent atlas -- validate "<run folder>" | run-path "<run ID or folder in the book folder>" [--root "<book folder>"] | hash-password';
+
+/** Finds a run folder on this computer: where it is typed, or in the book folder once the sync has brought it. */
+async function locateRun(target: string, root?: string) {
+  // npm runs scripts in the app folder; a relative path means the folder the command was typed in.
+  const found = await findLocalRun(target, await localTarget(process.cwd(), process.env, root), process.env.INIT_CWD ?? process.cwd());
+  if ("folder" in found) return found.folder;
+  console.error(`There is no run folder for ${target}.${found.tried.length ? ` Looked in: ${found.tried.join(", ")}.` : ""}`);
+  console.error("If the run was just prepared in the app, wait for the sync. Set ATLAS_LOCAL_ROOT or add a root to .local/agent-target.json to name the book folder.");
+  return undefined;
+}
+
+async function main([command, ...rest]: string[]) {
+  if (command === "hash-password") return hashCommand(rest);
+  const at = rest.indexOf("--root");
+  const root = at >= 0 ? rest.splice(at, 2)[1] : undefined;
+  const [target, ...extra] = rest;
+  if (!["validate", "run-path"].includes(command) || !target || extra.length || (at >= 0 && !root)) {
+    console.error(usage);
     return 2;
   }
-  // npm runs scripts in the app folder; a relative path means the folder the command was typed in.
-  const directory = await localFiles.realPath(path.resolve(process.env.INIT_CWD ?? process.cwd(), target)).catch(() => undefined);
+  const folder = await locateRun(target, root);
+  if (!folder) return 2;
+  if (command === "run-path") {
+    console.log(path.resolve(folder));
+    return 0;
+  }
+  const directory = await localFiles.realPath(path.resolve(folder)).catch(() => undefined);
   if (!directory) {
     console.error(`There is no run folder at ${target}.`);
     return 2;

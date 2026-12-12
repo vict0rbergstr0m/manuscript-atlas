@@ -7,7 +7,7 @@ import { projectBook } from "./prose/book-input";
 import { flagItems, flagsInScope, triageCap, triageTypeIds, triageTypes, withinCap } from "./prose/triage";
 import { readProject } from "./project-setup";
 import { checkRun } from "./run-check";
-import { backUp, createRun, findRun, RunError, updateStatus, validateCommand, type ProjectStatus } from "./runs";
+import { backUp, createRun, findRun, RunError, runIntro, runLocation, updateStatus, validateCommand, type ProjectStatus } from "./runs";
 import {
   dismissedFindings, emptyFindings, findingId, findingsFileSchema, findingsPath, isProseKind, isStoryKind, mergeFindings,
   type Finding, type FindingOutput, type ProseContext, type ProseKind, type Scope,
@@ -94,7 +94,7 @@ function prompt(input: ProseRunInput, scope: Scope, flags: number, references: s
         ? ` The author's reference chapters for the voice are: ${list(references)}.` : " The author named no reference chapters."}`
       : `3. Give a verdict for each of the ${flags} flags in context.json, one finding per key.`;
   return (request: RunRequest, runDirectory: string, appDirectory: string) => [
-    `Do the Manuscript Atlas ${request.kind} run in this folder: ${JSON.stringify(runDirectory)}`,
+    ...runIntro(request.kind, runDirectory),
     "",
     `1. Read common.md and ${guide}.md in the run folder and follow them.`,
     "2. Read request.json and context.json there.",
@@ -239,6 +239,7 @@ export async function loadProseRun(masterPath: string, id: string) {
   const loaded = {
     ...run,
     directory,
+    location: runLocation(directory),
     prompt: await read("prompt.md"),
     report: await read(path.join("out", "report.md")),
     scope: context ? (JSON.parse(context) as ProseContext).scope : undefined,
