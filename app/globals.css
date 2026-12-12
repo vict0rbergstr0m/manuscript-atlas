@@ -413,6 +413,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 }
 .map-terrain {
   position: absolute;
+  transform-origin: 0 0; /* a gesture moves it with a transform from the corner that left and top place */
   isolation: isolate;
   background: #efe6d2;
   box-shadow: 0 0 0 1px #809c91;

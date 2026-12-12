@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
@@ -65,6 +65,65 @@ function fan(standing: Standing[]) {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+const stop = (event: PointerEvent) => event.stopPropagation();
+const none: never[] = [];
+/** Handles of places that are not terrain, which have no reach, grow with the icons. */
+const handleOf = (type: PlaceType, handle: number, symbolScale: number) => type in defaultReach ? handle : handle * Math.max(1, symbolScale);
+
+// The overlay's layers are memoised, with stable props, so a drag or a click redraws only what it changes.
+type SpotHandlers = {
+  pick: (event: PointerEvent<SVGElement>, id: string, fixed?: boolean) => void;
+  carry: (event: PointerEvent<SVGElement>) => void;
+  drop: (event: PointerEvent<SVGElement>) => void;
+  open: (id: string) => void;
+  lost: () => void;
+};
+
+const RoadHits = memo(function RoadHits({ roads, selectedRoad, onSelect }: { roads: { roadId: string; d: string }[]; selectedRoad?: string; onSelect: (id: string) => void }) {
+  return roads.map(({ roadId, d }) => (
+    <g key={roadId}>
+      {selectedRoad === roadId && <path className="road-sel" d={d} />}
+      <path className="road-hit" d={d} onPointerDown={stop} onClick={() => onSelect(roadId)} />
+    </g>
+  ));
+});
+
+const SpotHandles = memo(function SpotHandles({ spots, visible, city, editable, selectedId, selectedIds, handle, symbolScale, kx, ky, on }: {
+  spots: Spot[]; visible: Set<string>; city: boolean; editable: boolean; selectedId?: string; selectedIds?: Set<string>;
+  handle: number; symbolScale: number; kx: number; ky: number; on: SpotHandlers;
+}) {
+  return spots.map(({ id, name, type, x, y, fixed, unnamed, auto }) => (
+    <g key={id}>
+      {visible.has(id) && ((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}
+      {(type === "realm" || type === "region") && (editable || id === selectedId) && (
+        <g transform={`translate(${x * kx} ${y * ky}) scale(1.3)`}>
+          <use className="crown place-icon" data-selected={id === selectedId || undefined} href={`#g-${type}`} />
+        </g>
+      )}
+      {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={handleOf(type, handle, symbolScale) * 1.45} />}
+      {visible.has(id) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={handleOf(type, handle, symbolScale)} onPointerDown={(event) => on.pick(event, id, fixed)}
+        onPointerMove={on.carry} onPointerUp={on.drop} onDoubleClick={() => on.open(id)} onLostPointerCapture={on.lost}>
+        <title>{name}</title>
+      </circle>}
+    </g>
+  ));
+});
+
+const CharacterMarkers = memo(function CharacterMarkers({ placed, selectedCharacter, onSelect }: { placed: ReturnType<typeof fan>; selectedCharacter?: string; onSelect: (id: string) => void }) {
+  return placed.map(({ character, x, y, placeName, offsetX, offsetY }) => (
+    <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
+      data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}
+      style={{ left: `calc(${x}% + ${offsetX}px)`, top: `calc(${y}% + ${offsetY}px)`, background: character.look.color, color: character.look.ink }}
+      aria-pressed={selectedCharacter === character.id} aria-controls="map-character-card"
+      aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
+      title={`${character.name} · ${statusLabel(character)}`}
+      onClick={() => onSelect(character.id)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
+      {character.look.portrait && <img src={character.look.portrait} alt="" draggable={false} />}
+      <span>{character.short}</span>
+    </button>
+  ));
+});
 
 export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onReset, onDropPlace, onDropFeature }: {
   world: World;
@@ -112,6 +171,9 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   onDropFeature?: (type: FeatureType, point: Point) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
+  /** Where the view is heading. While it is wheeled, pinched or dragged only a CSS transform follows it; the size and position are committed to `camera` once it settles. */
+  const target = useRef(homeCamera);
+  const gesture = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [borders, setBorders] = useState(true);
   // Whether characters stand on the map is remembered on this computer.
@@ -141,8 +203,33 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const width = baseWidth * camera.zoom;
   const height = width / ratio;
   // The zoom and wheel handlers read the latest layout from here, as they live outside the render.
-  const live = useRef({ baseWidth, size, ratio });
-  live.current = { baseWidth, size, ratio };
+  const live = useRef({ baseWidth, size, ratio, camera });
+  live.current = { baseWidth, size, ratio, camera };
+
+  /** Shows `target` as a transform of the terrain as last laid out. */
+  const paint = () => {
+    const element = terrain.current, { baseWidth: base, size: box, ratio: shape, camera: laid } = live.current, to = target.current;
+    if (!element) return;
+    if (!base || (to.zoom === laid.zoom && to.x === laid.x && to.y === laid.y)) {
+      element.style.transform = element.style.willChange = "";
+      return;
+    }
+    const w0 = base * laid.zoom, w1 = base * to.zoom, k = w1 / w0;
+    const dx = (box.width - w1) / 2 + to.x - ((box.width - w0) / 2 + laid.x), dy = (box.height - w1 / shape) / 2 + to.y - ((box.height - w0 / shape) / 2 + laid.y);
+    element.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+    element.style.willChange = "transform";
+  };
+  /** Moves the view. `now` commits it at once; otherwise it waits for the gesture to settle. */
+  const aim = (next: Camera | ((previous: Camera) => Camera), now = false) => {
+    target.current = typeof next === "function" ? next(target.current) : next;
+    clearTimeout(gesture.current);
+    if (now) { gesture.current = undefined; setCamera(target.current); }
+    else gesture.current = setTimeout(() => { gesture.current = undefined; setCamera(target.current); }, 120);
+    paint();
+  };
+  // A new layout replaces the transform that stood in for it.
+  useLayoutEffect(paint, [camera, size, baseWidth]); // eslint-disable-line react-hooks/exhaustive-deps -- paint reads refs
+  useEffect(() => () => clearTimeout(gesture.current), []);
 
   useEffect(() => {
     const element = viewport.current;
@@ -167,10 +254,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   };
 
   function move(dx: number, dy: number) {
-    setCamera((previous) => limit({ ...previous, x: previous.x + dx, y: previous.y + dy }));
+    aim((previous) => limit({ ...previous, x: previous.x + dx, y: previous.y + dy }));
   }
   function zoomBy(factor: number) {
-    setCamera((previous) => zoomed(previous, factor, live.current.size.width / 2, live.current.size.height / 2));
+    aim((previous) => zoomed(previous, factor, live.current.size.width / 2, live.current.size.height / 2), true);
   }
 
   useEffect(() => {
@@ -181,7 +268,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       const box = element.getBoundingClientRect(), lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
       // A trackpad pinch arrives as a wheel with ctrl held and small steps.
       const factor = Math.exp(-clamp(event.deltaY * lines, -120, 120) * (event.ctrlKey ? 0.01 : 0.0018));
-      setCamera((previous) => zoomed(previous, factor, event.clientX - box.left, event.clientY - box.top));
+      aim((previous) => zoomed(previous, factor, event.clientX - box.left, event.clientY - box.top));
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
@@ -194,10 +281,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   useEffect(() => {
     if (!focus) return;
-    setCamera((previous) => {
+    aim((previous) => {
       const { baseWidth: base, ratio: shape } = live.current, zoom = Math.max(previous.zoom, 2), w = base * zoom, h = w / shape;
       return limit({ zoom, x: w * (0.5 - focus.x / 100), y: h * (0.5 - focus.y / 100) });
-    });
+    }, true);
     // only a new request moves the view
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.at]);
@@ -247,7 +334,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       const box = event.currentTarget.getBoundingClientRect(), distance = Math.hypot(a.x - b.x, a.y - b.y) || 1, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
       const factor = distance / start.distance, dx = x - start.x, dy = y - start.y;
       pinch.current = { distance, x, y };
-      setCamera((previous) => { const next = zoomed(previous, factor, x - box.left, y - box.top); return limit({ ...next, x: next.x + dx, y: next.y + dy }); });
+      aim((previous) => { const next = zoomed(previous, factor, x - box.left, y - box.top); return limit({ ...next, x: next.x + dx, y: next.y + dy }); });
       return;
     }
     const previous = pan.current;
@@ -336,47 +423,78 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   // Screen pixels per sheet pixel. Handles shrink as the map grows.
   const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12);
   const symbolScale = iconScale(camera.zoom, iconSize);
-  const iconHandle = (type: PlaceType) => type in defaultReach ? handle : handle * Math.max(1, symbolScale);
+  const iconHandle = (type: PlaceType) => handleOf(type, handle, symbolScale);
   // Detail by rank: what each rank shows at this zoom goes to the stylesheet as variables, so the drawn sheet is not redrawn.
   const view = city ? "city" : "world";
   const mins = useMemo(() => thresholds(view, Object.values(sheet.ranks)), [view, sheet]);
   const rankOpacity = (rank: number) => opacityAt(mins[Math.min(rank, mins.length - 1)], scale);
-  const always = new Set<string>();
-  for (const id of [selected?.id, roadFrom, ghost?.id]) if (id) always.add(id);
   const picked = selectedRoad && !city ? world.roads.find(({ roadId }) => roadId === selectedRoad) : undefined;
-  if (picked) { always.add(picked.fromId); always.add(picked.toId); }
+  const always = useMemo(() => {
+    const ids = new Set<string>();
+    for (const id of [selected?.id, roadFrom, ghost?.id]) if (id) ids.add(id);
+    if (picked) { ids.add(picked.fromId); ids.add(picked.toId); }
+    return ids;
+  }, [selected?.id, roadFrom, ghost?.id, picked]);
   const alwaysKey = [...always].sort().join("\n");
   const detailStyle = { "--lz": labelScale(camera.zoom), "--map-icon-scale": symbolScale, ...Object.fromEntries(mins.map((_, rank) => [`--o${rank}`, rankOpacity(rank)])) } as CSSProperties;
   /** Handles of places whose rank has not shown yet are left out. */
-  const shows = (id: string, type: Spot["type"], unnamed?: boolean) => always.has(id) || rankOpacity(sheet.ranks[id] ?? rankOf(type, 0, unnamed, view)) > 0;
+  const visible = useMemo(() => {
+    const ids = new Set<string>();
+    for (const { id, type, unnamed } of spots) if (always.has(id) || opacityAt(mins[Math.min(sheet.ranks[id] ?? rankOf(type, 0, unnamed, view), mins.length - 1)], scale) > 0) ids.add(id);
+    return ids;
+  }, [spots, always, mins, scale, sheet, view]);
   // Labels that overlap hide the lower rank. This reads the drawn labels, so it waits for the view to settle; what always shows is marked at once.
-  const latest = useRef({ scale, mins, always });
-  latest.current = { scale, mins, always };
+  const latest = useRef({ scale, mins, always, sheet, borders, size, camera, symbolScale });
+  latest.current = { scale, mins, always, sheet, borders, size, camera, symbolScale };
+  const settled = useRef<{ sheet: unknown; key: string }>(undefined);
   const settle = () => {
+    // Mid-gesture the terrain is only transformed, so what is measured would not match the scale.
+    if (gesture.current !== undefined) return;
     const root = terrain.current, frame = viewport.current?.getBoundingClientRect();
     if (!root || !frame) return;
-    const { scale: now, mins: floors, always: keep } = latest.current;
+    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, size: box, camera: seen, symbolScale: icons } = latest.current;
+    // Nothing that changes the labels or where they are on screen: the last culling still holds.
+    const key = [now, seen.x, seen.y, box.width, box.height, tinted, icons, [...keep].sort().join("\n")].join("|");
+    if (settled.current?.sheet === drawn && settled.current.key === key) return;
+    settled.current = { sheet: drawn, key };
+    const elements = [...root.querySelectorAll<SVGElement>("[data-id]")];
+    for (const element of elements) {
+      const force = keep.has(element.dataset.id!);
+      if (element.hasAttribute("data-force") !== force) element.toggleAttribute("data-force", force);
+    }
+    // All the reads come together, before the writes below, so the layout is worked out once. The marks only change opacity, so they do not move a box.
     const items: Candidate[] = [], labels: [SVGElement, string][] = [];
-    root.querySelectorAll<SVGElement>("[data-id]").forEach((element) => {
-      const id = element.dataset.id!;
-      element.toggleAttribute("data-force", keep.has(id));
-      if (!element.classList.contains("lbl")) return;
-      const rank = Number(element.dataset.rank), key = `${id}#${labels.length}`;
-      labels.push([element, key]);
-      element.removeAttribute("data-cull");
-      if (!keep.has(id) && floors[Math.min(rank, floors.length - 1)] > now) return;
+    for (const element of elements) {
+      if (!element.classList.contains("lbl")) continue;
+      const id = element.dataset.id!, rank = Number(element.dataset.rank), label = `${id}#${labels.length}`;
+      labels.push([element, label]);
+      if (!keep.has(id) && floors[Math.min(rank, floors.length - 1)] > now) continue;
       const { left, right, top, bottom } = element.getBoundingClientRect();
-      if (right < frame.left || left > frame.right || bottom < frame.top || top > frame.bottom) return;
-      items.push({ id: key, rank, box: { x0: left, y0: top, x1: right, y1: bottom }, force: keep.has(id) });
-    });
+      if (right < frame.left || left > frame.right || bottom < frame.top || top > frame.bottom) continue;
+      items.push({ id: label, rank, box: { x0: left, y0: top, x1: right, y1: bottom }, force: keep.has(id) });
+    }
     const hidden = cull(items);
-    for (const [element, key] of labels) if (hidden.has(key)) element.setAttribute("data-cull", "");
+    for (const [element, label] of labels) if (element.hasAttribute("data-cull") !== hidden.has(label)) element.toggleAttribute("data-cull", hidden.has(label));
   };
   useEffect(settle, [sheet, borders, alwaysKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
     const timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
   }, [camera, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The memoised layers get handlers that never change and call the latest ones from here.
+  const handlers = useRef({ pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter });
+  handlers.current = { pick, carry, drop, onOpenPlace, onSelectRoad, onSelectCharacter };
+  const on = useMemo<SpotHandlers>(() => ({
+    pick: (event, id, fixed) => handlers.current.pick(event, id, fixed),
+    carry: (event) => handlers.current.carry(event),
+    drop: (event) => handlers.current.drop(event),
+    open: (id) => handlers.current.onOpenPlace?.(id),
+    lost: () => { grab.current = null; setGhost(undefined); },
+  }), []);
+  const selectRoad = useCallback((id: string) => handlers.current.onSelectRoad?.(id), []);
+  const selectCharacter = useCallback((id: string) => handlers.current.onSelectCharacter(id), []);
+  const roadPaths = useMemo(() => world.roads.flatMap(({ points, roadId, junctionIndex }) => roadId ? [{ roadId, d: curve.road(points, junctionIndex) }] : []), [world]);
+  const placed = useMemo(() => fan(standing), [standing]);
   const kx = sheet.width / 100, ky = sheet.height / 100;
   const bar = width > 0 ? scaleBar(widthKm / (city?.zoom ?? 1) / sheet.width / scale) : undefined;
   const startOf = roadFrom ? spots.find(({ id }) => id === roadFrom) : undefined;
@@ -398,7 +516,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         </label>
         <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
-        <button type="button" className="map-control" onClick={() => { setCamera(homeCamera); onReset?.(); }}>Reset map</button>
+        <button type="button" className="map-control" onClick={() => { aim(homeCamera, true); onReset?.(); }}>Reset map</button>
       </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined}
@@ -432,12 +550,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>
-              {!city && world.roads.map(({ points, roadId, junctionIndex }) => roadId && (
-                <g key={roadId}>
-                  {selectedRoad === roadId && <path className="road-sel" d={curve.road(points, junctionIndex)} />}
-                  <path className="road-hit" d={curve.road(points, junctionIndex)} onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectRoad?.(roadId)} />
-                </g>
-              ))}
+              <RoadHits roads={city ? none : roadPaths} selectedRoad={selectedRoad} onSelect={selectRoad} />
               {zone && !city && <path className="zone" d={zone} />}
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={iconHandle(selected.type) * 1.25} />}
               {selectionBox && <rect className="selection-box" x={selectionBox.x * kx} y={selectionBox.y * ky} width={selectionBox.width * kx} height={selectionBox.height * ky} />}
@@ -455,41 +568,15 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
                   </g>
                 );
               })}
-              {spots.map(({ id, name, type, x, y, fixed, unnamed, auto }) => (
-                <g key={id}>
-                  {shows(id, type, unnamed) && ((type === "building" || type === "room") && !city || (unnamed && type in defaultReach)) && <circle className="handle-dot" cx={x * kx} cy={y * ky} r={Math.min(3.5, handle / 3)} />}
-                  {(type === "realm" || type === "region") && (editable || id === selected?.id) && (
-                    <g transform={`translate(${x * kx} ${y * ky}) scale(1.3)`}>
-                      <use className="crown place-icon" data-selected={id === selected?.id || undefined} href={`#g-${type}`} />
-                    </g>
-                  )}
-                  {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={iconHandle(type) * 1.45} />}
-                  {shows(id, type, unnamed) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={iconHandle(type)} onPointerDown={(event) => pick(event, id, fixed)}
-                    onPointerMove={carry} onPointerUp={drop} onDoubleClick={() => onOpenPlace?.(id)}
-                    onLostPointerCapture={() => { grab.current = null; setGhost(undefined); }}>
-                    <title>{name}</title>
-                  </circle>}
-                </g>
-              ))}
+              <SpotHandles spots={spots} visible={visible} city={Boolean(city)} editable={editable} selectedId={selected?.id} selectedIds={selectedIds}
+                handle={handle} symbolScale={symbolScale} kx={kx} ky={ky} on={on} />
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
               ? <GeneratedCity city={city} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
-          {width > 0 && people && fan(standing).map(({ character, x, y, placeName, offsetX, offsetY }) => (
-            <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
-              data-status={character.status} data-portrait={character.look.portrait ? "" : undefined}
-              style={{ left: `calc(${x}% + ${offsetX}px)`, top: `calc(${y}% + ${offsetY}px)`, background: character.look.color, color: character.look.ink }}
-              aria-pressed={selectedCharacter === character.id} aria-controls="map-character-card"
-              aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
-              title={`${character.name} · ${statusLabel(character)}`}
-              onClick={() => onSelectCharacter(character.id)}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
-              {character.look.portrait && <img src={character.look.portrait} alt="" draggable={false} />}
-              <span>{character.short}</span>
-            </button>
-          ))}
+          {width > 0 && people && <CharacterMarkers placed={placed} selectedCharacter={selectedCharacter} onSelect={selectCharacter} />}
         </div>
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />

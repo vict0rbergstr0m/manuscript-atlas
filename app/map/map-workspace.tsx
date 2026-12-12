@@ -129,12 +129,14 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (city && cityId && cityFit?.id !== cityId) setCityFit({ id: cityId, zoom: city.zoom });
   }, [city, cityId, cityFit]);
   const cityPlace = city ? byId.get(cityId!) : undefined;
-  const inCity = (place: MapListPlace) => {
-    for (let at: MapListPlace | undefined = place, guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) if (at.id === cityId) return true;
-    return false;
-  };
   /** What the side list shows: everything, or in a city view the city and what lies inside it. */
-  const shown = city ? list.filter(inCity) : list;
+  const shown = useMemo(() => {
+    if (!city) return list;
+    return list.filter((place) => {
+      for (let at: MapListPlace | undefined = place, guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) if (at.id === cityId) return true;
+      return false;
+    });
+  }, [city, list, byId, cityId]);
 
   const index = Math.max(0, model.frames.findIndex(({ id }) => id === chapterId));
   const frame = model.frames[index];
@@ -163,22 +165,30 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     return cx >= 0 && cx <= 100 && cy >= 0 && cy <= 100 ? { x: Math.round(cx * 100) / 100, y: Math.round(cy * 100) / 100 } : undefined;
   }
 
-  const visible = (frame?.characters ?? []).filter(({ id }) => !filtered.includes(id));
-  const standing: Standing[] = visible.flatMap((character) => {
+  const visible = useMemo(() => (frame?.characters ?? []).filter(({ id }) => !filtered.includes(id)), [frame, filtered]);
+  // Memoised so the canvas's overlay keeps its props while the view pans or something is dragged.
+  /* eslint-disable react-hooks/exhaustive-deps -- spotOf, onSheet and position only read these */
+  const standing = useMemo<Standing[]>(() => visible.flatMap((character) => {
     const found = character.locationId ? spotOf(character.locationId) : undefined;
     const spot = found && (!city || found.within) ? onSheet(found.x, found.y) : undefined;
     return spot ? [{ character, ...spot, placeName: character.placeName ?? "" }] : [];
-  });
+  }), [visible, city, world, byId, cityId]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   const onMap = new Set(standing.map(({ character }) => character.id));
   const selectedCharacter = visible.find(({ id }) => id === characterId);
-  const spots: Spot[] = shown.flatMap((place) => {
-    const found = place.type && position(place), at = found && onSheet(found.x, found.y);
-    return at && place.type ? [{ id: place.id, name: place.name, type: place.type, ...at,
-      ...(place.id === cityId ? { fixed: true } : {}),
-      ...(place.x === undefined && (world.autoPlaced[place.id] || city?.autoPlaced[place.id]) ? { auto: true } : {}) }] : [];
-  });
-  // Unnamed features belong to the world, not to a city's sheet.
-  if (!city) for (const feature of featureById.values()) spots.push({ id: feature.id, name: featureName(feature.type), type: feature.type, x: feature.x, y: feature.y, unnamed: true });
+  /* eslint-disable react-hooks/exhaustive-deps -- position and onSheet only read these */
+  const spots = useMemo<Spot[]>(() => {
+    const out: Spot[] = shown.flatMap((place) => {
+      const found = place.type && position(place), at = found && onSheet(found.x, found.y);
+      return at && place.type ? [{ id: place.id, name: place.name, type: place.type, ...at,
+        ...(place.id === cityId ? { fixed: true } : {}),
+        ...(place.x === undefined && (world.autoPlaced[place.id] || city?.autoPlaced[place.id]) ? { auto: true } : {}) }] : [];
+    });
+    // Unnamed features belong to the world, not to a city's sheet.
+    if (!city) for (const feature of featureById.values()) out.push({ id: feature.id, name: featureName(feature.type), type: feature.type, x: feature.x, y: feature.y, unnamed: true });
+    return out;
+  }, [shown, city, world, cityId, featureById]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   const selectedSpot = spots.find(({ id }) => id === placeId);
   const selectedFeature = placeId ? featureById.get(placeId) : undefined;
   const nameOf = (id: string) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : "a place");
