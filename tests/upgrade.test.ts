@@ -479,6 +479,20 @@ describe("feature edits", () => {
     expect((await features()).map(({ id }) => id)).toEqual([a]);
   });
 
+  it("adds a road when the author file leaves out empty sections", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
+    await upgrade();
+    const a = await feature({ action: "add", type: "town", x: 10, y: 10 });
+    const authorPath = path.join(path.dirname(master), "book.author.json");
+    const { looks, placeDetails, ...trimmed } = await json("book.author.json");
+    await writeFile(authorPath, JSON.stringify(trimmed));
+    expect([looks, placeDetails]).toBeDefined();
+    await feature({ action: "road", fromId: a, toId: "quay" });
+    expect((await features()).filter(({ type }) => type === "road")).toHaveLength(1);
+  });
+
   it("make a feature a location in one save, keeping its roads", async () => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "village" });

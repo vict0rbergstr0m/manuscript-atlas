@@ -10,7 +10,7 @@ import { canRouteRoad, mapInput } from "./map-gen";
 import { buildMapPlaces } from "./map-list";
 import { buildPlaces } from "./places";
 import { isLayered, parseLayers, projectRevision, readProjectFiles, type ProjectFiles } from "./project-files";
-import { emptyAuthor } from "./schema/layers";
+import { authorSchema, emptyAuthor } from "./schema/layers";
 import type { EditAction } from "./schema/edit-actions";
 import type { Dismissed } from "./schema/findings";
 import { merge, splitTitles } from "./schema/merge";
@@ -222,7 +222,8 @@ async function saveToLayers(sourcePath: string, files: ProjectFiles, change: Man
         const next = applyAuthorEdit(layers, item);
         if (typeof next === "string") result = next;
         if (item.kind === "feature" && item.edit.action === "road") {
-          validateRoad(merge(parsed.setup, parsed.analysis, author).data, item.edit);
+          // The author file as written may leave out empty sections, which merge expects filled in.
+          validateRoad(merge(parsed.setup, parsed.analysis, authorSchema.parse(structuredClone(author))).data, item.edit);
         }
       }
     }
