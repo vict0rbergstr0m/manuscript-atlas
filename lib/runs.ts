@@ -14,7 +14,7 @@ import { authorPlaceFields, buildAnalysis } from "./schema/run-apply";
 import { conflictId, reviewRun, settleConflicts } from "./schema/run-diff";
 import { requestSchema, runGuides, runIdPattern, type RunContext, type RunKind, type RunRequest } from "./schema/run";
 import { diffParagraphs, formatDiff, readerLines } from "./text-diff";
-import { files as storage } from "./storage";
+import { files as storage, remoteStorage } from "./storage";
 import { readBundledFile, readRegularFile } from "./vault";
 
 export class RunError extends Error {}
@@ -195,6 +195,8 @@ export async function createRun(masterPath: string, kind: RunKind, now: Date, st
     const mode = (await storage().stat(masterPath))?.mode;
     const write = (name: string, contents: string) => storage().write(path.join(runDirectory, name), contents, { expected: "absent", mode });
     for (const name of ["chapters", "text", ...plan.output]) await storage().makeFolder(path.join(runDirectory, name));
+    // A bucket keeps folders as hidden placeholders that never sync, so out/ needs a visible file to reach the laptop.
+    if (remoteStorage()) await write("out/README.md", "The agent writes its results here.\n");
 
     const names = new Set<string>();
     const listed: RunChapter[] = [];
@@ -437,13 +439,13 @@ function backedUpFile(masterPath: string, label: string) {
 /** Copies made before an apply or a restore, newest first. */
 export async function listBackups(masterPath: string) {
   const history = path.join(path.dirname(masterPath), "history");
-  const names = (await storage().list(history)).map(({ name }) => name);
-  const found = await Promise.all(names.filter((name) => backupName.test(name)).map(async (name) => {
+  const listed = new Map((await storage().list(history, { recursive: true })).map((entry) => [entry.path, entry]));
+  const found = (await storage().list(history)).map(({ name }) => name).filter((name) => backupName.test(name)).flatMap((name) => {
     const label = name.match(backupName)![1] as "apply" | "restore" | "findings";
-    const info = await storage().stat(path.join(history, name, backedUpFile(masterPath, label)));
+    const info = listed.get(path.join(history, name, backedUpFile(masterPath, label)));
     return info ? [{ name, label, saved: info.modified ?? 0 }] : [];
-  }));
-  return found.flat().sort((a, b) => b.saved - a.saved || b.name.localeCompare(a.name));
+  });
+  return found.sort((a, b) => b.saved - a.saved || b.name.localeCompare(a.name));
 }
 
 /** Puts an earlier master or findings file back. The one it replaces is backed up first; the author's files stay. */
