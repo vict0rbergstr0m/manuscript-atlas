@@ -16,7 +16,6 @@ let master: string;
 beforeEach(async () => {
   temporary = await mkdtemp(path.join(tmpdir(), "atlas-setup-"));
   vi.stubEnv("ATLAS_STATE_DIR", path.join(temporary, "state"));
-  vi.stubEnv("ATLAS_SOURCE_DIR", "");
   chapters = path.join(temporary, "Book", "Chapters");
   master = path.join(temporary, "Book", "Manuscript Atlas", "manuscript.json");
   await mkdir(path.join(chapters, "Archive"), { recursive: true });

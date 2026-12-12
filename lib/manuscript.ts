@@ -13,7 +13,7 @@ import { layerSuffixes, type Category } from "./schema/layers";
 import type { AuthorTimeline } from "./schema/story";
 import { scenesInChapter, validateManuscript, type Manuscript } from "./schema/manuscript";
 import { merge, splitTitles, type MergeResult } from "./schema/merge";
-import { isMissingFile, stateDirectory, vaultDataDirectory } from "./vault";
+import { isMissingFile, stateDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
 export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
@@ -56,10 +56,7 @@ export async function loadManuscript(filename: string): Promise<ManuscriptResult
     return filePath ? readManuscriptFile(filePath, filename) : { error: "Browse for the manuscript again to reopen it." };
   }
 
-  // Resolve earlier vault selections so a browser can migrate them to a registered local project.
-  const directory = vaultDataDirectory();
-  if (!directory || !isMasterFilename(filename)) return { error: "Browse for the manuscript again to reopen it." };
-  return openSelectedManuscript(path.join(directory, filename));
+  return { error: "Browse for the manuscript again to reopen it." };
 }
 
 export async function openSelectedManuscript(selectedPath: string): Promise<ManuscriptResult> {

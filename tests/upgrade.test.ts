@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readChapterSource } from "../lib/chapter-source";
-import { rememberedProjectSource, rememberManuscript, localManuscriptId } from "../lib/local-manuscripts";
+import { rememberedProjectSource, rememberManuscript, rememberProjectSource, localManuscriptId } from "../lib/local-manuscripts";
 import { updateStatus } from "../lib/runs";
 import { loadManuscript, openSelectedManuscript } from "../lib/manuscript";
 import { saveManuscriptEdit } from "../lib/manuscript-edits";
@@ -16,13 +16,13 @@ let master: string;
 beforeEach(async () => {
   temporary = await mkdtemp(path.join(tmpdir(), "atlas-upgrade-"));
   vi.stubEnv("ATLAS_STATE_DIR", path.join(temporary, "state"));
-  vi.stubEnv("ATLAS_SOURCE_DIR", temporary);
   master = path.join(temporary, "Atlas", "book.json");
   await mkdir(path.join(temporary, "Atlas"));
   await mkdir(path.join(temporary, "Chapters", "Archive"), { recursive: true });
   for (const file of folder.files) await writeFile(path.resolve(temporary, "Atlas", file), "Text.");
   await writeFile(master, JSON.stringify(bookV1()));
   await rememberManuscript(master);
+  await rememberProjectSource(master, path.join(temporary, "Chapters"));
 });
 
 afterEach(async () => {
@@ -107,7 +107,9 @@ describe("upgrade", () => {
 });
 
 describe("a chapter folder outside the master's folder", () => {
-  beforeEach(() => vi.stubEnv("ATLAS_SOURCE_DIR", ""));
+  beforeEach(async () => {
+    await rememberProjectSource(master, await realpath(path.join(temporary, "Atlas")));
+  });
   const chapters = () => path.join(temporary, "Chapters");
   const readable = async () => (await readChapterSource(master, "../Chapters/01 Arrival.md")).markdown;
 

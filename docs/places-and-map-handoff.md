@@ -72,7 +72,7 @@ A Sonnet agent was started on the plan section **"Auto-placement rework and mult
 ## How the author wants the work done
 
 - **Commit and push in stages** on `places-and-map`, after each reviewed piece.
-- **Bulk data goes in as an applied run:** data written into their project must never show as "Edited by you". Prepare a run with `prepareRun(master, "update", now, { places: true })`, write `out/book.json` (keep every record from `previous`, add `locations` proposals with quotes) and `out/report.md`, validate with `npm run atlas -- validate <run folder>`, then apply with `applyRun`. Try it on a copy first (set `ATLAS_SOURCE_DIR` and `ATLAS_STATE_DIR` to the copy's folder) and check that `provenance.records` has no location fields.
+- **Bulk data goes in as an applied run:** data written into their project must never show as "Edited by you". Prepare a run with `prepareRun(master, "update", now, { places: true })`, write `out/book.json` (keep every record from `previous`, add `locations` proposals with quotes) and `out/report.md`, validate with `npm run atlas -- validate <run folder>`, then apply with `applyRun`. Try it on a copy first and check that `provenance.records` has no location fields.
 - **Only touch the author's own edits when asked:** remove type, parent or similar entries from the author file only when they came from an AI, and back up first.
 - **Bulk changes to their data are allowed when they ask,** but report every change and how to undo it.
 - **Small, clear UI:** plain wording, labels that stay readable, no clutter at far zoom levels.

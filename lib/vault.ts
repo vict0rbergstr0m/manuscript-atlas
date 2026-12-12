@@ -4,11 +4,6 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 
-export function vaultDataDirectory() {
-  const directory = process.env.ATLAS_DATA_DIR;
-  return directory && path.isAbsolute(directory) ? directory : null;
-}
-
 /** Where the app keeps its own files (project registry, demo notes). */
 export function stateDirectory() {
   const directory = process.env.ATLAS_STATE_DIR;

@@ -23,7 +23,6 @@ export function useRunProject() {
     minute = 0;
     temporary = await mkdtemp(path.join(tmpdir(), "atlas-runs-"));
     vi.stubEnv("ATLAS_STATE_DIR", path.join(temporary, "state"));
-    vi.stubEnv("ATLAS_SOURCE_DIR", "");
     const chapters = path.join(temporary, "Chapters");
     await mkdir(chapters);
     await writeFile(path.join(chapters, "01 Arrival.md"), arrival);

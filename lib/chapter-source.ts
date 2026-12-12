@@ -10,23 +10,10 @@ import { isMissingFile, readRegularFile } from "./vault";
 export async function sourceRoots(masterPath: string) {
   const masterDirectory = await realpath(path.dirname(masterPath));
   const approved = await rememberedProjectSource(path.join(masterDirectory, path.basename(masterPath)));
-  const configuredRoot = process.env.ATLAS_SOURCE_DIR;
-  let sourceRoot = masterDirectory;
-  if (configuredRoot && !approved) {
-    if (!path.isAbsolute(configuredRoot)) {
-      return { masterDirectory, roots: [], message: "Set ATLAS_SOURCE_DIR to an absolute folder path." };
-    }
-    if (isWithin(configuredRoot, masterPath) || isWithin(configuredRoot, masterDirectory)) {
-      sourceRoot = await realpath(configuredRoot);
-    } else {
-      const resolvedRoot = await realpath(configuredRoot).catch(() => undefined);
-      if (resolvedRoot && isWithin(resolvedRoot, masterDirectory)) sourceRoot = resolvedRoot;
-    }
-  }
-
+  const sourceRoot = masterDirectory;
   const roots = [sourceRoot];
   if (approved && await realpath(approved).catch(() => undefined) === approved) roots.push(approved);
-  return { masterDirectory, roots };
+  return { masterDirectory, roots, message: undefined };
 }
 
 export function isWithin(directory: string, file: string) {
