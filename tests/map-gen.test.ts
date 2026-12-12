@@ -2,6 +2,7 @@ import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline } from "../lib/map-gen/geometry";
+import { wallCrosses } from "../lib/map-gen/inner-wall";
 import { solveWorld } from "../lib/map-gen/world";
 import { settlementFootprint } from "../lib/map-gen/settlement";
 import type { Circle } from "../lib/map-gen/union";
@@ -416,6 +417,58 @@ describe("map-gen city", () => {
     expect(a.autoPlaced.room).toBeUndefined();
     expect(a.markers.map((marker) => marker.id)).not.toContain("room");
     expect(a.markers.filter((marker) => marker.auto)).toEqual(b.markers.filter((marker) => marker.auto));
+  });
+});
+
+describe("map-gen district walls", () => {
+  const city = (walled?: boolean, seed = 3): MapInput => ({ seed, widthKm: 400, places: [
+    { id: "city", name: "Collis Regis", type: "city", x: 50, y: 50 }, { id: "far", name: "Farton", type: "town", x: 80, y: 30 },
+    { id: "old", name: "Old Town", type: "district", parentId: "city", conditions: [{ to: "city", direction: "e" }], ...(walled === undefined ? {} : { walled }) },
+    { id: "new", name: "New Town", type: "district", parentId: "city", conditions: [{ to: "city", direction: "w" }] },
+  ], roads: [{ id: "r", fromId: "city", toId: "far" }] });
+  const { innerWalls: _, ...rest } = buildCity(city(), "city")!;
+
+  const check = (c: NonNullable<ReturnType<typeof buildCity>>) => {
+    for (const w of c.innerWalls) {
+      for (const p of w.points) expect(polygonContains(c.wall, p) || nearestOnOutline(c.wall, ...p).d < 1.5).toBe(true);
+      if (!w.closed) for (const end of [w.points[0], w.points.at(-1)!]) expect(nearestOnOutline(c.wall, ...end).d).toBeLessThan(1.5);
+      // the part drawn is clear of blocks
+      for (const block of c.blocks) expect(wallCrosses(block, w.points, w.closed)).toBe(false);
+    }
+  };
+
+  it("draws lines that end on the city wall where the district touches it, deterministically", () => {
+    const c = buildCity(city(true), "city")!, again = buildCity(city(true), "city")!;
+    expect(c.innerWalls.length).toBeGreaterThan(0);
+    expect(c.innerWalls.every((w) => w.id === "old" && !w.closed && w.points.length > 3)).toBe(true);
+    check(c);
+    expect(c.innerWalls.flatMap((w) => w.towers).length).toBeGreaterThan(0);
+    expect(c.innerWalls).toEqual(again.innerWalls);
+    expect(c.log.some(({ text }) => text.includes("Old Town has its own wall"))).toBe(true);
+  });
+
+  it("closes the loop when the district does not touch the city wall", () => {
+    const c = buildCity({ seed: 5, widthKm: 400, places: [
+      { id: "city", name: "Collis Regis", type: "city", x: 50, y: 50 }, { id: "far", name: "Farton", type: "town", x: 80, y: 30 },
+      { id: "old", name: "Old Town", type: "district", parentId: "city", x: 50.1, y: 50, walled: true, blobs: [{ x: 50, y: 50, reach: 0.15 }] },
+    ], roads: [{ id: "r", fromId: "city", toId: "far" }] }, "city")!;
+    const loop = c.innerWalls.find((w) => w.closed)!;
+    expect(loop).toBeDefined();
+    for (const p of loop.points) expect(polygonContains(c.wall, p)).toBe(true);
+    for (const block of c.blocks) expect(wallCrosses(block, loop.points, true)).toBe(false);
+  });
+
+  it("leaves everything else alone when no district is walled", () => {
+    for (const walled of [undefined, false]) {
+      const { innerWalls, ...other } = buildCity(city(walled), "city")!;
+      expect(innerWalls).toEqual([]);
+      expect(other).toEqual(rest);
+    }
+  });
+
+  it("puts a gate where a main street crosses the wall", () => {
+    const found = [3, 5, 7, 9, 11].map((seed) => buildCity(city(true, seed), "city")!);
+    expect(found.some((c) => c.gates.some(({ street }) => street) && c.innerWalls.some((w) => w.gates.length))).toBe(true);
   });
 });
 

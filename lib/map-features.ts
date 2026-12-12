@@ -18,6 +18,12 @@ export function setAutomaticRoads(target: { type?: string; autoRoads?: boolean }
   target.autoRoads = value;
 }
 
+export function setDistrictWall(target: { type?: string; walled?: boolean }, value: boolean) {
+  if (target.type !== "district") throw new ManuscriptEditError("Choose a district to give it its own wall.");
+  if (typeof value !== "boolean") throw new ManuscriptEditError("Choose whether this district has its own wall.");
+  target.walled = value;
+}
+
 /** A change to the extra blobs of a place or feature. `index` counts the extra blobs only; the place's own spot is not one of them. */
 export type BlobEdit =
   | ({ action: "add" } & MapBlob)

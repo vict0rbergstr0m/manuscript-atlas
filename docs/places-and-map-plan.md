@@ -156,3 +156,7 @@ Seen on the author's book: Collis Regis was never placed by hand, so it got an a
 - For each road, routing compares the ordinary terrain-cost path with routes through preferred junctions. Choose the cheapest viable junction route within a 35% cost detour; reject loops and disconnected or wet junctions. A pair of shortest-path trees scores all junctions without a search per junction.
 - Split the drawn road curve at its chosen junction so roads meet the actual marker instead of smoothing past it. The same geometry is used for world/city rendering, selection and road length.
 - Existing maps with no controls retain their old road network. Unused/wet junctions and manual-only locations are explained in the map log.
+
+## District walls (2026-12-13)
+
+- A district can save `walled: true` ("Has its own wall" in the map card; edit kind `district-wall`, districts only, saved like `autoRoads`). In the city view `buildCity` takes the district's cells (plus any cells inside its extra blobs), traces the outline of the largest run as a closed loop, smooths it once and keeps it inside the outer wall. Gates sit where main streets cross it; blocks the line crosses are dropped. City view only.

@@ -42,6 +42,23 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
           </g>
         ))}
       </>}
+      {city.innerWalls.map(({ points, closed, gates, towers }, line) => {
+        const d = (closed ? curve.closed : curve.open)(points);
+        return (
+        <g key={line}>
+          <path className="iwall" d={d} />
+          <path className="iwall2" d={d} />
+          {towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="4.5" />)}
+          {gates.map(({ x, y, angle }, index) => (
+            <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
+              <rect className="gate" x="-4" y="-7" width="8" height="14" />
+              <circle className="tower" cy="-8.5" r="3.5" />
+              <circle className="tower" cy="8.5" r="3.5" />
+            </g>
+          ))}
+        </g>
+        );
+      })}
       <Markers markers={city.markers} ranks={city.ranks} />
       <Labels labels={city.labels} ranks={city.ranks} />
     </>

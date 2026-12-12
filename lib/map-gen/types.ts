@@ -7,7 +7,7 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
@@ -71,6 +71,8 @@ export type CityMap = {
   piers: Spot[];
   /** The wall outline; drawn only when walled, but always the ground the blocks fill. */
   wall: Pt[]; holes: Pt[][]; walled: boolean; towers: Pt[];
+  /** The wall that separates each walled district from the rest of the city: lines that end on the city wall, or a closed loop when the district does not touch it, with gates where main streets cross and towers between. */
+  innerWalls: { id: string; points: Pt[]; closed: boolean; gates: Spot[]; towers: Pt[] }[];
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];

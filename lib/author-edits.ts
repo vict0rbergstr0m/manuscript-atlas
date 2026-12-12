@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, setAutomaticRoads, setSettlementSettings, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, setAutomaticRoads, setDistrictWall, setSettlementSettings, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -201,6 +201,12 @@ export function applyAuthorEdit(layers: Layers, change:
     const current = layers.view.map?.locations.find((entry) => entry.id === own.id);
     setAutomaticRoads({ ...current }, change.autoRoads);
     own.autoRoads = change.autoRoads;
+  }
+  else if (change.kind === "district-wall") {
+    const own = ownLocation(layers, change.id);
+    const current = layers.view.map?.locations.find((entry) => entry.id === own.id);
+    setDistrictWall({ ...current }, change.walled);
+    own.walled = change.walled;
   }
   else if (change.kind === "settlement") {
     const own = ownLocation(layers, change.id);

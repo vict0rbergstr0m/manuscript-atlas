@@ -12,6 +12,13 @@ const request = (body: object) => new Request("http://localhost/map-places", {
 afterEach(() => vi.restoreAllMocks());
 
 describe("map batch requests", () => {
+  it("accepts a district wall and rejects an invalid value", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", walled: true }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "district-wall", id: "map-ward", walled: true });
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", walled: "yes" }))).status).toBe(400);
+  });
+
   it("accepts road controls and crossroads while rejecting invalid toggle values", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     expect((await PATCH(request({ ...selection, placeId: "map-town", autoRoads: false }))).status).toBe(200);

@@ -394,6 +394,31 @@ describe("feature edits", () => {
     expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.autoRoads).toBe(true);
   });
 
+  it.each([false, true])("persists a district wall and refuses other places (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "district" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(master, "utf8"), pin = (await open()).data.map!.locations[0];
+    await saved({ kind: "district-wall", id: "map-quay", walled: true });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")).toMatchObject({ x: pin.x, y: pin.y, walled: true });
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    const project = await open();
+    expect(mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), [], 5, 400).places.find(({ id }) => id === "map-quay")!.walled).toBe(true);
+    if (layered) expect(await readFile(master, "utf8")).toBe(original);
+    await saved({ kind: "district-wall", id: "map-quay", walled: false });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.walled).toBe(false);
+  });
+
+  it("refuses a wall for a place that is not a district", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
+    await expect(saved({ kind: "district-wall", id: "map-quay", walled: true })).rejects.toThrow("Choose a district");
+  });
+
   it.each([false, true])("persists named and unnamed populations, density and promotion (layered: %s)", async (layered) => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "town" });

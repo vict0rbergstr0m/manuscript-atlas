@@ -55,6 +55,8 @@ export const mapSchema = z.object({
     formerNames: z.array(z.string().trim().min(1)).optional(),
     type: z.enum(placeTypes).optional(),
     ...placeSettingsFields,
+    /** A district with its own wall inside the city wall. */
+    walled: z.boolean().optional(),
     /** The location this one lies inside, such as a tavern in a district in a city. */
     parentId: recordId.optional(),
     /** For terrain: how far it reaches, as a percentage of the map's width. */

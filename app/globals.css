@@ -549,6 +549,8 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .65; }
 .atlas-sheet .croad { fill: none; stroke: #e3d4b1; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .cwall { fill: none; stroke: #3b2f23; stroke-width: 8; stroke-linejoin: round; }
 .atlas-sheet .cwall2 { fill: none; stroke: #cdbb95; stroke-width: 3.5; stroke-linejoin: round; }
+.atlas-sheet .iwall { fill: none; stroke: #5a4a38; stroke-width: 4.5; stroke-linejoin: round; }
+.atlas-sheet .iwall2 { fill: none; stroke: #d8c9a6; stroke-width: 1.8; stroke-linejoin: round; }
 .atlas-sheet .gate { fill: #e3d4b1; stroke: #3b2f23; stroke-width: 1.4; }
 .atlas-sheet .handle { fill: transparent; stroke: none; }
 .atlas-sheet .handle.auto { fill: #b3261e; fill-opacity: .08; stroke: #b3261e; stroke-width: 1.4; stroke-dasharray: 3 3; }

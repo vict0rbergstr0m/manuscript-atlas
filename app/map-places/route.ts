@@ -39,6 +39,7 @@ const edits = z.union([
   selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
   selectionSchema.extend({ placeId: id, settlement: settlementSettingsSchema }),
   selectionSchema.extend({ placeId: id, autoRoads: z.boolean() }),
+  selectionSchema.extend({ placeId: id, walled: z.boolean() }),
   selectionSchema.extend({ placeId: z.string().min(1), blob: blobEdit }),
   selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
   selectionSchema.extend({
@@ -66,6 +67,7 @@ export async function PATCH(request: Request) {
   else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
   else if ("settlement" in data) change = { kind: "settlement", id: data.placeId, settings: data.settlement };
   else if ("autoRoads" in data) change = { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
+  else if ("walled" in data) change = { kind: "district-wall", id: data.placeId, walled: data.walled };
   else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
   else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
   else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };

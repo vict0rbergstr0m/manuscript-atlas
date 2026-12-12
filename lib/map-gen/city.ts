@@ -6,6 +6,7 @@ import { isInner, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import type { CityMap, Glyph, Label, LogEntry, MapInput, Marker, Spot } from "./types";
+import { districtWall, wallCrosses, wallGates, wallTowers } from "./inner-wall";
 import { icons, solveWorld } from "./world";
 
 export const ZOOM = 4;
@@ -163,6 +164,24 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     });
     region_[i] = b;
   }
+  // a walled district claims the cells inside its own blobs, then closes a wall around its largest run of cells
+  const innerWalls: CityMap["innerWalls"] = [];
+  dseeds.forEach((d, k) => {
+    if (!d.p?.walled) return;
+    for (const blob of (lay.byId.get(d.p.id)?.blobs ?? []).filter((b) => b.r > 0)) {
+      const [bx, by] = toV(blob.x, blob.y);
+      for (let i = 0; i < n; i++) if (inside[i] && Math.hypot(pts[i][0] - bx, pts[i][1] - by) < blob.r * Z) region_[i] = k;
+    }
+  });
+  dseeds.forEach((d, k) => {
+    if (!d.p?.walled) return;
+    const ok = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
+    const streets = gates.flatMap((g) => g.street ? [g.street] : []);
+    for (const { points, closed } of districtWall(m, cellsWhere(n, (i) => region_[i] === k), inside, ok, wall)) {
+      const doors = wallGates(points, closed, streets);
+      innerWalls.push({ id: d.p.id, points: points.map(round1), closed, gates: doors, towers: wallTowers(points, closed, doors) });
+    }
+  });
   const special = new Set(kids.filter((k) => k.type !== "district" && k.type !== "room").map((k) => {
     const point = stable.get(k.id);
     return point ? del.find(...point) : del.find(...toV(k.x ?? c.x, k.y ?? c.y));
@@ -199,6 +218,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     const density = world.settlements[c.id]?.density ?? 10000;
     if (hash2(i, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(m.poly[i], 4).pts.map(round1)); continue; }
     const sh = shrink(m.poly[i], edge ? 6 : 3);
+    if (innerWalls.some((w) => wallCrosses(sh.pts, w.points, w.closed))) continue;
     if (outer && hash2(i, 13, S) < 0.35) { gardens.push(sh.pts.map(round1)); continue; }
     blocks.push(sh.pts.map(round1));
     const cnt = sh.pts.length;
@@ -252,6 +272,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   rule(gn ? `${gn} road${gn > 1 ? "s reach" : " reaches"} ${c.name}, so ${walled ? `the wall has ${gn} gate${gn > 1 ? "s" : ""}, and ` : ""}a main street runs from ${gn > 1 ? "each" : "it"} to the market square.` : `No roads reach ${c.name} yet, so the wall has no gates. Add a settlement on the world map to connect it.`);
   const nd = dseeds.length - 1;
   rule(nd ? `${nd} district${nd > 1 ? "s" : ""} split the ground inside the walls; wider streets mark where they meet.` : `No districts yet. Add one here and ${c.name} splits along it.`);
+  if (innerWalls.length) rule(`${innerWalls.map((w) => lay.tree.byId.get(w.id)!.name).join(", ")} ${innerWalls.length > 1 ? "have their own walls" : "has its own wall"} inside the city, with a gate where a main street crosses.`);
   if (bridges.length) rule(`A river runs through ${c.name}, and the main streets cross it on ${bridges.length} bridge${bridges.length > 1 ? "s" : ""}.`);
   if (piers.length) rule(`${c.name} meets the water, so piers line the waterfront.`);
   if (fields.length) rule("Open land outside the settlement is farmed.");
@@ -269,6 +290,6 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     piers,
     wall: wall.map(round1), holes: (footprint?.holes ?? []).map((hole) => hole.map((p) => toV(...p))), walled,
     towers: walled ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
-    gardens, blocks, lots, gates, bridges,     glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, lots, gates, bridges, innerWalls,     glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

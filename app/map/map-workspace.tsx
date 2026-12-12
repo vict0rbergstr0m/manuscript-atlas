@@ -41,7 +41,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean };
+type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean };
 
 function TypeOptions({ only }: { only?: PlaceType[] }) {
   return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
@@ -419,6 +419,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }
   }
 
+  async function saveDistrictWall(id: string, walled: boolean) {
+    if (!editor || edit.busy) return;
+    const at = pending?.base === places ? pending.at : {};
+    setPending({ base: places, at: { ...at, [id]: { ...at[id], walled } } });
+    if (!await send("/map-places", { placeId: id, walled }, walled ? "District wall added." : "District wall removed.")) setPending(undefined);
+  }
+
   /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
   async function editBlob(id: string, change: object, next: MapBlob[], message: string) {
     if (!editor || edit.busy) return;
@@ -657,6 +664,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       onChange={(event) => void saveAutomaticRoads(owner.id, event.currentTarget.checked)} />Automatic roads</label>
     <p className="muted small">Switch off to leave this place out of generated world-map connections. Manual roads and roads passing nearby are still allowed.</p>
   </div>;
+  const wallControls = owner?.type === "district" && !featureById.has(owner.id) && <div className="map-road-control">
+    <label><input type="checkbox" checked={owner.walled === true} disabled={!editor || edit.busy}
+      onChange={(event) => void saveDistrictWall(owner.id, event.currentTarget.checked)} />Has its own wall</label>
+    <p className="muted small">Draws a wall around this district inside the city wall, with gates where main streets cross it. Visible in the city view.</p>
+  </div>;
   const crossroadsHelp = owner?.type === "crossroads" && <p className="muted small">Roads prefer to pass through this junction when the terrain-cost detour is at most 35%. Drag it to guide nearby routes, or connect it manually. It does not create land or force a road.</p>;
 
   const sidebar = (
@@ -690,6 +702,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
           {blobControls}
           {settlementControls}
           {roadControls}
+          {wallControls}
           {crossroadsHelp}
           {editor && (
             <div className="map-edit-buttons">
@@ -748,6 +761,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             {blobControls}
             {settlementControls}
             {roadControls}
+            {wallControls}
             {crossroadsHelp}
             {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
               <ul className="map-conditions" role="list" aria-label="Conditions from the text">
