@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
 import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
@@ -9,6 +8,7 @@ import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } 
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
 import { Compass, curve } from "./sheet";
+import { ViewControls } from "./view-controls";
 
 export type Point = { x: number; y: number };
 export const placeDragType = "application/x-atlas-place";
@@ -123,7 +123,7 @@ const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharac
   </>;
 });
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, openCityHref, onSelectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onRoadMode, onPickRoadEnd, onMoveBlob, onOpenPlace, onLeaveCity, onReset, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, onDropFeature }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -152,21 +152,16 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   focus?: Point & { at: number };
   selectedIds?: Set<string>;
   selectionMode?: boolean;
-  openCityHref?: string;
-  onSelectionMode?: (on: boolean) => void;
   onToggleSelection?: (id: string) => void;
   onSelectionBox?: (ids: string[]) => void;
   onSelectCharacter: (id: string) => void;
   onOpenCluster?: (id?: string) => void;
   onSelectPlace: (id: string) => void;
   onSelectRoad?: (id: string) => void;
-  onRoadMode?: (on: boolean) => void;
   onPickRoadEnd?: (id: string) => void;
   /** A blob was dropped at a point (percent of the sheet shown). */
   onMoveBlob?: (index: number, point: Point) => void;
   onOpenPlace?: (id: string) => void;
-  /** Back from a city to the world map. */
-  onLeaveCity?: () => void;
   onReset?: () => void;
   onDropPlace: (id: string, point: Point) => void;
   onDropFeature?: (type: FeatureType, point: Point) => void;
@@ -265,6 +260,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     const element = viewport.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
+      // The controls on the map scroll or are slid, and the map stays.
+      if ((event.target as Element).closest(".map-overlay")) return;
       event.preventDefault();
       const box = element.getBoundingClientRect(), lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
       // A trackpad pinch arrives as a wheel with ctrl held and small steps.
@@ -527,22 +524,6 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   return (
     <div className="map-board">
-      <div className="map-board-tools" aria-label="Map controls" role="group">
-        {city && onLeaveCity && <button type="button" className="map-control" data-primary onClick={onLeaveCity}>← World map</button>}
-        {openCityHref && <Link className="map-control" data-primary href={openCityHref}>Open city map</Link>}
-        {!city && world.territories.length > 0 && <button type="button" className="map-control" aria-pressed={borders} onClick={() => setBorders(!borders)}>Borders</button>}
-        {standing.length > 0 && <button type="button" className="map-control" aria-pressed={people} onClick={() => showPeople(!people)}>Characters</button>}
-        {editable && !city && onRoadMode && <button type="button" className="map-control" aria-pressed={roadMode} onClick={() => onRoadMode(!roadMode)}>Road</button>}
-        {editable && onSelectionMode && <button type="button" className="map-control" aria-pressed={selectionMode} onClick={() => onSelectionMode(!selectionMode)}>Select</button>}
-        <label className="map-icon-size">Icon size
-          <input type="range" aria-label="Icon size" min="25" max="200" step="5" value={iconSize}
-            aria-valuetext={`${iconSize}% of default size`} onChange={(event) => sizeIcons(Number(event.currentTarget.value))} />
-          <output aria-hidden="true">{iconSize}%</output>
-        </label>
-        <button type="button" className="map-control" aria-label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / 1.5)}>−</button>
-        <button type="button" className="map-control" aria-label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>+</button>
-        <button type="button" className="map-control" onClick={() => { aim(homeCamera, true); onReset?.(); }}>Reset map</button>
-      </div>
       <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined}
         onDragOver={(event) => {
@@ -605,15 +586,15 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         </div>
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />
+        <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
+          onReset={() => { aim(homeCamera, true); onReset?.(); }}
+          borders={!city && world.territories.length > 0 ? borders : undefined} onBorders={setBorders}
+          people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} />
         {bar && (
           <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>
             <span>{bar.label}</span>
           </div>
         )}
-      </div>
-      <div className="map-key">
-        <span><i aria-hidden="true" /> Known in chapter</span>
-        <span><i aria-hidden="true" /> Last known</span>
       </div>
     </div>
   );

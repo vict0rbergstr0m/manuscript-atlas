@@ -9,7 +9,7 @@ import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
-import { featureTypes, isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
+import { isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
 import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
@@ -17,8 +17,14 @@ import { clusterKey } from "./character-clusters";
 import { MapCanvas, startFeatureDrag, startPlaceDrag, statusLabel, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
 import { selectionForDelete } from "./map-keyboard";
-import { TypeIcon } from "./sheet";
 import { SettlementControls } from "./settlement-controls";
+import { Panel, type PanelTab } from "./panel/panel";
+import { MapTab } from "./panel/map-tab";
+import { PlacesTab, kindChips, statusChips } from "./panel/places-tab";
+import { SelectedTab } from "./panel/selected-tab";
+import { HintChip, SavePill } from "./status";
+import { ToolRail, type Tool } from "./tool-rail";
+import { TopBar } from "./top-bar";
 
 export const defaultSeed = 1;
 export const defaultWidthKm = 400;
@@ -26,8 +32,6 @@ export const defaultWidthKm = 400;
 export const defaultHeightRatio = 0.7;
 const noFeatures: MapFeature[] = [];
 const featureName = (type: FeatureType) => `Unnamed ${placeTypeLabels[type].toLowerCase()}`;
-const statusChips = ["Not placed", "Needs a type", "Placed"];
-const kindChips = placeTypeGroups.map(([group]) => group);
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
 const joiners: PlaceType[] = ["district", "inn", "temple", "building", "room"];
@@ -42,14 +46,6 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
 }
 
 type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean };
-
-function TypeOptions({ only }: { only?: PlaceType[] }) {
-  return placeTypeGroups.map(([group, list]) => ({ group, list: list.filter((type) => !only || only.includes(type)) })).filter(({ list }) => list.length).map(({ group, list }) => (
-    <optgroup key={group} label={group}>
-      {list.map((type) => <option key={type} value={type}>{placeTypeLabels[type]}</option>)}
-    </optgroup>
-  ));
-}
 
 function CharacterDetail({ character, placeName }: { character: CharacterPosition; placeName?: string }) {
   const { source } = character;
@@ -112,6 +108,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const [selectionMode, setSelectionMode] = useState(false);
   const [cityFit, setCityFit] = useState<{ id: string; zoom: number }>();
   const search = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<PanelTab>("places");
+  const [panelOpen, setPanelOpen] = useState(true);
+  /** The sheet slides only once the remembered state is in place. */
+  const [slides, setSlides] = useState(false);
+  /** The tab the author was on before a selection took them to Selected, when it was Places. */
+  const cameFrom = useRef<PanelTab>(undefined);
+  const wantSearch = useRef(false);
   const edit = useManuscriptEdit();
 
   const list = useMemo(() => {
@@ -259,6 +262,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   }
 
   async function dropPlace(id: string, point: Point) {
+    // A drag from the list may end on a list that is no longer shown, so it cannot be left to say so.
+    setCarrying(undefined);
     if (selectedIds.has(id) && selectedIds.size > 1) {
       if (!editor || edit.busy) return;
       let target = point;
@@ -563,6 +568,59 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     selectPlace(undefined);
     selectRoad(id);
   }
+  function chooseTool(next: Tool) {
+    if (next === "road") {
+      setSelectionMode(false);
+      if (!roadMode) toggleRoadMode(true);
+      return;
+    }
+    if (roadMode) toggleRoadMode(false);
+    setSelectionMode(next === "box");
+  }
+  function chooseTab(next: PanelTab) {
+    setTab(next);
+    if (next !== "selected") localStorage.setItem("atlas-map-tab", next);
+  }
+  function togglePanel(open: boolean) {
+    setPanelOpen(open);
+    localStorage.setItem("atlas-map-panel", open ? "open" : "closed");
+  }
+  /** Search lives in the Places tab, which is brought up first. */
+  function focusSearch() {
+    if (tab === "places" && panelOpen) {
+      search.current?.focus({ preventScroll: true });
+      search.current?.select();
+      return;
+    }
+    wantSearch.current = true;
+    chooseTab("places");
+    setPanelOpen(true);
+  }
+  useEffect(() => {
+    if (!wantSearch.current || tab !== "places" || !panelOpen) return;
+    wantSearch.current = false;
+    search.current?.focus({ preventScroll: true });
+    search.current?.select();
+  }, [tab, panelOpen]);
+  // The panel is remembered on this computer; a narrow screen starts with its sheet down.
+  useEffect(() => {
+    const stored = localStorage.getItem("atlas-map-tab"), open = localStorage.getItem("atlas-map-panel");
+    if (stored === "places" || stored === "map") setTab(stored);
+    setPanelOpen(open ? open === "open" : !matchMedia("(max-width: 899px)").matches);
+    const timer = setTimeout(() => setSlides(true), 100);
+    return () => clearTimeout(timer);
+  }, []);
+  // Selecting something shows it; clearing the selection goes back to the list it was picked from.
+  const picked = [placeId, roadId, characterId, ...selectedIds].filter(Boolean).join("|");
+  useEffect(() => {
+    if (picked) {
+      if (tab !== "selected") cameFrom.current = tab === "places" ? "places" : undefined;
+      setTab("selected");
+    } else {
+      if (tab === "selected" && cameFrom.current === "places") setTab("places");
+      cameFrom.current = undefined;
+    }
+  }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of selection moves the tab
   /** Picking from the list selects the place, and while the list is filtered it also centres the view on it. */
   function pickFromList(place: MapListPlace) {
     choosePlace(place.id);
@@ -576,8 +634,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       const target = event.target instanceof Element ? event.target : null, typing = target?.closest("input, textarea, select, [contenteditable]");
       if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
-        search.current?.focus();
-        search.current?.select();
+        focusSearch();
       } else if (event.key === "Backspace" && cityId && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !target?.closest("button, a")) {
         event.preventDefault();
         router.push(worldHref);
@@ -588,7 +645,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         void removeSelected(ids);
       } else if (event.key === "Escape") {
         if (selectedIds.size) { setSelectedIds(new Set()); setSelectionMode(false); }
-        else if (roadMode) { setRoadMode(false); setRoadFrom(undefined); }
+        else if (roadMode) { setRoadMode(false); setRoadFrom(undefined); edit.setNotice(undefined); }
         else if (query || chips.length) { setQuery(""); setChips([]); }
         else return;
         if (target === search.current) search.current?.blur();
@@ -637,14 +694,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
-    openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined}
     reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={setCarrying}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
-    selectedIds={selectedIds} selectionMode={selectionMode} onSelectionMode={setSelectionMode}
+    selectedIds={selectedIds} selectionMode={selectionMode}
     onToggleSelection={toggleSelection} onSelectionBox={selectBox}
-    onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onRoadMode={toggleRoadMode} onPickRoadEnd={pickRoadEnd}
+    onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onPickRoadEnd={pickRoadEnd}
     blobs={blobSpots} onMoveBlob={moveBlob}
-    onOpenPlace={openCity} onLeaveCity={() => router.push(worldHref)} onDropPlace={dropPlace} onDropFeature={addFeature} />;
+    onOpenPlace={openCity} onDropPlace={dropPlace} onDropFeature={addFeature} />;
 
   const details = selectedPlace && model.placeDetails[selectedPlace.id];
   const parent = selectedPlace?.parentId ? byId.get(selectedPlace.parentId) : undefined;
@@ -671,30 +727,77 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   </div>;
   const crossroadsHelp = owner?.type === "crossroads" && <p className="muted small">Roads prefer to pass through this junction when the terrain-cost detour is at most 35%. Drag it to guide nearby routes, or connect it manually. It does not create land or force a road.</p>;
 
-  const sidebar = (
-    <aside className="map-sidebar">
-      <div aria-live="polite">
-        {edit.busy ? <p className="map-notice" role="status">Saving map changes…</p>
-          : edit.notice && <p className={edit.notice.error ? "map-notice error" : "map-notice"} role={edit.notice.error ? "alert" : "status"}>
-            {edit.notice.text}{edit.notice.conflict && <> <button type="button" className="quiet-button" onClick={edit.reload}>Refresh data</button></>}
-          </p>}
-      </div>
-      {carrying && zone && !city && (
-        <p className="map-notice" role="status">
-          {byId.get(carrying)?.name}: the shaded ground meets what the text says about it.{zone.cells === 0 && " No ground meets all of it."} You can still drop it elsewhere.
-        </p>
-      )}
-
-      {selectedFeature ? (
-        <section className="panel map-place-card" id="map-place-card" aria-label="Selected unnamed feature">
+  const selectedCard = (
+    <>
+    {selectedFeature ? (
+      <section className="panel map-place-card" id="map-place-card" aria-label="Selected unnamed feature">
+        <header>
+          <h3>{featureName(selectedFeature.type)}</h3>
+          <p className="muted">Not part of the story: it shapes the map, has no label and is not in the Locations list.</p>
+        </header>
+        {editor && terrain && reachNow !== undefined && (
+          <label className="map-card-fields">Reach: {reachNow}% of the width
+            <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}
+              onChange={(event) => setReachDraft({ id: selectedFeature.id, value: Number(event.currentTarget.value) })}
+              onPointerUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)}
+              onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
+          </label>
+        )}
+        {blobControls}
+        {settlementControls}
+        {roadControls}
+        {wallControls}
+        {crossroadsHelp}
+        {editor && (
+          <div className="map-edit-buttons">
+            <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
+            {editor.records && <button type="button" className="map-control" disabled={edit.busy} onClick={() => setPromoting({ id: selectedFeature.id, name: "" })}>Make it a location</button>}
+            {terrain && selectedFeature.reach !== undefined && (
+              <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedFeature.id, null)}>Default reach</button>
+            )}
+          </div>
+        )}
+        {editor?.records && promoting?.id === selectedFeature.id && (
+          <form className="map-form" onSubmit={makeLocation}>
+            <label>Name of the new location
+              <input value={promoting.name} required autoFocus disabled={edit.busy} onChange={(event) => setPromoting({ id: promoting.id, name: event.currentTarget.value })} />
+            </label>
+            <div className="map-edit-buttons">
+              <button type="submit" disabled={edit.busy || !promoting.name.trim()}>Create location</button>
+              <button type="button" className="map-control" onClick={() => setPromoting(undefined)}>Cancel</button>
+            </div>
+          </form>
+        )}
+      </section>
+    ) : road ? (
+      <section className="panel map-place-card" id="map-place-card" aria-label="Selected road">
+        <header>
+          <h3>Road</h3>
+          <p className="muted">{nameOf(road.fromId)} to {nameOf(road.toId)} · {Math.round(road.km)} km</p>
+        </header>
+        {editor && <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeRoad(roadId!)}>Remove</button></div>}
+      </section>
+    ) : selectedPlace ? (
+      <section className="panel map-place-card" id="map-place-card" aria-label="Selected location">
+        <>
           <header>
-            <h3>{featureName(selectedFeature.type)}</h3>
-            <p className="muted">Not part of the story: it shapes the map, has no label and is not in the Locations list.</p>
+            <h3><Link href={selectedPlace.href}>{selectedPlace.name}</Link></h3>
+            <p className="muted">
+              {selectedPlace.type ? placeTypeLabels[selectedPlace.type] : "Needs a type"}
+              {parent && <> · Inside <Link href={parent.href}>{parent.name}</Link></>}
+              {selectedPlace.type && <> · {statusText[status(selectedPlace)]}</>}
+            </p>
+            {description && <p className="place-description">{description}</p>}
           </header>
-          {editor && terrain && reachNow !== undefined && (
+          {selectedPlace.type && territoryTypes.includes(selectedPlace.type) && !city && (
+            <p className="muted">{territory
+              ? `${Math.round(territory.area * (widthKm / 1000) ** 2).toLocaleString("en-US")} km² · ${territory.members} ${territory.members === 1 ? "settlement" : "settlements"}`
+              : "No land yet. Place a city, town, village, port or castle inside it."}</p>
+          )}
+          {editor && terrain && selectedPlace.x !== undefined && (
             <label className="map-card-fields">Reach: {reachNow}% of the width
               <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}
-                onChange={(event) => setReachDraft({ id: selectedFeature.id, value: Number(event.currentTarget.value) })}
+                onChange={(event) => setReachDraft({ id: selectedPlace.id, value: Number(event.currentTarget.value) })}
                 onPointerUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)}
                 onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
             </label>
@@ -704,326 +807,161 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
           {roadControls}
           {wallControls}
           {crossroadsHelp}
-          {editor && (
+          {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
+            <ul className="map-conditions" role="list" aria-label="Conditions from the text">
+              {selectedPlace.conditions.map((condition, index) => {
+                const check = world.conditionChecks.find((entry) => entry.placeId === selectedPlace.id && entry.index === index);
+                return (
+                  <li key={index} data-ok={check?.ok ?? undefined}>
+                    <span aria-label={check?.ok ? "Met" : check?.ok === false ? "Not met" : "Not measured"}>{check?.ok ? "✓" : check?.ok === false ? "⚠" : "–"}</span>
+                    <span>{describeCondition(condition, nameOf(condition.to))}</span>
+                    {check?.ok !== true && check && <small className="muted">{check.text}</small>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {chapters && <PlaceAppearances chapters={chapters} />}
+          {editor && status(selectedPlace) === "auto" && (
+            <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinPlace(selectedPlace.id)}>Pin here</button></div>
+          )}
+          {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
             <div className="map-edit-buttons">
-              <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
-              {editor.records && <button type="button" className="map-control" disabled={edit.busy} onClick={() => setPromoting({ id: selectedFeature.id, name: "" })}>Make it a location</button>}
-              {terrain && selectedFeature.reach !== undefined && (
-                <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedFeature.id, null)}>Default reach</button>
+              <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFromMap(selectedPlace.id)}>Remove from map</button>
+              {editor && terrain && selectedPlace.reach !== undefined && (
+                <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedPlace.id, null)}>Default reach</button>
               )}
             </div>
           )}
-          {editor?.records && promoting?.id === selectedFeature.id && (
-            <form className="map-form" onSubmit={makeLocation}>
-              <label>Name of the new location
-                <input value={promoting.name} required autoFocus disabled={edit.busy} onChange={(event) => setPromoting({ id: promoting.id, name: event.currentTarget.value })} />
-              </label>
-              <div className="map-edit-buttons">
-                <button type="submit" disabled={edit.busy || !promoting.name.trim()}>Create location</button>
-                <button type="button" className="map-control" onClick={() => setPromoting(undefined)}>Cancel</button>
-              </div>
-            </form>
-          )}
-        </section>
-      ) : road ? (
-        <section className="panel map-place-card" id="map-place-card" aria-label="Selected road">
-          <header>
-            <h3>Road</h3>
-            <p className="muted">{nameOf(road.fromId)} to {nameOf(road.toId)} · {Math.round(road.km)} km</p>
-          </header>
-          {editor && <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeRoad(roadId!)}>Remove</button></div>}
-        </section>
-      ) : selectedPlace ? (
-        <section className="panel map-place-card" id="map-place-card" aria-label="Selected location">
-          <>
-            <header>
-              <h3><Link href={selectedPlace.href}>{selectedPlace.name}</Link></h3>
-              <p className="muted">
-                {selectedPlace.type ? placeTypeLabels[selectedPlace.type] : "Needs a type"}
-                {parent && <> · Inside <Link href={parent.href}>{parent.name}</Link></>}
-                {selectedPlace.type && <> · {statusText[status(selectedPlace)]}</>}
-              </p>
-              {description && <p className="place-description">{description}</p>}
-            </header>
-            {selectedPlace.type && territoryTypes.includes(selectedPlace.type) && !city && (
-              <p className="muted">{territory
-                ? `${Math.round(territory.area * (widthKm / 1000) ** 2).toLocaleString("en-US")} km² · ${territory.members} ${territory.members === 1 ? "settlement" : "settlements"}`
-                : "No land yet. Place a city, town, village, port or castle inside it."}</p>
-            )}
-            {editor && terrain && selectedPlace.x !== undefined && (
-              <label className="map-card-fields">Reach: {reachNow}% of the width
-                <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}
-                  onChange={(event) => setReachDraft({ id: selectedPlace.id, value: Number(event.currentTarget.value) })}
-                  onPointerUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)}
-                  onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
-              </label>
-            )}
-            {blobControls}
-            {settlementControls}
-            {roadControls}
-            {wallControls}
-            {crossroadsHelp}
-            {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
-              <ul className="map-conditions" role="list" aria-label="Conditions from the text">
-                {selectedPlace.conditions.map((condition, index) => {
-                  const check = world.conditionChecks.find((entry) => entry.placeId === selectedPlace.id && entry.index === index);
-                  return (
-                    <li key={index} data-ok={check?.ok ?? undefined}>
-                      <span aria-label={check?.ok ? "Met" : check?.ok === false ? "Not met" : "Not measured"}>{check?.ok ? "✓" : check?.ok === false ? "⚠" : "–"}</span>
-                      <span>{describeCondition(condition, nameOf(condition.to))}</span>
-                      {check?.ok !== true && check && <small className="muted">{check.text}</small>}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {chapters && <PlaceAppearances chapters={chapters} />}
-            {editor && status(selectedPlace) === "auto" && (
-              <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinPlace(selectedPlace.id)}>Pin here</button></div>
-            )}
-            {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
-              <div className="map-edit-buttons">
-                <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFromMap(selectedPlace.id)}>Remove from map</button>
-                {editor && terrain && selectedPlace.reach !== undefined && (
-                  <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedPlace.id, null)}>Default reach</button>
-                )}
-              </div>
-            )}
-          </>
-        </section>
-      ) : (
-        <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
-          {selectedCharacter ? <CharacterDetail character={selectedCharacter} placeName={selectedCharacter.placeName} />
-            : <p className="muted">Select a place or character on the map to see details.</p>}
-        </section>
-      )}
-
-      {clusterMembers.length > 1 && (
-        <section className="panel map-character-list" aria-label="Characters at this place">
-          <h3>At {clusterMembers[0].spotName || "this place"}</h3>
+        </>
+      </section>
+    ) : (
+      <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
+        {selectedCharacter ? <CharacterDetail character={selectedCharacter} placeName={selectedCharacter.placeName} />
+          : <p className="muted">Select a place or character on the map to see details.</p>}
+      </section>
+    )}
+    </>
+  );
+  const clusterList = (
+    <>
+    {clusterMembers.length > 1 && (
+      <section className="panel map-character-list" aria-label="Characters at this place">
+        <h3>At {clusterMembers[0].spotName || "this place"}</h3>
+        <ul role="list">
+          {clusterMembers.map(({ character }) => (
+            <li key={character.id}>
+              <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
+                <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
+                <small>{statusLabel(character)}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    </>
+  );
+  const multiCard = (
+    <>
+    {editor && selectedIds.size > 0 && (
+      <section className="panel map-place-card" aria-label="Selected map items">
+        <h3>{selectedIds.size} selected</h3>
+        <p className="muted">{[...selectedIds].map((id) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : nameOf(id))).join(", ")}</p>
+        <div className="map-edit-buttons">
+          <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeSelected()}>Remove from map</button>
+          <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinSuggested(selectedIds)}>Pin</button>
+          <button type="button" className="map-control" disabled={edit.busy} onClick={() => setSelectedIds(new Set())}>Clear</button>
+        </div>
+        <p className="muted">Drag one selected marker to move the selection together.</p>
+      </section>
+    )}
+    </>
+  );
+  const characters = (
+    <>
+    {frame && (
+      <section className="panel map-character-list" aria-label="Characters in view">
+        {onMap.size > 0 && <>
+          <h3>On the map</h3>
           <ul role="list">
-            {clusterMembers.map(({ character }) => (
+            {standing.map(({ character }) => (
               <li key={character.id}>
                 <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
                   <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
-                  <small>{statusLabel(character)}</small>
+                  <small>{character.status === "last-known" && "Last known · "}{character.placeName}</small>
                 </button>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      {editor && selectedIds.size > 0 && (
-        <section className="panel map-place-card" aria-label="Selected map items">
-          <h3>{selectedIds.size} selected</h3>
-          <p className="muted">{[...selectedIds].map((id) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : nameOf(id))).join(", ")}</p>
-          <div className="map-edit-buttons">
-            <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeSelected()}>Remove from map</button>
-            <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinSuggested(selectedIds)}>Pin</button>
-            <button type="button" className="map-control" disabled={edit.busy} onClick={() => setSelectedIds(new Set())}>Clear</button>
-          </div>
-          <p className="muted">Drag one selected marker to move the selection together.</p>
-        </section>
-      )}
-
-      {editor && !city && (
-        <section className="panel" aria-labelledby="map-features-heading">
-          <h3 id="map-features-heading">Unnamed features</h3>
-          <p className="muted">Drag a tile onto the map, as often as you like. Use Land to create islands, or Crossroads to guide road routes. These features are not locations. Use Road to join two places, including those with automatic roads switched off.</p>
-          <ul className="map-tray" role="list">
-            {featureTypes.map((type) => (
-              <li key={type} draggable={!edit.busy} onDragStart={(event) => startFeatureDrag(event, type)} title={`Drag ${featureName(type).toLowerCase()} onto the map`}>
-                <TypeIcon type={type} /><span>{placeTypeLabels[type]}</span>
+        </>}
+        {visible.length > onMap.size && <>
+          <h3>{city ? "Not in this city" : "Not on the map"}</h3>
+          <ul role="list">
+            {visible.filter(({ id }) => !onMap.has(id)).map((character) => (
+              <li key={character.id}>
+                <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
+                  <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
+                  <small>{character.placeName ?? "Location unknown"}</small>
+                </button>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      <section className="panel" aria-labelledby="map-places-heading">
-        <h3 id="map-places-heading">Locations</h3>
-        <p className="muted">{city ? (editor ? "Drag a district, inn or temple onto the city, or move one that is already there." : `${cityPlace?.name} and what lies inside it.`)
-          : editor ? "Drag a location onto the map, or move a place that is already there." : "Everything on the map, nested like the Locations page."}</p>
-        {editor && Object.keys(city?.autoPlaced ?? world.autoPlaced).length > 0 && (
-          <button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinSuggested()}>Pin all suggested spots</button>
-        )}
-        <div className="map-search" role="search">
-          <input ref={search} type="search" placeholder="Search names and aliases (/)" aria-label="Search locations" value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              const first = listed.find((place) => matched.has(place.id) && position(place)) ?? listed.find((place) => matched.has(place.id));
-              if (first) pickFromList(first);
-            }} />
-          <div className="map-chips" role="group" aria-label="Filter locations">
-            {[...statusChips, ...kindChips].map((chip) => (
-              <button key={chip} type="button" aria-pressed={chips.includes(chip)}
-                onClick={() => setChips((previous) => previous.includes(chip) ? previous.filter((item) => item !== chip) : [...previous, chip])}>{chip}</button>
+        </>}
+        {visible.length === 0 && <p className="muted">No characters in view for this chapter.</p>}
+        {frame.characters.length > 0 && (
+          <details className="map-filter">
+            <summary>Filter characters</summary>
+            {frame.characters.map(({ id, name }) => (
+              <label key={id}><input type="checkbox" checked={!filtered.includes(id)}
+                onChange={(event) => {
+                  const show = event.currentTarget.checked;
+                  setFiltered((previous) => show ? previous.filter((item) => item !== id) : [...previous, id]);
+                }} /> {name}</label>
             ))}
-          </div>
-          <p className="muted map-count" role="status">
-            {filtering ? `${matched.size} of ${shown.length}` : `${shown.length} ${shown.length === 1 ? "location" : "locations"}`}
-            {filtering && <> <button type="button" className="quiet-button" onClick={() => { setQuery(""); setChips([]); }}>Clear</button></>}
-          </p>
-        </div>
-        <ul className="map-list" role="list">
-          {listed.map((place) => {
-            const state = status(place);
-            // Only what lives inside a settlement can be put on a city's sheet.
-            const locked = Boolean(city && place.type && !joiners.includes(place.type));
-            const draggable = Boolean(editor) && !edit.busy && state !== "needs-type" && !locked;
-            return (
-              <li key={place.id} data-status={state} data-locked={locked || undefined} data-context={(filtering && !matched.has(place.id)) || undefined} aria-current={place.id === placeId}
-                style={{ paddingInlineStart: `${0.3 + (place.depth - (cityPlace?.depth ?? 0)) * 1.1}rem` }}
-                draggable={draggable} onDragStart={draggable ? (event) => { startPlaceDrag(event, place.id); setCarrying(place.id); } : undefined}
-                onDragEnd={draggable ? () => setCarrying(undefined) : undefined}>
-                {place.type && <TypeIcon type={place.type} />}
-                <button type="button" onClick={() => pickFromList(place)}>{place.name}</button>
-                {state === "needs-type" && editor?.records ? (
-                  <select aria-label={`Type of ${place.name}`} value="" disabled={edit.busy}
-                    onChange={(event) => void record({ type: "set", key: `place:${place.id}`, values: { type: event.currentTarget.value } }, `${place.name} is now ${placeTypeLabels[event.currentTarget.value as PlaceType].toLowerCase()}.`)}>
-                    <option value="">Needs a type</option>
-                    <TypeOptions />
-                  </select>
-                ) : <small>{locked && state === "unplaced" ? "Not for a city" : statusText[state]}</small>}
-              </li>
-            );
-          })}
-        </ul>
-        {shown.length === 0 && <p className="muted">No locations yet.</p>}
-        {shown.length > 0 && listed.length === 0 && <p className="muted">Nothing matches.</p>}
-        {editor?.records && (
-          <details>
-            <summary>New location</summary>
-            <form className="map-form" onSubmit={addLocation}>
-              <label>Name<input value={form.name} required disabled={edit.busy} onChange={(event) => setForm({ ...form, name: event.currentTarget.value })} /></label>
-              <label>Type
-                <select value={form.type} required disabled={edit.busy} onChange={(event) => setForm({ ...form, type: event.currentTarget.value })}>
-                  <option value="">Choose a type</option>
-                  <TypeOptions only={city ? joiners : undefined} />
-                </select>
-              </label>
-              <label>Inside
-                <select value={form.parentId || cityId || ""} disabled={edit.busy} onChange={(event) => setForm({ ...form, parentId: event.currentTarget.value })}>
-                  {!city && <option value="">Nowhere</option>}
-                  {shown.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                </select>
-              </label>
-              <div className="map-edit-buttons"><button type="submit" disabled={edit.busy || !form.name.trim() || !form.type}>Add location</button></div>
-            </form>
           </details>
         )}
       </section>
-
-      {frame && (
-        <section className="panel map-character-list" aria-label="Characters in view">
-          {onMap.size > 0 && <>
-            <h3>On the map</h3>
-            <ul role="list">
-              {standing.map(({ character }) => (
-                <li key={character.id}>
-                  <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
-                    <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
-                    <small>{character.status === "last-known" && "Last known · "}{character.placeName}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>}
-          {visible.length > onMap.size && <>
-            <h3>{city ? "Not in this city" : "Not on the map"}</h3>
-            <ul role="list">
-              {visible.filter(({ id }) => !onMap.has(id)).map((character) => (
-                <li key={character.id}>
-                  <button type="button" className="map-list-button" onClick={() => chooseCharacter(character.id)} aria-pressed={selectedCharacter?.id === character.id}>
-                    <span><i className="dot" style={{ background: character.look.color }} aria-hidden="true" />{character.name}</span>
-                    <small>{character.placeName ?? "Location unknown"}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>}
-          {visible.length === 0 && <p className="muted">No characters in view for this chapter.</p>}
-          {frame.characters.length > 0 && (
-            <details className="map-filter">
-              <summary>Filter characters</summary>
-              {frame.characters.map(({ id, name }) => (
-                <label key={id}><input type="checkbox" checked={!filtered.includes(id)}
-                  onChange={(event) => {
-                    const show = event.currentTarget.checked;
-                    setFiltered((previous) => show ? previous.filter((item) => item !== id) : [...previous, id]);
-                  }} /> {name}</label>
-              ))}
-            </details>
-          )}
-        </section>
-      )}
-
-      {editor && !city && (
-        <section className="panel" aria-labelledby="map-settings-heading">
-          <h3 id="map-settings-heading">Map settings</h3>
-          <form className="map-form" onSubmit={saveSize}>
-            <label>Map width in km
-              <input type="number" min="1" max="100000" step="any" value={width ?? String(widthKm)} disabled={edit.busy}
-                onChange={(event) => setWidth(event.currentTarget.value)} />
-            </label>
-            <label>Map height in km
-              <input type="number" min="1" max="100000" step="any" value={height ?? String(heightNow)} disabled={edit.busy}
-                onChange={(event) => setHeight(event.currentTarget.value)} />
-            </label>
-            <p className="muted">The sheet takes this shape. Changing it stretches the map: places keep their percentages, so they move with it.</p>
-            <div className="map-edit-buttons">
-              <button type="submit" disabled={edit.busy || !sizeValid}>Save size</button>
-              <button type="button" className="map-control" disabled={edit.busy}
-                onClick={() => void send("/map-places", { settings: { seed: Math.floor(Math.random() * 1_000_000) + 1 } }, "New terrain noise saved.")}>New terrain noise</button>
-            </div>
-          </form>
-        </section>
-      )}
-
-      <section className="panel" aria-labelledby="map-rules-heading">
-        <h3 id="map-rules-heading">What the rules did</h3>
-        {log.length > 0 ? (
-          <ul className="map-rules" role="list">
-            {log.map(({ level, text }, at) => <li key={at} data-level={level}>{level === "warn" && <span className="eyebrow">Warning · </span>}{text}</li>)}
-          </ul>
-        ) : <p className="muted">Nothing yet. Give locations a type and place them, and the map follows.</p>}
-      </section>
-    </aside>
+    )}
+    </>
   );
+
+  const carryHint = carrying && zone && !city
+    ? `${byId.get(carrying)?.name}: the shaded ground meets what the text says about it.${zone.cells === 0 ? " No ground meets all of it." : ""} You can still drop it elsewhere.` : undefined;
+  const hint = carryHint ?? (edit.notice && !edit.notice.error ? edit.notice.text : undefined);
 
   return (
     <div className="map-view">
       <MapDefs />
-      {frame && <>
-        <div className="map-view-heading">
-          <div>
-            <p className="eyebrow">Chapter {frame.number} of {model.frames.length}</p>
-            <h3>{frame.title}</h3>
-            {frame.settings.length > 0 && <p className="muted">{frame.settings.join(" · ")}</p>}
-          </div>
-          <div className="map-navigation">
-            <button type="button" className="map-control" disabled={index === 0} onClick={() => setChapter(model.frames[index - 1].id)}>← Previous</button>
-            <button type="button" className="map-control" disabled={index === model.frames.length - 1} onClick={() => setChapter(model.frames[index + 1].id)}>Next →</button>
-          </div>
+      <TopBar frames={model.frames} index={index} onChapter={setChapter} city={city && cityPlace ? cityPlace.name : undefined} worldHref={worldHref}
+        openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined} panelOpen={panelOpen} onPanel={() => togglePanel(!panelOpen)}>
+        <SavePill busy={edit.busy} notice={edit.notice} onReload={edit.reload} />
+      </TopBar>
+      <div className="map-body" data-panel={panelOpen ? "open" : "closed"}>
+        <div className="map-stage">
+          {canvas}
+          {editor && <ToolRail tool={roadMode ? "road" : selectionMode ? "box" : "select"} onTool={chooseTool} road={!city} disabled={edit.busy} />}
+          <HintChip text={hint} temporary={!carryHint && edit.notice?.saved} />
         </div>
-        <nav className="map-chapter-strip" aria-label="Map chapters">
-          {model.frames.map((chapter) => (
-            <button type="button" key={chapter.id} className="map-control" aria-pressed={chapter.id === frame.id}
-              aria-label={`Chapter ${chapter.number}`} onClick={() => setChapter(chapter.id)}>{chapter.number}</button>
-          ))}
-        </nav>
-      </>}
-      {city && cityPlace && (
-        <nav className="map-crumbs" aria-label="Map level">
-          <Link href={worldHref}>World map</Link> <span aria-hidden="true">›</span> <b>{cityPlace.name}</b>
-        </nav>
-      )}
-      <div className="map-layout">
-        {canvas}
-        {sidebar}
+        <Panel tab={tab} onTab={chooseTab} open={panelOpen} onOpen={togglePanel} slides={slides} selected={Boolean(picked)}>{{
+          places: <PlacesTab inCity={Boolean(city)} cityName={cityPlace?.name} depthBase={cityPlace?.depth ?? 0} editing={Boolean(editor)} records={Boolean(editor?.records)} busy={edit.busy}
+            suggested={Object.keys(city?.autoPlaced ?? world.autoPlaced).length} onPinAll={() => void pinSuggested()}
+            search={search} query={query} onQuery={setQuery} chips={chips} onChips={setChips} filtering={filtering} shown={shown} listed={listed} matched={matched}
+            onSearchEnter={() => {
+              const first = listed.find((place) => matched.has(place.id) && position(place)) ?? listed.find((place) => matched.has(place.id));
+              if (first) pickFromList(first);
+            }}
+            selectedId={placeId} status={status} statusText={statusText}
+            locked={(place) => Boolean(city && place.type && !joiners.includes(place.type))}
+            onPick={pickFromList} onDragStart={(event, id) => { startPlaceDrag(event, id); setCarrying(id); }} onDragEnd={() => setCarrying(undefined)}
+            onType={(place, type) => void record({ type: "set", key: `place:${place.id}`, values: { type } }, `${place.name} is now ${placeTypeLabels[type].toLowerCase()}.`)}
+            form={form} onForm={setForm} onAdd={addLocation} formTypes={city ? joiners : undefined} formParent={cityId}
+            trayTypes={!city} featureName={featureName} onFeatureDrag={startFeatureDrag} />,
+          selected: <SelectedTab card={selectedCard} cluster={clusterList} multi={multiCard} />,
+          map: <MapTab characters={characters} log={log}
+            settings={editor && !city ? { width: width ?? String(widthKm), height: height ?? String(heightNow), busy: edit.busy, valid: sizeValid, onWidth: setWidth, onHeight: setHeight, onSubmit: saveSize,
+              onNoise: () => void send("/map-places", { settings: { seed: Math.floor(Math.random() * 1_000_000) + 1 } }, "New terrain noise saved.") } : undefined} />,
+        }}</Panel>
       </div>
     </div>
   );

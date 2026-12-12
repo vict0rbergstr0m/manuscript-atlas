@@ -17,15 +17,11 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
   const editor = revision ? { manuscript: filename, revision, records: Boolean(layers) } : undefined;
 
   return (
-    <div className="wide">
-      <header className="page-heading">
-        <h1>Map</h1>
-      </header>
-      <section className="map-section" aria-label="Map">
-        <MapWorkspace key={JSON.stringify([filename, chapter, place, city])} model={buildMap(data, filename, catalog)}
-          places={buildMapPlaces(data, catalog)} seed={data.map?.seed} widthKm={data.map?.widthKm} heightKm={data.map?.heightKm} features={data.map?.features}
-          editor={editor} initialChapter={chapter} highlightedPlace={place} cityId={city} />
-      </section>
+    <div className="map-page">
+      <h1 className="visually-hidden">Map</h1>
+      <MapWorkspace key={JSON.stringify([filename, chapter, place, city])} model={buildMap(data, filename, catalog)}
+        places={buildMapPlaces(data, catalog)} seed={data.map?.seed} widthKm={data.map?.widthKm} heightKm={data.map?.heightKm} features={data.map?.features}
+        editor={editor} initialChapter={chapter} highlightedPlace={place} cityId={city} />
     </div>
   );
 }

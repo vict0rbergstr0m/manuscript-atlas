@@ -7,7 +7,7 @@ export function useManuscriptEdit() {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [refreshing, refresh] = useTransition();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; conflict?: boolean }>();
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; conflict?: boolean; /** The edit reached the project. */ saved?: boolean }>();
 
   async function save(url: string, request: RequestInit, message: string) {
     setSaving(true);
@@ -19,7 +19,7 @@ export function useManuscriptEdit() {
         setNotice({ text: result.error ?? "The edit could not be saved.", error: true, conflict: response.status === 409 });
         return false;
       }
-      setNotice({ text: message });
+      setNotice({ text: message, saved: true });
       refresh(() => router.refresh());
       return result as { saved: true; id?: string };
     } catch {
