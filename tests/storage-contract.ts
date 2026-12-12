@@ -4,8 +4,12 @@ import { InvalidKey, WriteConflict, type Storage } from "../lib/storage/types";
 const book = "Book 1 - The Tragedy of Gabriel";
 const odd = "Reliquiae Adfectūs";
 
-/** What every `Storage` must do. Run it against each backend; `make` gives an empty storage and `cleanup` discards it. */
-export function storageContract(name: string, make: () => Promise<Storage>, cleanup: () => Promise<void> = async () => {}) {
+/**
+ * What every `Storage` must do. Run it against each backend; `make` gives an empty storage and `cleanup` discards it.
+ * `unicodeEquivalent`: the backend treats the composed and decomposed spellings of a name as one (Cloudflare R2 does).
+ */
+export function storageContract(name: string, make: () => Promise<Storage>, cleanup: () => Promise<void> = async () => {},
+  { unicodeEquivalent = false } = {}) {
   describe(`${name} storage`, () => {
     async function fresh(run: (storage: Storage) => Promise<void>) {
       try {
@@ -67,7 +71,7 @@ export function storageContract(name: string, make: () => Promise<Storage>, clea
       for (const key of keys) await storage.write(key, key);
       for (const key of keys) expect(await reads(storage, key)).toBe(key);
       expect((await storage.list(`${book}/Chapters`)).map(({ key }) => key)).toEqual([`${book}/Chapters/${odd}.md`]);
-      expect(await storage.exists(`${book}/Chapters/${odd.normalize("NFD")}.md`)).toBe(false);
+      expect(await storage.exists(`${book}/Chapters/${odd.normalize("NFD")}.md`)).toBe(unicodeEquivalent);
     }));
 
     it("lists the direct children, folders included, sorted", () => fresh(async (storage) => {
