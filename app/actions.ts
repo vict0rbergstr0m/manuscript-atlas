@@ -8,10 +8,12 @@ import { chooseLocalPath } from "../lib/local-manuscripts";
 import { isLocalHost } from "../lib/local-host";
 import { loadUpgradePreview, upgradeProject, UpgradeError } from "../lib/upgrade-project";
 import { activeManuscript, loadManuscript, manuscriptCookie, openSelectedManuscript } from "../lib/manuscript";
+import { signedIn } from "../lib/require-session";
 import { NoteConflict, saveNote } from "../lib/notes";
 import { noteStatuses, type NoteFormState, type NoteStatus, type NoteTarget } from "../lib/note-types";
 
 export async function openManuscript(_previous: string, form: FormData): Promise<string> {
+  if (!await signedIn()) return "Sign in again.";
   const filename = form.get("filename");
   if (typeof filename !== "string" || !filename) return "Choose a manuscript JSON file.";
 
@@ -22,6 +24,7 @@ export async function openManuscript(_previous: string, form: FormData): Promise
 }
 
 export async function browseManuscript(): Promise<string> {
+  if (!await signedIn()) return "Sign in again.";
   let selectedPath;
   try {
     selectedPath = await chooseLocalPath("json");
@@ -36,6 +39,7 @@ export async function browseManuscript(): Promise<string> {
 }
 
 export async function upgradeManuscript(_previous: string, form: FormData): Promise<string> {
+  if (!await signedIn()) return "Sign in again.";
   const manuscript = await activeManuscript();
   if ("error" in manuscript || manuscript.filename !== form.get("filename") || !manuscript.sourcePath || manuscript.layers) {
     return "The active manuscript changed or is already upgraded. Reload the page.";
@@ -62,6 +66,7 @@ export async function upgradeManuscript(_previous: string, form: FormData): Prom
 /** The upgrade preview for a chapter folder the author typed or picked. Writes nothing. */
 export async function previewUpgradeFolder(filename: string, folder: string) {
   try {
+    if (!await signedIn()) return { error: "Sign in again." };
     if (!await isLocalHost()) return { error: "Open the atlas at 127.0.0.1 on this computer to upgrade projects." };
     const manuscript = await activeManuscript();
     if ("error" in manuscript || manuscript.filename !== filename || !manuscript.sourcePath || manuscript.layers) {
@@ -101,6 +106,7 @@ export async function submitNote(
   const status = validStatus ? statusValue as NoteStatus : "open";
   const revision = String(form.get("revision") ?? "");
   const state = { attempt: randomUUID(), fields: { title, body, status }, revision };
+  if (!await signedIn()) return { ...state, error: true, message: "Sign in again. Your draft is still in the form." };
 
   const manuscript = await activeManuscript();
   if ("error" in manuscript || manuscript.filename !== filename) {

@@ -3,11 +3,14 @@ import { addComparison, detailsSchema, removeComparison } from "../../lib/compar
 import { editError, isSameOrigin } from "../../lib/edit-request";
 import { isLocalHost } from "../../lib/local-host";
 import { BookFileError, maxBookFile, measureBookFile } from "../../lib/prose/book-file";
+import { requireSession } from "../../lib/require-session";
 
 const refused = () => editError("Open the atlas at 127.0.0.1 on this computer to add books.", 403);
 
 /** Measures an uploaded book in memory and keeps only its numbers and the typed details. */
 export async function POST(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   if (!isSameOrigin(request) || !await isLocalHost()) return refused();
   const length = Number(request.headers.get("content-length"));
   if (!length || length > maxBookFile + 64 * 1024) return editError("The file is larger than 30 MB.", 413);
@@ -28,6 +31,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   if (!isSameOrigin(request) || !await isLocalHost()) return refused();
   const body = z.object({ id: z.string() }).safeParse(await request.json().catch(() => null));
   if (!body.success) return editError("Choose a book to remove.");

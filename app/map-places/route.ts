@@ -3,6 +3,7 @@ import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/e
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
 import { featureTypes } from "../../lib/schema/place-types";
 import { settlementSettingsSchema } from "../../lib/schema/settlement";
+import { requireSession } from "../../lib/require-session";
 
 const coordinate = z.number().min(0).max(100);
 const pointSchema = selectionSchema.extend({ x: coordinate, y: coordinate, parentId: z.string().min(1).optional() });
@@ -48,6 +49,8 @@ const edits = z.union([
 ]);
 
 export async function PATCH(request: Request) {
+  const denied = await requireSession();
+  if (denied) return denied;
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
   const edit = edits.safeParse(await request.json().catch(() => null));
   if (!edit.success) return editError("Choose valid map coordinates, terrain reach, population (50–1,000,000), density (250–50,000 people/km²), or map settings.");

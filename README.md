@@ -350,3 +350,19 @@ In **Road** mode, choose two placed points connected by land. Roads cannot end a
 
 Saved locations live in `map.locations` with an `id`, `name`, `x` and `y` percentages measured from the top left, and optional `type`, `parentId` and `reach` (terrain radius in percent of the width). `map.seed` and `map.widthKm` hold the settings. Placing a known location also links matching scenes that have no pin assigned. The map currently shows every typed location, whatever the chapter.
 
+## Login
+
+The app has no login on your own computer. On a server, set `ATLAS_PASSWORD_HASH` to turn it on; every page and route then needs a signed-in session (30 days, kept in an HttpOnly cookie).
+
+Make the hash with the password typed without echo, or piped in. It is never read from an argument:
+
+```
+npm run --silent atlas -- hash-password
+```
+
+In Coolify, set these as secrets:
+- `ATLAS_PASSWORD_HASH`: the line the command prints, `scrypt$...`. Mark it **Literal** so Coolify does not treat the `$` signs as variables.
+- `ATLAS_SESSION_SECRET`: at least 32 random characters, for example `openssl rand -base64 48`. Changing it signs everyone out.
+
+With a hash but no good secret, the app refuses every request. Wrong passwords are limited to 5 per 15 minutes for each address and 50 per hour overall, kept in memory, so a restart clears them. The site also asks search engines to stay away.
+
