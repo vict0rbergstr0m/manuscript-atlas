@@ -16,7 +16,7 @@ if (enabled) {
     return open(prefix);
   }, async () => {
     for (const prefix of roots.splice(0)) await open("").remove(prefix, { recursive: true });
-  });
+  }, { unicodeEquivalent: /\.r2\.cloudflarestorage\.com/.test(settings.endpoint) });
 } else {
   describe.skip("S3 bucket storage (set ATLAS_S3_SMOKE=1 and the S3_* variables)", () => {});
 }
