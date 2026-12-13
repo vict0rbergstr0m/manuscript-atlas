@@ -449,6 +449,49 @@ describe("feature edits", () => {
     await expect(feature({ action: "settlement", id: water, settings })).rejects.toThrow("Choose a city");
   });
 
+  it.each([false, true])("persists a city's layout choices and clears them with null (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "town" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const analysis = await readFile(master, "utf8");
+    const stored = async () => (await open()).data.map?.locations.find(({ id }) => id === "quay");
+    await saved({ kind: "settlement", id: "map-quay", settings: { streets: "radial", mainStreets: 6, wall: "double", gates: 5, outskirts: "many" } });
+    expect(await stored()).toMatchObject({ streets: "radial", mainStreets: 6, wall: "double", gates: 5, outskirts: "many" });
+    // A layout edit leaves the size alone, and an edit of the size leaves the layout.
+    await saved({ kind: "settlement", id: "map-quay", settings: { population: 9000 } });
+    expect(await stored()).toMatchObject({ population: 9000, streets: "radial", wall: "double" });
+    // Automatic and organic are what nothing stored means; null puts one back.
+    await saved({ kind: "settlement", id: "map-quay", settings: { wall: "auto", streets: "organic", gates: null } });
+    const after = await stored();
+    expect(after).toMatchObject({ mainStreets: 6, outskirts: "many" });
+    expect(after).not.toHaveProperty("wall");
+    expect(after).not.toHaveProperty("streets");
+    expect(after).not.toHaveProperty("gates");
+    await saved({ kind: "settlement", id: "map-quay", settings: { mainStreets: null, outskirts: null } });
+    const cleared = await stored();
+    for (const key of ["streets", "mainStreets", "wall", "gates", "outskirts"]) expect(cleared).not.toHaveProperty(key);
+    if (layered) expect(await readFile(master, "utf8")).toBe(analysis);
+    await expect(saved({ kind: "settlement", id: "map-quay", settings: { mainStreets: 9 } })).rejects.toThrow();
+    // The engine's input carries the choices.
+    await saved({ kind: "settlement", id: "map-quay", settings: { streets: "grid", wall: "none" } });
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    const project = await open();
+    expect(mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), [], 5, 400).places.find(({ id }) => id === "map-quay")).toMatchObject({ streets: "grid", wall: "none" });
+    // Unnamed settlements keep them through an edit, and a promotion carries them over (layered only).
+    const id = await feature({ action: "add", type: "village", x: 50, y: 50 });
+    await feature({ action: "settlement", id, settings: { streets: "mixed", outskirts: "none", gates: 3 } });
+    expect((await features()).find((entry) => entry.id === id)).toMatchObject({ streets: "mixed", outskirts: "none", gates: 3 });
+    await feature({ action: "settlement", id, settings: { gates: null } });
+    expect((await features()).find((entry) => entry.id === id)).not.toHaveProperty("gates");
+    if (layered) {
+      await feature({ action: "promote", id, name: "Reedham" });
+      expect((await open()).data.map?.locations.find(({ name }) => name === "Reedham")).toMatchObject({ streets: "mixed", outskirts: "none" });
+    }
+  });
+
   it.each([false, true])("saves editable land blobs and restores water when removed (layered: %s)", async (layered) => {
     if (layered) await upgrade();
     const analysis = await readFile(master, "utf8");

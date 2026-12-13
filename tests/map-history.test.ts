@@ -96,6 +96,21 @@ describe("what takes an edit back", () => {
       .toEqual([{ feature: { action: "settlement", id: "f-1", settings: { population: null, density: null } } }]);
   });
 
+  it("restores only the layout fields an edit touched, with none stored as null", () => {
+    const before = { population: 900, density: 4000, streets: "grid", wall: "stone" } as const;
+    expect(settlementEntry({ id: "map-a" }, "Cindir", before, { streets: "radial", outskirts: "many" })).toMatchObject({
+      label: "layout of Cindir",
+      undo: [{ placeId: "map-a", settlement: { streets: "grid", outskirts: null } }],
+      redo: [{ placeId: "map-a", settlement: { streets: "radial", outskirts: "many" } }],
+    });
+    const reset = { streets: null, mainStreets: null, wall: null, gates: null, outskirts: null };
+    expect(settlementEntry({ id: "f-1", feature: true }, "Village", { ...before, mainStreets: 5 }, reset).undo)
+      .toEqual([{ feature: { action: "settlement", id: "f-1", settings: { streets: "grid", mainStreets: 5, wall: "stone", gates: null, outskirts: null } } }]);
+    // A size edit that also sets a layout field restores both.
+    expect(settlementEntry({ id: "map-a" }, "Cindir", before, { population: 5000, wall: "none" }).undo)
+      .toEqual([{ placeId: "map-a", settlement: { population: 900, density: 4000, wall: "stone" } }]);
+  });
+
   it("restores automatic roads and a district wall", () => {
     expect(autoRoadsEntry({ id: "map-a" }, "Cindir", undefined, false).undo).toEqual([{ placeId: "map-a", autoRoads: true }]);
     expect(autoRoadsEntry({ id: "f-1", feature: true }, "Village", false, true).undo).toEqual([{ feature: { action: "auto-roads", id: "f-1", autoRoads: false } }]);

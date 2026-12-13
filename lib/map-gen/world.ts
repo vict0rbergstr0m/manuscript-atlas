@@ -152,7 +152,7 @@ function solve(input: MapInput): Solved {
   for (const [id] of hullList) {
     const s = byId.get(id)!;
     const ks = lay.tree.descendants(id).filter((child) => { const t = byId.get(child)?.type; return !!t && (isInner(t) || isSettlement(t)); });
-    if (ks.length) rule(`${s.name} holds ${ks.map(nameOf).join(", ")}, so its ${s.type === "city" ? "walls were" : "palisade was"} drawn around them.`);
+    if (ks.length && lay.tree.byId.get(id)?.wall !== "none") rule(`${s.name} holds ${ks.map(nameOf).join(", ")}, so its ${s.type === "city" ? "walls were" : "palisade was"} drawn around them.`);
   }
   for (const s of sets.filter((s) => s.type === "port")) {
     if (!pts.some(([x, y], i) => e[i] < 0 && Math.hypot(x - s.x, y - s.y) < 28)) {
@@ -349,13 +349,19 @@ function solve(input: MapInput): Solved {
   gl.sort((a, b) => a[1] - b[1]);
 
   // houses fill walls and palisades, and cluster round open settlements
+  /** The wall a settlement is drawn with: the author's choice, else a wall for a city and a palisade for the rest; none if the author took it away. */
+  const wallKind = (s: Placed): "wall" | "palisade" | null => {
+    const style = lay.tree.byId.get(s.id)?.wall ?? "auto";
+    return style === "none" ? null : style === "palisade" ? "palisade" : style === "auto" ? (s.type === "city" ? "wall" : "palisade") : "wall";
+  };
   const houses: Spot[] = [], walls: World["walls"] = [];
   for (const s of sets) {
     const footprint = footprints.get(s.id);
     if (footprint) {
       const h = footprint.outline;
       if (!h.length) continue;
-      if (lay.hulls.has(s.id)) walls.push({ placeId: s.id, kind: s.type === "city" ? "wall" : "palisade", points: h, scale: Math.min(1, Math.sqrt(footprint.area) / 60) });
+      const kind = wallKind(s);
+      if (lay.hulls.has(s.id) && kind) walls.push({ placeId: s.id, kind, points: h, scale: Math.min(1, Math.sqrt(footprint.area) / 60) });
       const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
       const bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0, size = settlements[s.id];
       const R = rng(idNum(s.id) * 977 + S), want = Math.min(60, Math.max(3, Math.round(Math.sqrt(size.population) / 8)));
@@ -370,7 +376,8 @@ function solve(input: MapInput): Solved {
     const h = lay.hulls.get(s.id), R = rng(idNum(s.id) * 977 + S), house = (x: number, y: number) => houses.push({ x: f1(x), y: f1(y), angle: Math.round(R() * 50 - 25) });
     if (h) {
       const city = s.type === "city", rg = lay.regions.get(s.id)!;
-      walls.push({ placeId: s.id, kind: city ? "wall" : "palisade", points: h.map(round1) });
+      const kind = wallKind(s);
+      if (kind) walls.push({ placeId: s.id, kind, points: h.map(round1) });
       const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
       const want = Math.min(80, Math.abs(polygonArea(h)) / (city ? 190 : 260));
       const mem = [s, ...lay.tree.descendants(s.id).map((id) => byId.get(id)).filter((m): m is Placed => !!m)];

@@ -1,4 +1,5 @@
 import type { MapListPlace } from "../map-list";
+import { planOf } from "../schema/settlement";
 import type { MapFeature } from "../schema/map";
 import { mappedPlaceId } from "../schema/place-names";
 import { featureInput } from "./features";
@@ -9,12 +10,12 @@ export function mapInput(places: MapListPlace[], features: MapFeature[], seed: n
   const extra = featureInput(features, mappedPlaceId);
   return {
     seed, widthKm, ...(heightKm ? { heightKm } : {}),
-    places: [...places.flatMap(({ id, name, type, parentId, x, y, reach, blobs, conditions, hidden, population, density, autoRoads, walled }) => type ? [{
+    places: [...places.flatMap((place) => { const { id, name, type, parentId, x, y, reach, blobs, conditions, hidden, population, density, autoRoads, walled } = place; return type ? [{
       id, name, type, ...(parentId ? { parentId } : {}), ...(x !== undefined && y !== undefined ? { x, y } : {}),
-      population, density, autoRoads, ...(walled ? { walled } : {}),
+      population, density, autoRoads, ...planOf(place), ...(walled ? { walled } : {}),
       ...(hidden ? { hidden: true } : {}),
       ...(reach !== undefined ? { reach } : {}), ...(blobs?.length ? { blobs } : {}), ...(conditions?.length ? { conditions } : {}),
-    }] : []), ...extra.places],
+    }] : []; }), ...extra.places],
     roads: extra.roads,
   };
 }

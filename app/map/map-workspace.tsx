@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
-import { isSizedSettlement, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
+import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
@@ -471,10 +471,16 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
   async function saveSettlement(id: string, settings: SettlementSettings) {
     if (!editor || edit.busy) return false;
-    const feature = featureById.get(id), owner = feature ?? byId.get(id), before = { population: owner?.population, density: owner?.density };
-    const saved = feature ? await editFeature({ action: "settlement", id, settings }, "Population and density saved.",
-      featureList.map((entry) => entry.id === id ? { ...feature, ...settings } : entry))
-      : await send("/map-places", { placeId: id, settlement: settings }, "Population and density saved.");
+    const feature = featureById.get(id), owner = feature ?? byId.get(id), before: SettlementValues = { population: owner?.population, density: owner?.density, ...planOf(owner ?? {}) };
+    const message = planKeys.some((key) => settings[key] !== undefined) && settings.population === undefined && settings.density === undefined ? "Layout saved." : "Population and density saved.";
+    const saved = feature ? await editFeature({ action: "settlement", id, settings }, message,
+      featureList.map((entry) => {
+        if (entry.id !== id || !feature) return entry;
+        const { streets, mainStreets, wall, gates, outskirts, ...rest } = settings, next = { ...feature, ...rest } as Record<string, unknown>;
+        applyPlan(next, { streets, mainStreets, wall, gates, outskirts });
+        return next as typeof feature;
+      }))
+      : await send("/map-places", { placeId: id, settlement: settings }, message);
     if (saved) remember(settlementEntry(ownerOf(id), nameOfOwner(id), before, settings));
     return Boolean(saved);
   }

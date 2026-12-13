@@ -2,7 +2,7 @@ import { z } from "zod";
 import { conditionSchema } from "./conditions";
 import { featureTypes, placeTypes } from "./place-types";
 import { recordId } from "./plotlines";
-import { densitySchema, populationSchema } from "./settlement";
+import { densitySchema, planFields, populationSchema } from "./settlement";
 
 export function mapImageContentType(name: string) {
   if (!name || name.startsWith(".") || /[\\/\p{Cc}]/u.test(name)) return undefined;
@@ -24,7 +24,7 @@ export const blobSchema = z.object({ x: coordinate, y: coordinate, reach: z.numb
 export type MapBlob = z.infer<typeof blobSchema>;
 
 /** A village, lake, forest or the like that belongs to the map and not to the story. */
-const placeSettingsFields = { population: populationSchema.nullable().optional(), density: densitySchema.nullable().optional(), autoRoads: z.boolean().optional() };
+const placeSettingsFields = { population: populationSchema.nullable().optional(), density: densitySchema.nullable().optional(), ...planFields, autoRoads: z.boolean().optional() };
 const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional(), blobs: z.array(blobSchema).optional(), ...placeSettingsFields });
 /** A road between two locations or features, by ID. */
 const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId });

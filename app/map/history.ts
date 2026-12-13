@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
-import type { SettlementSettings } from "../../lib/schema/settlement";
+import { planKeys, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 
 /** One edit as the map-places route takes it, without the project it is for. */
 export type Change = Record<string, unknown>;
@@ -96,10 +96,12 @@ export function reachEntry(owner: Owner, name: string, before: number | undefine
   return { label: `reach of ${name}`, undo: [body(before ?? null)], redo: [body(after)] };
 }
 
-/** The stored population and density go back as they were; none stored goes back to none (null). */
-export function settlementEntry(owner: Owner, name: string, before: { population?: number | null; density?: number | null }, after: SettlementSettings): Entry {
+/** The stored population, density and layout fields the edit touched go back as they were; none stored goes back to none (null). A layout-only edit leaves the size alone. */
+export function settlementEntry(owner: Owner, name: string, before: SettlementValues, after: SettlementSettings): Entry {
   const body = (settings: SettlementSettings) => owner.feature ? featureBody({ action: "settlement", id: owner.id, settings }) : { placeId: owner.id, settlement: settings };
-  return { label: `population and density of ${name}`, undo: [body({ population: before.population ?? null, density: before.density ?? null })], redo: [body(after)] };
+  const plan = planKeys.filter((key) => after[key] !== undefined), size = !plan.length || after.population !== undefined || after.density !== undefined;
+  const undo: SettlementSettings = { ...(size ? { population: before.population ?? null, density: before.density ?? null } : {}), ...Object.fromEntries(plan.map((key) => [key, before[key] ?? null])) };
+  return { label: `${size ? "population and density" : "layout"} of ${name}`, undo: [body(undo)], redo: [body(after)] };
 }
 
 export function autoRoadsEntry(owner: Owner, name: string, before: boolean | undefined, after: boolean): Entry {

@@ -7,12 +7,55 @@ export const isSizedSettlement = (type?: string): type is SizedSettlementType =>
 
 export const populationSchema = z.number().int().min(50).max(1000000);
 export const densitySchema = z.number().min(250).max(50000);
+
+/** How a city's streets are laid out; organic is the winding medieval default. */
+export const streetLayouts = ["organic", "grid", "radial", "mixed"] as const;
+export type StreetLayout = typeof streetLayouts[number];
+export const wallStyles = ["auto", "none", "palisade", "stone", "double"] as const;
+export type WallStyle = typeof wallStyles[number];
+export const outskirtsLevels = ["auto", "none", "some", "many"] as const;
+export type Outskirts = typeof outskirtsLevels[number];
+export const mainStreetsSchema = z.number().int().min(2).max(8);
+export const gatesSchema = z.number().int().min(0).max(8);
+
+/** What is stored for a city's plan. Nothing stored is today's plan: organic streets, the automatic wall, the roads' own gates and outskirts. */
+export type CityPlanValues = { streets?: StreetLayout; mainStreets?: number; wall?: WallStyle; gates?: number; outskirts?: Outskirts };
+export const planFields = {
+  streets: z.enum(streetLayouts).optional(), mainStreets: mainStreetsSchema.optional(), wall: z.enum(wallStyles).optional(),
+  gates: gatesSchema.optional(), outskirts: z.enum(outskirtsLevels).optional(),
+};
+export const planKeys = ["streets", "mainStreets", "wall", "gates", "outskirts"] as const;
+/** Layout fields as an edit carries them: null puts one back to its default. */
+const planEdit = {
+  streets: z.enum(streetLayouts).nullable().optional(), mainStreets: mainStreetsSchema.nullable().optional(), wall: z.enum(wallStyles).nullable().optional(),
+  gates: gatesSchema.nullable().optional(), outskirts: z.enum(outskirtsLevels).nullable().optional(),
+};
+
 export const settlementSettingsSchema = z.object({
   population: populationSchema.nullable().optional(),
-  density: densitySchema.nullable(),
+  density: densitySchema.nullable().optional(),
+  ...planEdit,
 });
 export type SettlementSettings = z.infer<typeof settlementSettingsSchema>;
-export type SettlementValues = { population?: number | null; density?: number | null };
+export type SettlementValues = { population?: number | null; density?: number | null } & CityPlanValues;
+
+const planDefaults: Record<typeof planKeys[number], unknown> = { streets: "organic", mainStreets: undefined, wall: "auto", gates: undefined, outskirts: "auto" };
+/** Sets the plan fields an edit names. A null, or the value that is already the default, leaves nothing stored. */
+export function applyPlan(target: Record<string, unknown>, settings: Partial<Record<typeof planKeys[number], unknown>>) {
+  for (const key of planKeys) {
+    const value = settings[key];
+    if (value === undefined) continue;
+    if (value === null || value === planDefaults[key]) delete target[key];
+    else target[key] = value;
+  }
+}
+/** The plan fields that are set, for copying from one place to another. */
+export const planOf = (values: CityPlanValues): CityPlanValues => Object.fromEntries(planKeys.flatMap((key) => values[key] === undefined ? [] : [[key, values[key]]]));
+/** The plan a city is drawn from: every field settled. */
+export function cityPlan(values: CityPlanValues = {}) {
+  return { streets: values.streets ?? "organic", mainStreets: values.mainStreets, wall: values.wall ?? "auto", gates: values.gates ?? 0, outskirts: values.outskirts ?? "auto" } as const;
+}
+export type CityPlan = ReturnType<typeof cityPlan>;
 
 export const settlementDefaults: Record<SizedSettlementType, { population: number; density: number }> = {
   village: { population: 500, density: 1000 },

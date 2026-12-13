@@ -7,6 +7,7 @@ import { categoryId } from "./schema/layers";
 import { mappedPlaceId } from "./schema/place-names";
 import type { MapBlob } from "./schema/map";
 import { sameValue } from "./schema/merge";
+import { applyPlan, planOf } from "./schema/settlement";
 
 export { ManuscriptEditError };
 
@@ -126,6 +127,7 @@ function editMapFeatures(layers: Layers, edit: FeatureEdit) {
   const added = layers.author.added.locations.at(-1)!;
   if (feature.population !== undefined) added.population = feature.population;
   if (feature.density !== undefined) added.density = feature.density;
+  Object.assign(added, planOf(feature));
   if (feature.autoRoads !== undefined) added.autoRoads = feature.autoRoads;
   if (feature.blobs?.length) added.blobs = structuredClone(feature.blobs);
   editFeatures(context, { action: "remove", id: edit.id });
@@ -235,7 +237,8 @@ export function applyAuthorEdit(layers: Layers, change:
         applyRecordEdit(layers, { type: "revert", key: `place:${change.id}`, field: "population" });
       } else applyRecordEdit(layers, { type: "set", key: `place:${change.id}`, values: { population: change.settings.population } });
     }
-    own.density = change.settings.density;
+    if (change.settings.density !== undefined) own.density = change.settings.density;
+    applyPlan(own as Record<string, unknown>, change.settings);
   }
   else if (change.kind === "blob") setBlobs(layers, change.id, change.edit);
   else if (change.kind === "blobs") setBlobList(layers, change.id, change.blobs);

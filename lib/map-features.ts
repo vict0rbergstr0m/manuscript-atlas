@@ -3,13 +3,14 @@ import { randomBytes } from "node:crypto";
 import type { MapBlob, MapFeature } from "./schema/map";
 import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
-import { isSizedSettlement, settlementSettingsSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
+import { applyPlan, isSizedSettlement, settlementSettingsSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
 
 export function setSettlementSettings(target: SettlementValues & { type?: string }, settings: SettlementSettings) {
-  if (!isSizedSettlement(target.type)) throw new ManuscriptEditError("Choose a city, town, port or village to set population and density.");
-  if (!settlementSettingsSchema.safeParse(settings).success) throw new ManuscriptEditError("Choose a population from 50 to 1,000,000 and a density from 250 to 50,000 people per km².");
+  if (!isSizedSettlement(target.type)) throw new ManuscriptEditError("Choose a city, town, port or village to set its size and layout.");
+  if (!settlementSettingsSchema.safeParse(settings).success) throw new ManuscriptEditError("Choose a population from 50 to 1,000,000, a density from 250 to 50,000 people per km², and a layout from the lists.");
   if (settings.population !== undefined) target.population = settings.population;
-  target.density = settings.density;
+  if (settings.density !== undefined) target.density = settings.density;
+  applyPlan(target as Record<string, unknown>, settings);
 }
 
 export function setAutomaticRoads(target: { type?: string; autoRoads?: boolean }, value: boolean) {

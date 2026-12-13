@@ -40,12 +40,38 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
       <path className="garden" d={polys(city.gardens)} />
       <path className="blk" d={polys(city.blocks)} />
       <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />
+      {city.plan?.rings?.map((points, index) => (
+        <g key={`ring${index}`}><path className="cringE" d={curve.basis(points)} /><path className="cring" d={curve.basis(points)} /></g>
+      ))}
       {city.gates.map(({ street }, index) => street && (
         <g key={index}><path className="croadE" strokeWidth="11" d={curve.basis(street)} /><path className="croad" strokeWidth="8" d={curve.basis(street)} /></g>
       ))}
       {city.bridges.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="-12" y="-7" width="24" height="14" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
       <Glyphs glyphs={city.glyphs} />
-      {city.walled && <>
+      {city.walled && city.plan?.wall === "palisade" && <>
+        <path className="cpal" d={wall} />
+        <path className="cpost" d={wall} />
+        {city.gates.filter(({ landmark }) => !landmark).map(({ x, y, angle }, index) => (
+          <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
+            <rect className="gate" x="-4" y="-8" width="8" height="16" />
+            <circle className="cpostcap" cy="-9" r="2.6" />
+            <circle className="cpostcap" cy="9" r="2.6" />
+          </g>
+        ))}
+      </>}
+      {city.walled && city.plan?.wall !== "palisade" && <>
+        {city.plan?.outer && <>
+          <path className="owall" d={curve.closed(city.plan.outer.points)} />
+          <path className="owall2" d={curve.closed(city.plan.outer.points)} />
+          {city.plan.outer.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="4.5" />)}
+          {city.plan.outer.gates.map(({ x, y, angle }, index) => (
+            <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
+              <rect className="gate" x="-4" y="-7" width="8" height="14" />
+              <circle className="tower" cy="-8.5" r="3.4" />
+              <circle className="tower" cy="8.5" r="3.4" />
+            </g>
+          ))}
+        </>}
         <path className="cwall" d={wall} />
         <path className="cwall2" d={wall} />
         {city.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="7" />)}

@@ -98,6 +98,8 @@ export type CityMap = {
   wall: Pt[]; holes: Pt[][]; walled: boolean; towers: Pt[];
   /** The wall that separates each walled district from the rest of the city: lines that end on the city wall, or a closed loop when the district does not touch it, with gates where main streets cross and towers between. */
   innerWalls: { id: string; points: Pt[]; closed: boolean; gates: Spot[]; towers: Pt[] }[];
+  /** What the author chose, set only when the city is not drawn as today: street layout, the turn of a grid, ring streets, a palisade or a second wall outside the first. */
+  plan?: { streets?: "grid" | "radial" | "mixed"; angle?: number; rings?: Pt[][]; wall?: "palisade" | "double"; outer?: { points: Pt[]; towers: Pt[]; gates: Spot[] } };
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];

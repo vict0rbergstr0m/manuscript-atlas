@@ -61,9 +61,11 @@ const isPlaced = (p: MapPlace) => Number.isFinite(p.x) && Number.isFinite(p.y);
 /** A scale-aware starting hull for layout; terrain growth replaces it before drawing. */
 export function hullOf(tree: Tree, pos: Map<string, Pt>, id: string, widthKm: number, exclude?: Set<string>, force = false) {
   const s = tree.byId.get(id)!, at = pos.get(id);
-  if (!at || !isSizedSettlement(s.type) || s.type === "village") return null;
+  // A wall the author chose is drawn round a place that would not have one.
+  const chosen = s.wall !== undefined && s.wall !== "auto" && s.wall !== "none";
+  if (!at || !isSizedSettlement(s.type) || (s.type === "village" && !chosen)) return null;
   const inside = tree.descendants(id).filter((d) => !exclude?.has(d));
-  if (s.type !== "city" && !inside.length && !force) return null;
+  if (s.type !== "city" && !inside.length && !force && !chosen) return null;
   const radius = Math.sqrt(settlementSize(s.type, s).areaKm2 / Math.PI) * 1000 / widthKm;
   return Array.from({ length: 32 }, (_, i): Pt => [at[0] + Math.cos(i * Math.PI / 16) * radius, at[1] + Math.sin(i * Math.PI / 16) * radius]);
 }

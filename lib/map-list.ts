@@ -5,7 +5,7 @@ import { mappedPlaceId } from "./schema/place-names";
 import type { Condition } from "./schema/conditions";
 import type { MapBlob } from "./schema/map";
 import type { PlaceType } from "./schema/place-types";
-import type { SettlementValues } from "./schema/settlement";
+import { planOf, type SettlementValues } from "./schema/settlement";
 
 /** A place as the map's list shows it, nested like the Locations page. Positions are percentages; IDs are place page IDs. */
 export type MapListPlace = SettlementValues & {
@@ -35,6 +35,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location?.reach !== undefined ? { reach: location.reach } : {}),
       ...(location?.population !== undefined ? { population: location.population } : {}),
       ...(location?.density !== undefined ? { density: location.density } : {}),
+      ...(location ? planOf(location) : {}),
       ...(location?.autoRoads !== undefined ? { autoRoads: location.autoRoads } : {}),
       ...(location?.walled !== undefined ? { walled: location.walled } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
