@@ -722,6 +722,8 @@ describe("map-gen scale bar", () => {
   });
 });
 
+const tree = (icon: string) => /^g-tree-/.test(icon);
+
 describe("map-gen unnamed features", () => {
   const kingdom = (): MapInput => ({ seed: 7, widthKm: 400, places: [
     { id: "celum", name: "Celum", type: "realm", x: 30, y: 50 },
@@ -739,7 +741,7 @@ describe("map-gen unnamed features", () => {
     expect(w.markers.map((m) => m.id)).toContain("f-v");
     expect(w.labels.map((l) => l.id)).not.toContain("f-v");
     expect(w.labels.map((l) => l.id)).not.toContain("f-w");
-    expect(w.glyphs.some((g) => g.icon === "g-tree" && Math.hypot(g.x - 500, g.y - 140) < 90)).toBe(true);
+    expect(w.glyphs.some((g) => tree(g.icon) && Math.hypot(g.x - 500, g.y - 140) < 90)).toBe(true);
     expect(w.houses.some((h) => Math.hypot(h.x - 380, h.y - 350) < 30)).toBe(true);
     expect(w.roads.some((r) => [r.fromId, r.toId].includes("f-v"))).toBe(true);
   });
@@ -1019,5 +1021,73 @@ describe("map-gen relief", () => {
     const { areas } = buildWorld(range());
     expect(areas.shade.dark.every(Boolean) && areas.shade.light.every(Boolean)).toBe(true);
     expect(areas.shade.dark[0].length).toBeGreaterThan(areas.shade.dark[1].length);
+  });
+});
+
+describe("map-gen forest", () => {
+  // A range with woods on its flanks and in the lowland, and rivers off it.
+  const woods = (seed = 7): MapInput => ({ seed, widthKm: 400, places: [
+    { id: "spine", name: "The Spine", type: "mountains", x: 24, y: 64, reach: 11, blobs: [{ x: 33, y: 60, reach: 11 }, { x: 42, y: 56, reach: 11 }, { x: 51, y: 52, reach: 11 }, { x: 60, y: 48, reach: 11 }, { x: 69, y: 44, reach: 10 }] },
+    { id: "downs", name: "The Downs", type: "hills", x: 40, y: 80, reach: 10 },
+    { id: "vale", name: "Vale", type: "town", x: 50, y: 75 }, { id: "keep", name: "Keep", type: "castle", x: 20, y: 25 },
+    { id: "wood", name: "Wood", type: "forest", x: 30, y: 25, reach: 12 }, { id: "flank", name: "Flank", type: "forest", x: 47, y: 52, reach: 16 }, { id: "wood2", name: "Wood2", type: "forest", x: 78, y: 62, reach: 10 },
+  ] });
+  const trees = <G extends { icon: string }>(glyphs: G[]) => glyphs.filter((g) => tree(g.icon));
+
+  it("is the same for the same seed and keeps to a glyph budget", () => {
+    const a = buildWorld(woods()), b = buildWorld(structuredClone(woods()));
+    expect(a.glyphs).toEqual(b.glyphs);
+    expect(a.areas.forest).toBe(b.areas.forest);
+    expect(buildWorld(woods(8)).glyphs).not.toEqual(a.glyphs);
+    // The cell-by-cell scheme drew 514 glyphs for this input.
+    expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(514 * 1.3));
+    expect(trees(a.glyphs).length).toBeGreaterThan(100);
+    expect(new Set(trees(a.glyphs).map((g) => g.icon)).size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("keeps trees clear of rivers", () => {
+    for (const seed of [1, 7, 21]) {
+      const { glyphs, rivers } = buildWorld(woods(seed));
+      expect(rivers.length).toBeGreaterThan(0);
+      for (const g of trees(glyphs)) for (const { points } of rivers) for (let i = 1; i < points.length; i++) expect(segDist(g.x, g.y, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1])).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("spaces trees apart, not in rows", () => {
+    const t = trees(buildWorld(woods()).glyphs);
+    for (const a of t) for (const b of t) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(5);
+  });
+
+  it("favours conifers on higher ground", () => {
+    const s = solveWorld(woods()), t = trees(s.world.glyphs).filter((g) => g.icon !== "g-tree-s");
+    const share = (list: typeof t) => list.filter((g) => /^g-tree-c/.test(g.icon)).length / Math.max(1, list.length);
+    const at = (g: { x: number; y: number }) => s.e[s.mesh.del.find(g.x, g.y)];
+    const high = t.filter((g) => at(g) > 0.5), low = t.filter((g) => at(g) < 0.4);
+    expect(high.length).toBeGreaterThan(20);
+    expect(low.length).toBeGreaterThan(20);
+    expect(share(high)).toBeGreaterThan(share(low) + 0.2);
+  });
+
+  it("outlines the woods smoothly, with a heart inside", () => {
+    const { areas } = buildWorld(woods());
+    expect(areas.forest.length).toBeGreaterThan(0);
+    expect(areas.forestHeart.length).toBeGreaterThan(0);
+    expect(areas.forestHeart.length).toBeLessThan(areas.forest.length);
+    for (const loop of areas.forest.split("M").filter(Boolean)) {
+      const p = loop.replace("Z", "").split("L").map((q) => q.split(",").map(Number));
+      if (p.length < 20) continue;
+      // Turns between neighbouring segments are small on average: a cell-edge zigzag would turn by a wide angle at every corner.
+      let turn = 0;
+      for (let i = 0; i < p.length; i++) {
+        const [a, b, c] = [p[i], p[(i + 1) % p.length], p[(i + 2) % p.length]];
+        const d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+        turn += Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+      }
+      expect(turn / p.length).toBeLessThan(0.45);
+    }
+  });
+
+  it("keeps the tree line log rule", () => {
+    expect(buildWorld(woods()).log.some((l) => l.text.includes("thins out where the ground climbs past the tree line"))).toBe(true);
   });
 });

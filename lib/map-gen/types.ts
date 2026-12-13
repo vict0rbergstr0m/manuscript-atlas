@@ -39,7 +39,7 @@ export type World = {
   width: number; height: number;
   settlements: Record<string, SettlementInfo>;
   /** `shade`: cells in the shadow side (dark) and the lit side (light) of the ground, more strongly with each entry. */
-  areas: { shade: { dark: string[]; light: string[] }; forest: string; marsh: string; water: string };
+  areas: { shade: { dark: string[]; light: string[] }; forest: string; forestHeart: string; marsh: string; water: string };
   /** The ridge line of each range, under its peaks. */
   ridges: Pt[][];
   coast: Coast[];

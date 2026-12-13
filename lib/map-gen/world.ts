@@ -7,6 +7,7 @@ import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type P
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
+import { buildForest } from "./forest";
 import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
@@ -335,10 +336,7 @@ function solve(input: MapInput): Solved {
     if (blocked[i]) continue;
     if (e[i] > 0.68 && fw[i] > 0.28) treeline++;
     if (e[i] > 0.68) continue;
-    if (fw[i] > 0.28) {
-      if (!onRoad[i]) for (let t = 0; t < 2; t++) { const a = hash2(i, 10 + t, S), b = hash2(i, 20 + t, S); gl.push([x + (a - 0.5) * 12, y + (b - 0.5) * 10, a < 0.55 ? "g-tree" : "g-tree2", 0.75 + b * 0.3]); }
-      continue;
-    }
+    if (fw[i] > 0.28) continue;
     if (e[i] > 0.5) continue;
     if (mw[i] > 0.3 && h < 0.6) gl.push([x, y, "g-tuft", 1]);
   }
@@ -346,7 +344,8 @@ function solve(input: MapInput): Solved {
   for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => p.blobs.some((a) => q.blobs.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)))) rule(`${p.name} thins out where the ground climbs past the tree line.`);
   // Relief is laid on the ground's structure rather than cell by cell, once per world.
   const relief = buildRelief({ mesh, seed: S, e, mt, fw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
-  gl.push(...relief.glyphs);
+  const forest = buildForest({ mesh, seed: S, e, mt, fw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
+  gl.push(...relief.glyphs, ...forest.glyphs);
   gl.sort((a, b) => a[1] - b[1]);
 
   // houses fill walls and palisades, and cluster round open settlements
@@ -432,7 +431,7 @@ function solve(input: MapInput): Solved {
     settlements,
     areas: {
       shade: relief.shade,
-      forest: idx((i) => !water[i] && fw[i] > 0.28 && e[i] <= 0.68),
+      forest: forest.canopy, forestHeart: forest.heart,
       marsh: idx((i) => !water[i] && mw[i] > 0.3),
       water: idx((i) => !!water[i]),
     },

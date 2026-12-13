@@ -14,6 +14,8 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
       </g>
       {world.ridges.map((points, index) => <path key={index} className="rg" d={curve.basis(points)} />)}
       <path className="ft" d={world.areas.forest} />
+      <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" />
+      <path className="fr" d={world.areas.forest} />
       <path className="mt" d={world.areas.marsh} />
       <path className="water" d={world.areas.water} />
       <path className="sh1" d={coast} />

@@ -588,7 +588,9 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .wall { fill: #e7d9bb; stroke: #3b2f23; stroke-width: 3.2; stroke-linejoin: round; }
 .atlas-sheet .pal { fill: #ebdfc4; stroke: #3b2f23; stroke-width: 1.4; stroke-dasharray: 3 2; }
 .atlas-sheet .tower { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1.2; }
-.atlas-sheet .ft { fill: #7c9a5a; opacity: .2; }
+.atlas-sheet .ft { fill: #7c9a5a; opacity: .24; }
+.atlas-sheet .fh { fill: #4f6d38; opacity: .16; }
+.atlas-sheet .fr { fill: none; stroke: #4f6d38; stroke-width: 1; opacity: .3; stroke-linejoin: round; }
 .atlas-sheet .mt { fill: #7f9c78; opacity: .22; }
 .atlas-sheet .ht { fill: #5a4532; }
 .atlas-sheet .sd { fill: #5a4532; opacity: .08; }

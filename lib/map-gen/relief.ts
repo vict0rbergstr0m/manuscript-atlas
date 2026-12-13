@@ -8,7 +8,7 @@ const HIGH = 0.62, FOOT = 0.5;
 /** Gap between neighbouring glyphs per unit of scale, in px: peaks and hills are about 28 and 18 wide at scale 1, so these overlap a little. */
 const PEAK_GAP = 20, HILL_GAP = 25;
 /** Glyphs keep this far from a river's line, so rivers run through valleys. */
-const RIVER_CLEAR = 6;
+export const RIVER_CLEAR = 6;
 
 export type Relief = {
   glyphs: [number, number, string, number][];
@@ -29,7 +29,7 @@ export type Ground = {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** The connected groups of cells for which `has` holds, by mesh adjacency. */
-function groups(mesh: Mesh, has: (c: number) => boolean) {
+export function groups(mesh: Mesh, has: (c: number) => boolean) {
   const label = new Int32Array(mesh.n).fill(-1), out: number[][] = [];
   for (let s = 0; s < mesh.n; s++) {
     if (label[s] >= 0 || !has(s)) continue;
@@ -112,7 +112,7 @@ function spinesOf(mesh: Mesh, e: Float32Array, cells: number[], member: (c: numb
 }
 
 /** Segments of lines in coarse buckets, to ask how near a point is to any of them. */
-function nearLines(lines: Pt[][], within: number) {
+export function nearLines(lines: Pt[][], within: number) {
   const size = 24, key = (gx: number, gy: number) => gx * 4096 + gy, buckets = new Map<number, [Pt, Pt][]>();
   for (const line of lines) for (let i = 0; i + 1 < line.length; i++) {
     const [a, b] = [line[i], line[i + 1]];
@@ -124,7 +124,7 @@ function nearLines(lines: Pt[][], within: number) {
 }
 
 /** Points that keep apart by the mean of their two radii, which vary with place. */
-function scatter(width: number, height: number, widest: number) {
+export function scatter(width: number, height: number, widest: number) {
   const cell = 6, cols = Math.ceil(width / cell), span = Math.ceil(widest / cell);
   const xs: number[] = [], ys: number[] = [], rs: number[] = [], grid = new Map<number, number[]>();
   const at = (v: number) => Math.floor(v / cell);
@@ -146,7 +146,7 @@ function scatter(width: number, height: number, widest: number) {
 }
 
 /** Bridson's sampling from the active points outwards: each tries a few spots one to two radii away. `probe` gives the scale a spot would have, or null if nothing may stand there. */
-function grow(set: ReturnType<typeof scatter>, active: number[], R: () => number, gap: number, probe: (x: number, y: number) => number | null, made: (x: number, y: number, scale: number) => void) {
+export function grow(set: ReturnType<typeof scatter>, active: number[], R: () => number, gap: number, probe: (x: number, y: number) => number | null, made: (x: number, y: number, scale: number) => void) {
   while (active.length) {
     const k = Math.floor(R() * active.length), i = active[k];
     let hit = false;
