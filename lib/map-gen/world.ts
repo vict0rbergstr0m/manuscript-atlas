@@ -22,12 +22,16 @@ export const icons: Record<string, string> = {
   crossroads: "g-crossroads",
   district: "g-district", inn: "g-inn", temple: "g-temple", market: "g-market", harbour: "g-harbour", park: "g-park", gate: "g-gate",
 };
+/** A settlement grows to hold what is placed inside it, to at most this many times the area its population needs, in this many steps. */
+export const GROWTH_CAP = 3, GROWTH_STEPS = 5;
 const waterPlace = (place: Placed) => place.type === "sea" || place.type === "lake";
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
 export type Solved = { world: World; lay: Layout; mesh: Mesh; e: Float32Array; fw: Float32Array; water: Uint8Array; claim: Claim;
   outlines: Map<string, Pt[]>;
   footprints: Map<string, SettlementFootprint>;
+  /** The largest ground a settlement may grow to hold what is placed in it (3x its population area), worked out on first use. */
+  capFootprints: Map<string, () => SettlementFootprint>;
   /** The cell each land cell drains to, -1 at water and the sheet's edge. */ down: Int32Array;
   /** What it costs to walk from a cell to its neighbour, the roads' cost. */ step: (c: number, m: number) => number;
   /** Km in one sheet px. */ kmPx: number };
@@ -114,7 +118,7 @@ function solve(input: MapInput): Solved {
   for (const p of terr.filter((p) => p.type === "land")) rule(`${p.name} raises dry ground through the sea; its reach and blobs shape the shoreline.`);
 
   // Urban outlines follow the ground, whether or not the settlement has walls.
-  const outlines = new Map<string, Pt[]>(), footprints = new Map<string, SettlementFootprint>();
+  const outlines = new Map<string, Pt[]>(), footprints = new Map<string, SettlementFootprint>(), capFootprints = new Map<string, () => SettlementFootprint>();
   const settlements: World["settlements"] = {};
   const elevation = (x: number, y: number) => {
     const i = del.find(x, y);
@@ -132,7 +136,26 @@ function solve(input: MapInput): Solved {
     const anchors = lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id));
     const circles = [{ x: s.x, y: s.y, r: radius }, ...s.blobs.slice(1),
       ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: radius }; })];
-    const footprint = settlementFootprint(circles, s.id, S, elevation, targetArea, W, H);
+    let footprint = settlementFootprint(circles, s.id, S, elevation, targetArea, W, H);
+    let capped: SettlementFootprint | undefined;
+    const cap = () => capped ??= settlementFootprint(circles, s.id, S, elevation, targetArea * GROWTH_CAP, W, H);
+    capFootprints.set(s.id, cap);
+    // What is placed inside a settlement must stand on its ground: the ground grows, up to the cap, until it holds every place it can.
+    const outside = anchors.filter((id) => { const [x, y] = lay.pos.get(id)!; return !footprint.has(x, y); });
+    let growth: { factor: number; names: string[] } | undefined;
+    if (outside.length && footprint.outline.length) {
+      const reachable = outside.filter((id) => { const [x, y] = lay.pos.get(id)!; return cap().has(x, y); });
+      if (reachable.length) {
+        const required = anchors.filter((id) => reachable.includes(id) || !outside.includes(id)).map((id) => lay.pos.get(id)!);
+        let factor = GROWTH_CAP, grown = cap();
+        for (let k = 1; k < GROWTH_STEPS; k++) {
+          const f = GROWTH_CAP ** (k / GROWTH_STEPS), next = settlementFootprint(circles, s.id, S, elevation, targetArea * f, W, H);
+          if (required.every(([x, y]) => next.has(x, y))) { factor = f; grown = next; break; }
+        }
+        footprint = grown;
+        growth = { factor, names: reachable.map(nameOf) };
+      }
+    }
     footprints.set(s.id, footprint);
     const { outline, holes } = footprint;
     const areaKm2 = footprint.area * kmPx * kmPx;
@@ -141,6 +164,7 @@ function solve(input: MapInput): Solved {
       outlines.set(s.id, outline);
       if (lay.hulls.has(s.id)) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
       rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
+      if (growth) rule(`${s.name} grew to ${(Math.round(growth.factor * 10) / 10).toLocaleString("en-US", { minimumFractionDigits: 1 })}× its population size to hold ${growth.names[0]}${growth.names.length > 1 ? ` and ${growth.names.length - 1} more` : ""}.`, s.id);
     } else {
       lay.hulls.delete(s.id); lay.regions.delete(s.id);
       warn(`${s.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.`, s.id);
@@ -462,7 +486,7 @@ function solve(input: MapInput): Solved {
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
     markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };
-  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, outlines, footprints, down, step: (c, m) => step(c, m), kmPx };
+  const out: Solved = { world, lay, mesh, e, fw, water, claim: land.claim, outlines, footprints, capFootprints, down, step: (c, m) => step(c, m), kmPx };
   const checks = checkConditions(out);
   log.push(...checks.log);
   world.conditionChecks = checks.items;

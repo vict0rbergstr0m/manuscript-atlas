@@ -369,6 +369,23 @@ describe("places", () => {
     expect(find((await open()).data.map!.locations, "a-keep").reach).toBeUndefined();
   });
 
+  it("keeps a district's size and blobs, and puts them back", async () => {
+    await run();
+    await edit({ type: "add", kind: "location", values: { name: "Vell", type: "city" } });
+    await edit({ type: "add", kind: "location", values: { name: "Slum", type: "district", parentId: "map-a-vell" } });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "location", id: "a-slum", x: 3, y: 4 });
+    const slum = async () => find((await open()).data.map!.locations, "a-slum");
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "reach", id: "map-a-slum", reach: 0.08 });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "blobs", id: "map-a-slum", blobs: [{ x: 3.1, y: 4.2, reach: 0.05 }] });
+    expect(await slum()).toMatchObject({ type: "district", parentId: "a-vell", reach: 0.08, blobs: [{ x: 3.1, y: 4.2, reach: 0.05 }] });
+    // what the editor's undo sends
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "blobs", id: "map-a-slum", blobs: [] });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "reach", id: "map-a-slum", reach: null });
+    const back = await slum();
+    expect(back.reach).toBeUndefined();
+    expect(back.blobs).toBeUndefined();
+  });
+
   it("can pin an added location later", async () => {
     await run();
     await edit({ type: "add", kind: "location", values: { name: "Loft" } });

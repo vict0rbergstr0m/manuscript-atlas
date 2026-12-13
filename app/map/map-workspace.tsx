@@ -40,6 +40,8 @@ const featureName = (type: FeatureType) => `Unnamed ${placeTypeLabels[type].toLo
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
 const joiners: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room", "castle"];
+/** A district's size, in the city view's units of 10 px: what a new blob starts at, and the slider's top. */
+const DISTRICT_SIZE = 6, DISTRICT_SIZE_MAX = 30;
 const openable: PlaceType[] = ["city", "town", "port", "castle"];
 const territoryTypes: PlaceType[] = ["realm", "region"];
 
@@ -305,6 +307,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     else if (!city && editor && !edit.busy) void addFeature(source.type as FeatureType, point);
   }
 
+  /** The places above `place`, nearest first. */
+  function* ancestorsOf(place: MapListPlace) {
+    for (let up = place.parentId ? byId.get(place.parentId) : undefined, guard = 0; up && guard < 50; up = up.parentId ? byId.get(up.parentId) : undefined, guard++) yield up;
+  }
+
   async function dropPlace(id: string, point: Point) {
     // A drag from the list may end on a list that is no longer shown, so it cannot be left to say so.
     setCarrying(undefined);
@@ -366,7 +373,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       const kept = area && clampInto(area, x, y, world.height);
       if (kept?.moved) {
         ({ x, y } = kept);
-        message = `Kept inside ${(parent ?? cityPlace)?.name}`;
+        // a place in a district is kept inside the city that holds it
+        const holder = parent?.type === "district" ? [...ancestorsOf(parent)].find((a) => isSizedSettlement(a.type)) ?? parent : parent ?? cityPlace;
+        message = `Kept inside ${holder?.name}`;
       } else if (adopt) message = `Now inside ${cityPlace?.name}`;
       parentId = adopt;
     } else if (!city && editor.records && (joiners.includes(place.type) || settlementTypes.includes(place.type))) {
@@ -541,7 +550,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!owner || owner.x === undefined || owner.y === undefined || !owner.type) return;
     const blobs = owner.blobs ?? [], last = blobs.at(-1), terrainType = owner.type in defaultReach;
     const settlementReach = isSizedSettlement(owner.type) ? Math.sqrt(settlementSize(owner.type, owner).areaKm2 / Math.PI) / widthKm * 100 : undefined;
-    const reach = Math.min(24, last?.reach ?? settlementReach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
+    // a district's blob is about the size of a landmark, in the city's own view
+    const districtReach = city && owner.type === "district" ? +(DISTRICT_SIZE / city.zoom).toFixed(8) : undefined;
+    const reach = Math.min(24, last?.reach ?? settlementReach ?? districtReach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
     const from = last ?? { x: owner.x, y: owner.y }, round = (value: number) => +Math.max(0, Math.min(100, value)).toFixed(8);
     const x = round(from.x + reach * 1.2 > 100 ? from.x - reach * 1.2 : from.x + reach * 1.2), y = round(from.y);
     void editBlob(owner.id, { action: "add", x, y, reach }, [...blobs, { x, y, reach }], "Blob added.", "adding a blob");
@@ -820,18 +831,21 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     edit.setNotice(undefined);
   }
 
-  // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city.
+  // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city. A district has them in the view of the city it belongs to.
   const ownerType = selectedPlace?.type ?? selectedFeature?.type, owner = selectedFeature ?? selectedPlace;
-  const blobbable = Boolean(editor && owner && ownerType && owner.x !== undefined && (ownerType in defaultReach || settlementTypes.includes(ownerType) || territoryTypes.includes(ownerType)) && (!city || owner.id === cityId));
+  const inDistrict = Boolean(city && owner && !selectedFeature && ownerType === "district"), zoom = city?.zoom ?? 1;
+  const blobbable = Boolean(editor && owner && ownerType && owner.x !== undefined && (inDistrict || ((ownerType in defaultReach || settlementTypes.includes(ownerType) || territoryTypes.includes(ownerType)) && (!city || owner.id === cityId))));
   const blobs = blobbable ? owner?.blobs ?? [] : [];
   const blobNow = (index: number) => blobDraft && blobDraft.id === owner?.id && blobDraft.index === index ? blobDraft.value : blobs[index].reach;
-  const guideReach = owner && isSizedSettlement(owner.type) ? Math.sqrt(settlementSize(owner.type, owner).areaKm2 / Math.PI) / widthKm * 100 : undefined;
+  // A settlement's blobs, and a district's in its city, are sized against the settlement's own radius.
+  const guideOf = (place?: { type?: string; population?: number | null; density?: number | null }) => place && isSizedSettlement(place.type) ? Math.sqrt(settlementSize(place.type, place).areaKm2 / Math.PI) / widthKm * 100 : undefined;
+  const guideReach = inDistrict ? guideOf(cityPlace) : guideOf(owner);
   const blobSpots = blobs.map((blob, index) => {
     const [x, y] = city ? toCity(city, blob.x, blob.y) : [blob.x, blob.y];
     return { x, y, r: blobNow(index) * 10 * (city?.zoom ?? 1) };
   });
   const blobProps: BlobProps | undefined = blobbable && owner && ownerType ? {
-    sizes: blobs.map((_, index) => blobNow(index)), disabled: edit.busy, max: 16, guide: guideReach, settlement: isSizedSettlement(ownerType),
+    sizes: blobs.map((_, index) => blobNow(index)), disabled: edit.busy, max: 16, guide: guideReach, settlement: isSizedSettlement(ownerType) && !inDistrict,
     onAdd: addBlob, onDraft: (index, value) => setBlobDraft({ id: owner.id, index, value }),
     onSave: () => blobDraft && sizeBlob(blobDraft.index, blobDraft.value), onRemove: removeBlob,
   } : undefined;
@@ -842,7 +856,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
-    reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}
+    reachDraft={reachDraft && reachDraft.id === placeId ? (inDistrict ? reachDraft.value / zoom : reachDraft.value) : undefined} zone={zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     selectedIds={selectedIds} selectionMode={selectionMode}
     onToggleSelection={toggleSelection} onSelectionBox={selectBox}
@@ -860,10 +874,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const reachOwner = selectedPlace ?? selectedFeature, reachType = selectedPlace?.type ?? selectedFeature?.type;
   // In a city's view a castle, temple, market, harbour, park or gate has a size, not a reach on the world map.
   const landmark = Boolean(city && isLandmarkType(reachType));
-  const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : reachOwner.reach ?? (landmark ? landmarkSize[reachType as LandmarkType] : defaultReach[reachType as keyof typeof defaultReach]));
-  const reachProps: ReachProps | undefined = editor && (terrain || landmark) && reachOwner && reachNow !== undefined && reachOwner.x !== undefined ? {
-    value: reachNow, ...(landmark ? { label: "Size", min: sizeRange.min, max: sizeRange.max } : {}), disabled: edit.busy, onDraft: (value) => setReachDraft({ id: reachOwner.id, value }),
-    onSave: () => reachDraft && void saveReach(reachDraft.id, reachDraft.value),
+  // A district in its city's view has a size in the landmarks' unit (10 px of the city's sheet); 0 is none, so its ground follows what is placed in it. It is stored as a reach, in percent of the map's width.
+  const districtSized = Boolean(city && reachType === "district" && !selectedFeature);
+  const sizeOf = (reach?: number) => +((reach ?? 0) * zoom).toFixed(2);
+  const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : districtSized ? sizeOf(reachOwner.reach) : reachOwner.reach ?? (landmark ? landmarkSize[reachType as LandmarkType] : defaultReach[reachType as keyof typeof defaultReach]));
+  const reachProps: ReachProps | undefined = editor && (terrain || landmark || districtSized) && reachOwner && reachNow !== undefined && reachOwner.x !== undefined ? {
+    value: reachNow, ...(landmark ? { label: "Size", min: sizeRange.min, max: sizeRange.max } : districtSized ? { label: "Size", min: 0, max: DISTRICT_SIZE_MAX } : {}), disabled: edit.busy, onDraft: (value) => setReachDraft({ id: reachOwner.id, value }),
+    onSave: () => reachDraft && void saveReach(reachDraft.id, districtSized ? (reachDraft.value > 0 ? +(reachDraft.value / zoom).toFixed(8) : null) : reachDraft.value),
     onDefault: reachOwner.reach !== undefined ? () => void saveReach(reachOwner.id, null) : undefined,
   } : undefined;
   const settlementControls = owner && isSizedSettlement(owner.type) && <SettlementControls

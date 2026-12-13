@@ -37,7 +37,7 @@ export type BlobProps = {
 function ReachControl({ value, label, min = 1, max = 50, disabled, onDraft, onSave, onDefault }: ReachProps) {
   return (
     <div className="map-card-fields">
-      <label>{label ? `${label}: ${value}` : `Reach: ${value}% of the width`}
+      <label>{label ? `${label}: ${value || "auto"}` : `Reach: ${value}% of the width`}
         <input type="range" min={min} max={max} step="0.5" value={value} disabled={disabled}
           onChange={(event) => onDraft(Number(event.currentTarget.value))} onPointerUp={onSave} onKeyUp={onSave} />
       </label>

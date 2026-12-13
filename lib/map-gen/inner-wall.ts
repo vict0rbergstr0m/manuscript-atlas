@@ -6,18 +6,18 @@ const area = (p: Pt[]) => Math.abs(p.reduce((s, a, i) => s + a[0] * p[(i + 1) % 
 const length = (p: Pt[]) => p.reduce((s, a, i) => s + Math.hypot(p[(i + 1) % p.length][0] - a[0], p[(i + 1) % p.length][1] - a[1]), 0);
 const MARGIN = 5;
 
-/** The largest connected run of `cells` over the mesh's neighbours. */
-function largest(m: Mesh, cells: number[]) {
-  const has = new Set(cells), seen = new Set<number>();
-  let best: number[] = [];
+/** The cells of the largest connected run of `cells` over the mesh's neighbours, plus every other run that holds one of the `keep` cells (the places inside). */
+function largest(m: Mesh, cells: number[], keep: number[] = []) {
+  const has = new Set(cells), seen = new Set<number>(), must = new Set(keep), runs: number[][] = [];
   for (const start of cells) {
     if (seen.has(start)) continue;
     const comp = [start];
     seen.add(start);
     for (let k = 0; k < comp.length; k++) for (const j of m.nb[comp[k]]) if (has.has(j) && !seen.has(j)) { seen.add(j); comp.push(j); }
-    if (comp.length > best.length) best = comp;
+    runs.push(comp);
   }
-  return best;
+  const best = runs.reduce<number[]>((top, run) => run.length > top.length ? run : top, []);
+  return [best, ...runs.filter((run) => run !== best && run.some((i) => must.has(i)))];
 }
 
 const chaikin = (p: Pt[], closed: boolean): Pt[] => {
@@ -42,12 +42,16 @@ function simplify(p: Pt[], tol: number): Pt[] {
 export type WallLine = { points: Pt[]; closed: boolean };
 
 /**
- * The wall that separates a district's largest run of cells from the rest of the city, as lines.
+ * The wall that separates a district's largest run of cells, and any run that holds a place of its own (`keep`), from the rest of the city, as lines.
  * Stretches along the outer wall are not drawn: the lines are open and end on the outer wall, or one closed loop when the district does not touch it.
  * Lines are simplified and smoothed into gentle bends; points that stray outside `ok` are pulled toward the cells' centre.
  */
-export function districtWall(m: Mesh, cells: number[], inside: Uint8Array, ok: (p: Pt) => boolean, outer: Pt[]): WallLine[] {
-  const comp = largest(m, cells), set = new Set(comp);
+export function districtWall(m: Mesh, cells: number[], inside: Uint8Array, ok: (p: Pt) => boolean, outer: Pt[], keep: number[] = []): WallLine[] {
+  return largest(m, cells, keep).flatMap((run) => runWall(m, run, inside, ok, outer));
+}
+
+function runWall(m: Mesh, comp: number[], inside: Uint8Array, ok: (p: Pt) => boolean, outer: Pt[]): WallLine[] {
+  const set = new Set(comp);
   const lines = chain(edgeSegs(m, (p, q) => set.has(p) !== set.has(q) && !!inside[set.has(p) ? q : p]).map(({ seg }) => seg));
   const centre: Pt = [mean(comp.map((i) => m.pts[i][0])), mean(comp.map((i) => m.pts[i][1]))];
   const pull = (p: Pt): Pt => {

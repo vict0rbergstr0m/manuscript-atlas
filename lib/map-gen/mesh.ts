@@ -1,5 +1,6 @@
 import { Delaunay } from "d3-delaunay";
 import { H, W, type Pt } from "./geometry";
+import { Heap } from "./heap";
 import { rng } from "./noise";
 
 export type Mesh = {
@@ -69,3 +70,18 @@ export function edgeSegs(mesh: Mesh, differs: (p: number, q: number) => boolean)
 
 /** Voronoi edges that separate water cells from land cells. */
 export const coastSegs = (mesh: Mesh, water: Uint8Array) => edgeSegs(mesh, (p, q) => water[p] !== water[q]).map(({ seg }) => seg);
+
+/** The cheapest way from cell `from` to every cell it can reach over `ok` cells, as a distance (Infinity where it cannot) and the cell before each on its way back. `cost` scales a step into a cell. */
+export function cheapest(mesh: Mesh, from: number, ok: (i: number) => boolean, cost: (i: number) => number = () => 1) {
+  const D = new Float64Array(mesh.n).fill(Infinity), pv = new Int32Array(mesh.n).fill(-1), q = new Heap();
+  D[from] = 0; q.push(0, from);
+  while (q.size) {
+    const u = q.pop();
+    for (const v of mesh.nb[u]) {
+      if (!ok(v)) continue;
+      const nd = D[u] + Math.hypot(mesh.pts[v][0] - mesh.pts[u][0], mesh.pts[v][1] - mesh.pts[u][1]) * cost(v);
+      if (nd < D[v]) { D[v] = nd; pv[v] = u; q.push(nd, v); }
+    }
+  }
+  return { D, pv };
+}

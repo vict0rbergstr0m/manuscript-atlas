@@ -483,7 +483,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }
 
   const reachDefault = selected && defaultReach[selected.type as keyof typeof defaultReach];
-  const reachPx = reachDefault === undefined ? 0 : (reachDraft ?? selected?.reach ?? reachDefault) * 10;
+  // A district in its city's view has a size of its own, none until it is set; the circle is in the city's px.
+  const reachPx = city && selected?.type === "district" ? (reachDraft ?? selected.reach ?? 0) * 10 * city.zoom : reachDefault === undefined ? 0 : (reachDraft ?? selected?.reach ?? reachDefault) * 10;
   // Screen pixels per sheet pixel. Handles shrink as the map grows.
   const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12);
   const symbolScale = iconScale(camera.zoom, iconSize);

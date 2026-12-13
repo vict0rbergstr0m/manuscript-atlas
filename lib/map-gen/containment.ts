@@ -6,7 +6,7 @@ import type { PlaceType } from "../schema/place-types";
 import type { MapInput } from "./types";
 import { isSizedSettlement } from "../schema/settlement";
 
-/** Where a place with a parent may be dropped: the parent's walls, or a circle around it. Sheet px; null if unconstrained, as for children of a realm or region, which shape its land instead. */
+/** Where a place with a parent may be dropped: the ground its city may grow to (for a place in a city or one of its districts), or a circle around the parent. Sheet px; null if unconstrained, as for children of a realm or region, which shape its land instead. */
 export function allowedArea(input: MapInput, placeId: string): Area | null {
   const tree = buildTree(input.places);
   const lay = layout(input), anc = tree.ancestors(placeId).find((a) => lay.pos.has(a) && !isTerritory(tree.byId.get(a)!.type));
@@ -14,9 +14,11 @@ export function allowedArea(input: MapInput, placeId: string): Area | null {
   // The hull is rebuilt without the place and what is inside it, or it would stretch to wherever it is dropped.
   const exclude = new Set([placeId, ...tree.descendants(placeId)]);
   const parent = tree.byId.get(anc)!;
-  if (isSizedSettlement(parent.type)) {
+  // A place inside a district may stand anywhere in the city that holds the district, and the district grows to it; a settlement's own children may go as far as it can grow.
+  const home = isSizedSettlement(parent.type) ? anc : parent.type === "district" ? tree.ancestors(placeId).find((a) => lay.pos.has(a) && isSizedSettlement(tree.byId.get(a)!.type)) : undefined;
+  if (home !== undefined) {
     const without = { ...input, places: input.places.filter(({ id }) => !exclude.has(id)) };
-    const footprint = solveWorld(without).footprints.get(anc);
+    const footprint = solveWorld(without).capFootprints.get(home)?.();
     return { kind: "polygon", points: footprint?.outline ?? [], holes: footprint?.holes };
   }
   return areaOf(tree, lay.pos, anc, lay.H, exclude, true);

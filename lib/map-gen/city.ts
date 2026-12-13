@@ -5,7 +5,7 @@ import { districtSize, keepOnSheet } from "./labels";
 import { poles } from "./polylabel";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
-import { cellsPath, cellsWhere, coastSegs, edgeSegs, makeMesh } from "./mesh";
+import { cellsPath, cellsWhere, cheapest, coastSegs, edgeSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
@@ -407,20 +407,63 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     });
     region_[i] = b;
   }
-  // a walled district claims the cells inside its own blobs, then closes a wall around its largest run of cells
-  const innerWalls: CityMap["innerWalls"] = [];
-  dseeds.forEach((d, k) => {
-    if (!d.p?.walled) return;
-    for (const blob of (lay.byId.get(d.p.id)?.blobs ?? []).filter((b) => b.r > 0)) {
-      const [bx, by] = toV(blob.x, blob.y);
-      for (let i = 0; i < n; i++) if (inside[i] && Math.hypot(pts[i][0] - bx, pts[i][1] - by) < blob.r * Z) region_[i] = k;
+  // Every district claims ground before the split above has its say: the places placed in it first (their cells and a corridor to the seed), then its own reach and blobs. A cell two claim at the same rank goes to the nearer seed.
+  const indexOf = new Map(dseeds.flatMap((d, k) => d.p ? [[d.p.id, k] as const] : []));
+  const rank = new Uint8Array(n).fill(9), keep: number[][] = dseeds.map(() => []), held: string[][] = dseeds.map(() => []);
+  const seedAway = (i: number, k: number) => Math.hypot(pts[i][0] - dseeds[k].x, pts[i][1] - dseeds[k].y);
+  const take = (i: number, k: number, by: number) => {
+    if (!inside[i] || by > rank[i] || (by === rank[i] && region_[i] !== k && seedAway(i, k) >= seedAway(i, region_[i]))) return;
+    rank[i] = by; region_[i] = k;
+  };
+  const plain = Int16Array.from(region_);
+  const nearestDistrict = (id: string) => lay.tree.ancestors(id).map((a) => indexOf.get(a)).find((k) => k !== undefined);
+  const mine = dseeds.map((d, k) => !d.p ? [] : kids.flatMap((kid) => {
+    if (kid.type === "room" || !lay.byId.has(kid.id) || !stable.has(kid.id) || nearestDistrict(kid.id) !== k) return [];
+    const plan = plans.find((q) => q.id === kid.id), at: Pt = plan ? [plan.x, plan.y] : stable.get(kid.id)!;
+    return [{ id: kid.id, at, r: kid.type === "district" ? 0 : Math.max(14, plan?.r ?? 0), district: kid.type === "district" }];
+  }));
+  // ranks, strongest first: the cell a place stands in, the corridor that joins it to its district's seed (round the places of others), the ground round the place, then the blobs
+  mine.forEach((list, k) => list.forEach((child) => {
+    if (child.district) return;
+    for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - child.at[0], pts[i][1] - child.at[1]) < child.r) take(i, k, 2);
+    take(del.find(...child.at), k, 0);
+  }));
+  const way = dseeds.map((d, k) => {
+    if (!mine[k].length) return undefined;
+    const from = del.find(d.x, d.y), { D, pv } = cheapest(m, from, (i) => !!inside[i], (i) => (water[i] ? 8 : 1) * (rank[i] === 0 && region_[i] !== k ? 12 : 1));
+    return { from, D, pv, cells: [] as number[] };
+  });
+  mine.forEach((list, k) => {
+    const w = way[k];
+    if (!w) return;
+    for (const child of list) {
+      // the nearest cell of the ground the seed can reach, as the spot itself may stand between cells
+      let cell = del.find(...child.at), off = Infinity;
+      if (!Number.isFinite(w.D[cell])) for (let i = 0; i < n; i++) { const away = Math.hypot(pts[i][0] - child.at[0], pts[i][1] - child.at[1]); if (Number.isFinite(w.D[i]) && away < off) { off = away; cell = i; } }
+      keep[k].push(cell);
+      if (child.district) continue;
+      if (plain[cell] !== k) held[k].push(child.id);
+      take(cell, k, 0);
+      for (let u = cell; u !== -1 && u !== w.from; u = w.pv[u]) w.cells.push(u);
     }
   });
+  way.forEach((w, k) => w?.cells.forEach((u) => take(u, k, 1)));
+  dseeds.forEach((d, k) => {
+    // a blob is a circle; the district's own reach is the first, round its seed
+    (lay.byId.get(d.p?.id ?? "")?.blobs ?? []).forEach((blob, index) => {
+      if (blob.r <= 0) return;
+      const [bx, by] = index ? toV(blob.x, blob.y) : [d.x, d.y];
+      for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - bx, pts[i][1] - by) < blob.r * Z) take(i, k, 3);
+    });
+  });
+  // a walled district closes a wall round its ground and the ground of the districts inside it
+  const innerWalls: CityMap["innerWalls"] = [];
   dseeds.forEach((d, k) => {
     if (!d.p?.walled) return;
     const ok = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
     const streets = gates.flatMap((g) => g.street ? [g.street] : []);
-    for (const { points, closed } of districtWall(m, cellsWhere(n, (i) => region_[i] === k), inside, ok, wall)) {
+    const family = new Set([k, ...dseeds.flatMap((o, j) => o.p && lay.tree.ancestors(o.p.id).includes(d.p!.id) ? [j] : [])]);
+    for (const { points, closed } of districtWall(m, cellsWhere(n, (i) => family.has(region_[i])), inside, ok, wall, [...family].flatMap((j) => keep[j]))) {
       const doors = wallGates(points, closed, streets);
       innerWalls.push({ id: d.p.id, points: points.map(round1), closed, gates: doors, towers: wallTowers(points, closed, doors) });
     }
@@ -721,7 +764,10 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   else if (spill) rule(`${c.name} spills out beyond its wall: ${many ? "ribbons of houses reach far along the roads, with fields in strips between them" : "a few houses string out along the roads, with fields in strips beyond"}.`);
   const nd = dseeds.length - 1;
   rule(nd ? `${nd} district${nd > 1 ? "s" : ""} split the ground inside the walls; wider streets mark where they meet.` : `No districts yet. Add one here and ${c.name} splits along it.`);
-  if (innerWalls.length) rule(`${innerWalls.map((w) => lay.tree.byId.get(w.id)!.name).join(", ")} ${innerWalls.length > 1 ? "have their own walls" : "has its own wall"} inside the city, with a gate where a main street crosses.`);
+  dseeds.forEach((d, k) => {
+    if (d.p && held[k].length) rule(`${d.p.name} reaches out to hold ${held[k].length > 2 ? `${lay.tree.byId.get(held[k][0])!.name} and ${held[k].length - 1} more` : held[k].map((id) => lay.tree.byId.get(id)!.name).join(" and ")}, so its ground${d.p.walled ? " and wall wrap" : " wraps"} ${held[k].length > 1 ? "them" : "it"}.`);
+  });
+  if (innerWalls.length) rule(`${[...new Set(innerWalls.map((w) => lay.tree.byId.get(w.id)!.name))].join(", ")} ${new Set(innerWalls.map((w) => w.id)).size > 1 ? "have their own walls" : "has its own wall"} inside the city, with a gate where a main street crosses.`);
   if (mode === "river") rule(madeRiver ? `A river was cut across ${c.name}: ${rivers.at(-1)!.width} px wide, winding through the footprint, with quays along its banks and the market square on one side.` : `${c.name} stands on a world river, drawn wider and walled in with quays.`);
   if (shore) rule(`${c.name} lies on a ${shore.kind === "coast" ? "sea coast" : "lake shore"} to the ${["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][Math.round((((bearing * 180) / Math.PI + 360) % 360) / 45) % 8]}${design.waterSide ? "" : " (toward the nearest water)"}: the wall runs along the shore, quays and piers line it, and a road that meets the water ends at the quay.`);
   if (harbourDock) rule(`No harbour was placed, so a small quay with two piers stands on the shore nearest the market square.`);

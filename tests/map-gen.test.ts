@@ -510,7 +510,11 @@ describe("map-gen containment", () => {
     const area = allowedArea(inp, "inn")!;
     expect(area.kind).toBe("polygon");
     if (area.kind !== "polygon") return;
-    expect(area.points).toEqual(solveWorld(withoutInn).lay.hulls.get("vell"));
+    // the ground the city may grow to, which holds its present outline
+    const solved = solveWorld(withoutInn), cap = solved.capFootprints.get("vell")!();
+    expect(area.points).toEqual(cap.outline);
+    expect(cap.area).toBeGreaterThan(solved.footprints.get("vell")!.area * 2);
+    expect(solved.lay.hulls.get("vell")!.every(([x, y]) => cap.has(x, y) || nearestOnOutline(cap.outline, x, y).d < 3)).toBe(true);
   });
 
   it("offers the nearby city or town to a parentless drop", () => {
