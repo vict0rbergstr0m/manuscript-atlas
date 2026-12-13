@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { activeManuscript } from "./manuscript";
 import { ManuscriptEditError, saveManuscriptEdit, type ManuscriptChange } from "./manuscript-edits";
+import { isLayered, projectRevision, readProjectFiles } from "./project-files";
 
 export const selectionSchema = z.object({
   manuscript: z.string().min(1),
@@ -32,7 +33,10 @@ export async function applyEdit(selection: z.infer<typeof selectionSchema>, chan
 
   try {
     const id = await saveManuscriptEdit(active.sourcePath, selection.revision, change);
-    return Response.json({ saved: true, id });
+    // The page only learns the new revision when it reloads; the next edit may come sooner.
+    const files = await readProjectFiles(active.sourcePath);
+    const revision = projectRevision(files, isLayered(files, JSON.parse(files.master)));
+    return Response.json({ saved: true, id, revision });
   } catch (error) {
     if (error instanceof ManuscriptEditError) return editError(error.message, 409);
     console.error("Could not save manuscript edit", error);

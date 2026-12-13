@@ -192,3 +192,19 @@ describe("what a save accepts", () => {
     expect((await send({ placeId: "map-a", parent: "" })).status).toBe(400);
   });
 });
+
+describe("latest revision", () => {
+  it("follows the chain of own saves and stops on a loop", async () => {
+    const { latestRevision, rememberRevision } = await import("../app/use-manuscript-edit");
+    expect(latestRevision("r0")).toBe("r0");
+    rememberRevision("r0", "r1");
+    rememberRevision("r1", "r2");
+    // A page still holding r0 or r1 sends the newest revision our own saves made.
+    expect(latestRevision("r0")).toBe("r2");
+    expect(latestRevision("r1")).toBe("r2");
+    // A revision we never saw is sent as it is, so changes made elsewhere still conflict.
+    expect(latestRevision("x")).toBe("x");
+    rememberRevision("r2", "r0");
+    expect(["r0", "r1", "r2"]).toContain(latestRevision("r0"));
+  });
+});
