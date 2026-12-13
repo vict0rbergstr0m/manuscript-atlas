@@ -1,10 +1,14 @@
 "use client";
 
-import { cityPlan, planKeys, type CityPlanValues, type SettlementSettings } from "../../lib/schema/settlement";
+import { cityPlan, planKeys, type CityPlanValues, type SettlementSettings, type WaterSide } from "../../lib/schema/settlement";
 
 const streets = [["organic", "Organic"], ["grid", "Grid"], ["radial", "Radial"], ["mixed", "Mixed"]] as const;
 const walls = [["auto", "Automatic"], ["none", "None"], ["palisade", "Palisade"], ["stone", "Stone"], ["double", "Double"]] as const;
 const outskirts = [["auto", "Auto"], ["none", "None"], ["some", "Some"], ["many", "Many"]] as const;
+const waters = [["auto", "Auto"], ["river", "River"], ["coast", "Coast"], ["lake", "Lake"], ["none", "None"]] as const;
+/** The compass, row by row; the middle is the city. */
+const compass: (readonly [WaterSide, string] | null)[] = [["nw", "↖"], ["n", "↑"], ["ne", "↗"], ["w", "←"], null, ["e", "→"], ["sw", "↙"], ["s", "↓"], ["se", "↘"]];
+const sideName: Record<WaterSide, string> = { n: "north", ne: "north-east", e: "east", se: "south-east", s: "south", sw: "south-west", w: "west", nw: "north-west" };
 const label = <T extends string>(list: readonly (readonly [T, string])[], value: T) => list.find(([key]) => key === value)?.[1] ?? value;
 
 /** A number that steps up from automatic and drops back to it below the lowest value. */
@@ -26,7 +30,8 @@ export function CityPlanControls({ values, disabled, onSave }: { values: CityPla
   const plan = cityPlan(values), set = planKeys.filter((key) => values[key] !== undefined);
   if (!onSave) {
     const parts = [plan.streets !== "organic" && `${label(streets, plan.streets)} streets`, plan.mainStreets !== undefined && `${plan.mainStreets} main streets`, plan.wall !== "auto" && `${label(walls, plan.wall)} wall`,
-      values.gates !== undefined && `${values.gates} gates`, plan.outskirts !== "auto" && `${label(outskirts, plan.outskirts)} outskirts`].filter(Boolean);
+      values.gates !== undefined && `${values.gates} gates`, plan.outskirts !== "auto" && `${label(outskirts, plan.outskirts)} outskirts`,
+      plan.water !== "auto" && (plan.water === "coast" || plan.water === "lake" ? `${label(waters, plan.water)}${plan.waterSide ? ` to the ${sideName[plan.waterSide]}` : ""}` : `${label(waters, plan.water)} water`)].filter(Boolean);
     return parts.length ? <p>{parts.join(" · ")}</p> : null;
   }
   return (
@@ -45,6 +50,15 @@ export function CityPlanControls({ values, disabled, onSave }: { values: CityPla
       <div role="group" aria-label="Outskirts"><span className="map-plan-label">Outskirts</span>
         <div className="map-segments">{outskirts.map(([key, text]) => <button key={key} type="button" className="map-control" aria-pressed={plan.outskirts === key} onClick={() => plan.outskirts !== key && void onSave({ outskirts: key })}>{text}</button>)}</div>
         <p className="muted small">Houses and farm fields outside the wall.</p>
+      </div>
+      <div role="group" aria-label="Water"><span className="map-plan-label">Water</span>
+        <div className="map-segments">{waters.map(([key, text]) => <button key={key} type="button" className="map-control" aria-pressed={plan.water === key} onClick={() => plan.water !== key && void onSave({ water: key })}>{text}</button>)}</div>
+        {(plan.water === "coast" || plan.water === "lake") && <div className="map-compass" role="group" aria-label="Side of the water">
+          {compass.map((entry, index) => entry
+            ? <button key={entry[0]} type="button" className="map-control" title={`Water to the ${sideName[entry[0]]}`} aria-label={`Water to the ${sideName[entry[0]]}`} aria-pressed={plan.waterSide === entry[0]} onClick={() => void onSave({ waterSide: plan.waterSide === entry[0] ? null : entry[0] })}>{entry[1]}</button>
+            : <span key={index} aria-hidden="true">city</span>)}
+        </div>}
+        <p className="muted small">{plan.water === "river" ? "A river through the city, bridged where streets cross it." : plan.water === "none" ? "Leaves the world's water out of the city view." : plan.water === "auto" ? "The world's own water, if any." : plan.waterSide ? "Press the side again to go back to automatic." : "Automatic side: toward the nearest water, else south."}</p>
       </div>
       <button type="button" className="map-control" disabled={!set.length}
         onClick={() => void onSave(Object.fromEntries(set.map((key) => [key, null])))}>Reset city settings</button>

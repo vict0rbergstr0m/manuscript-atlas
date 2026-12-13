@@ -9,6 +9,7 @@ import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
 import { axisOf, offsetOutline, polyLineDist, rayHit, reachFn, turn } from "./city-plan";
+import { beside, bridgeSpots, dryRuns, makeRiver, makeShore, resample, runsWhere, sideAngle } from "./city-water";
 import { buildLandmark, footprint as landmarkFootprint, landmarkRadius } from "./landmark";
 import type { CityMap, Glyph, Label, Landmark, LogEntry, MapInput, Marker, Spot } from "./types";
 import { districtWall, wallCrosses, wallGates, wallTowers } from "./inner-wall";
@@ -50,12 +51,26 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     e[i] = se / sw + (fbm(pts[i][0] / 70, pts[i][1] / 70, S + 40) - 0.5) * 0.07;
     fw[i] = sf / sw;
   }
+  // water the author chose: none leaves the world's water out, a coast or lake is cut in below
+  const mode = design.water;
+  if (mode === "none") for (let i = 0; i < n; i++) if (e[i] < 0) e[i] = 0.01;
   const kids = lay.tree.descendants(c.id)
     .map((id) => lay.tree.byId.get(id))
     .filter((p): p is NonNullable<typeof p> => !!p && !p.hidden && (isInner(p.type) || p.type === "castle"));
   const walled = design.wall === "none" ? false : design.wall === "auto" ? lay.hulls.has(c.id) : hull.length > 0;
   // A castle has no ground of its own on the world map: the town round it is an oval about its keep.
-  const wall = isCastle ? Array.from({ length: 40 }, (_, k): Pt => [W / 2 + Math.cos((k / 40) * Math.PI * 2) * 330, H / 2 + Math.sin((k / 40) * Math.PI * 2) * 235]) : hull.map((p) => toV(...p)), wallRegion = region(wall);
+  const rawWall = isCastle ? Array.from({ length: 40 }, (_, k): Pt => [W / 2 + Math.cos((k / 40) * Math.PI * 2) * 330, H / 2 + Math.sin((k / 40) * Math.PI * 2) * 235]) : hull.map((p) => toV(...p));
+  // A coast or lake lies on the side asked for, or toward the world's nearest water, else south; the wall is drawn along its shore.
+  function shoreBearing() {
+    let wx = 0, wy = 0, wets = 0;
+    for (let i = 0; i < n; i++) if (e[i] < 0 && Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 520) { wx += pts[i][0] - ctr[0]; wy += pts[i][1] - ctr[1]; wets++; }
+    return design.waterSide ? sideAngle[design.waterSide] : wets > 3 ? Math.atan2(wy, wx) : Math.PI / 2;
+  }
+  const bearing = mode === "coast" || mode === "lake" ? shoreBearing() : 0, shore = mode === "coast" || mode === "lake" ? makeShore(mode, ctr, bearing, Math.max(70, reachFn(rawWall, ctr)(bearing) * 0.7), S + idNum(c.id)) : null;
+  const bank = design.wall === "double" ? 15 : 7;
+  const wall = shore ? resample(rawWall, 9).map((p) => shore.dry(p, bank)) : rawWall, wallRegion = region(wall);
+  const shownWater = Uint8Array.from(e, (v, i) => (v < 0 && !shore?.wet(pts[i], 28) ? 1 : 0));
+  if (shore) for (let i = 0; i < n; i++) if (shore.wet(pts[i], 3)) e[i] = Math.min(e[i], -0.05);
   const sizes = new Map(input.places.map((place) => [place.id, place.reach]));
   const cityAuto: Record<string, { x: number; y: number }> = {};
   const stable: Map<string, Pt> = new Map();
@@ -115,6 +130,19 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
 
   // rivers and roads carried over from the world map
   const rivers = world.rivers.map((r) => ({ points: r.points.map((p) => toV(...p)), width: Math.min(24, r.width * Z * 1.3) }));
+  if (mode === "none") rivers.length = 0;
+  let madeRiver = false;
+  if (mode === "river") {
+    // along a world river that passes near, else a channel of its own across the footprint, crossing the main road
+    const near = rivers.filter((r) => r.points.some((p, k) => k && segDist(ctr[0], ctr[1], ...r.points[k - 1], ...p) < 150));
+    for (const r of near) r.width = Math.max(r.width, 10);
+    if (!near.length) {
+      const road = world.roads.find((r) => r.fromId === c.id || r.toId === c.id), line = road ? (road.fromId === c.id ? road.points : [...road.points].reverse()).map((p) => toV(...p)) : [], q = line[Math.min(2, line.length - 1)];
+      const seed = S + idNum(c.id), turn_ = q && Math.hypot(q[0] - ctr[0], q[1] - ctr[1]) > 1 ? Math.atan2(q[1] - ctr[1], q[0] - ctr[0]) + Math.PI / 2 + (hash2(seed, 3, 66) - 0.5) * 0.6 : hash2(seed, 4, 66) * Math.PI;
+      rivers.push(makeRiver(ctr, turn_, (hash2(seed, 5, 66) < 0.5 ? -1 : 1) * (36 + hash2(seed, 6, 66) * 34), seed, [W, H]));
+      madeRiver = true;
+    }
+  }
   const onRiver = new Uint8Array(n);
   for (const r of rivers) {
     const xs = r.points.map((p) => p[0]), ys = r.points.map((p) => p[1]);
@@ -134,10 +162,18 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     if (g) gates.push({ x: f1(g[0]), y: f1(g[1]), angle: f1((Math.atan2(g[1] - ctr[1], g[0] - ctr[0]) * 180) / Math.PI), toId: r.fromId === c.id ? r.toId : r.fromId });
   }
 
+  if (shore) {
+    // a road ends where it meets the water; a gate on the shore is a quay gate
+    const cut = roads.flatMap((r) => dryRuns(r.points, (p) => shore.wet(p, 1)).map((points) => (points === r.points ? r : { ...r, points, junctionIndex: undefined })));
+    roads.splice(0, roads.length, ...cut);
+  }
   // The author's plan: more gates than the roads give, each with a short road outward, and a turn for a grid.
   const roadGn = gates.length, deg = (a: number) => (a * 180) / Math.PI, angleOf = (g: { x: number; y: number }) => Math.atan2(g.y - ctr[1], g.x - ctr[0]);
   const custom = design.streets === "grid" || design.streets === "radial", mixed = design.streets === "mixed";
-  const dry = (p: Pt) => { const k = del.find(p[0], p[1]); return !water[k] && !onRiver[k]; };
+  const inRiver = (p: Pt, gap = 3) => rivers.some(({ points, width }) => points.some((q, k) => k && segDist(p[0], p[1], ...points[k - 1], ...q) < width / 2 + gap));
+  /** Water the author chose: the shore, and the river's channel. */
+  const wetAt = (p: Pt) => mode !== "auto" && (!!shore?.wet(p, 2) || inRiver(p));
+  const dry = (p: Pt) => { const k = del.find(p[0], p[1]); return !water[k] && !onRiver[k] && !wetAt(p); };
   const lengthOf = (line: Pt[]) => line.reduce((sum, p, k) => sum + (k ? Math.hypot(p[0] - line[k - 1][0], p[1] - line[k - 1][1]) : 0), 0);
   const longest = gates.reduce<{ g: typeof gates[number]; len: number } | null>((best, g) => {
     const len = Math.max(0, ...roads.filter((r) => (r.fromId === c.id ? r.toId : r.fromId) === g.toId && (r.fromId === c.id || r.toId === c.id)).map((r) => lengthOf(r.points)));
@@ -177,6 +213,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   }
   const reach = custom || mixed ? reachFn(wall, ctr) : () => 0;
 
+  const waterEdge = shore;
   // landmarks claim ground of their own: a gate snaps to the wall, a harbour to the water
   type Plan = { id: string; kind: LandmarkType; x: number; y: number; r: number; angle: number; dock?: boolean; area: Pt[]; zone: ReturnType<typeof region> };
   const plans: Plan[] = [];
@@ -208,7 +245,11 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     } else if (k.type === "harbour") {
       // the nearest shore: a sea or lake cell beside a dry one, or the bank of a river
       let best = Infinity, shore: Pt | undefined, toward = 0;
-      for (let i = 0; i < n; i++) {
+      if (waterEdge) {
+        const edge = waterEdge.nearest(at), t = waterEdge.dry(edge.at, 3);
+        best = edge.d; shore = t; toward = (edge.toward * 180) / Math.PI;
+      }
+      else for (let i = 0; i < n; i++) {
         if (water[i] || !nb[i].some((j) => water[j])) continue;
         const d = Math.hypot(pts[i][0] - at[0], pts[i][1] - at[1]);
         if (d >= best) continue;
@@ -283,6 +324,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   /** Stretches of main street that lie along grid lines: the blocks beside them stand back further. */
   const aligned: [Pt, Pt][] = [];
   const bridges: Spot[] = [];
+  let harbourDock = false;
   /** A main street laid straight (radial) or along the grid, or null where it would cross open water. */
   function laidRoute(g: typeof gates[number], end: Pt): Pt[] | null {
     const from: Pt = [g.x, g.y];
@@ -389,7 +431,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
 
   // open land outside the walls is farmed
   const fields: CityMap["fields"] = [];
-  const doubled = walled && design.wall === "double", outerWall = doubled ? offsetOutline(wall, 12) : [];
+  const doubled = walled && design.wall === "double", outerWall = doubled ? offsetOutline(wall, 12).map((p) => shore?.dry(p, 2) ?? p) : [];
   for (let i = 0; i < n && design.outskirts === "auto"; i++) {
     if (inside[i] || water[i] || onRiver[i] || taken[i] || fw[i] > 0.28 || e[i] > 0.55) continue;
     const d = Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]);
@@ -400,7 +442,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
 
   // piers along water near the walls
   const piers: Spot[] = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n && !shore; i++) {
     if (water[i] || taken[i]) continue;
     const d = Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]);
     if (!inside[i] && d > 260) continue;
@@ -420,7 +462,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     if (Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 34) continue;
     if (mixed && !core(pts[i], i)) continue;
     const edge = nb[i].some((j) => region_[j] !== region_[i] && region_[j] >= 0), outer = nb[i].some((j) => !inside[j]);
-    if (m.poly[i].some((point) => !wallRegion.has(...point) || (footprint && !footprint.has(...toWd(...point))))) continue;
+    if (m.poly[i].some((point) => !wallRegion.has(...point) || (footprint && !footprint.has(...toWd(...point))) || wetAt(point))) continue;
     const density = world.settlements[c.id]?.density ?? 10000;
     if (hash2(i, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(m.poly[i], 4).pts.map(round1)); continue; }
     const sh = shrink(m.poly[i], edge ? 6 : 3);
@@ -475,9 +517,13 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     for (const s of rings) {
       let run: Pt[] = [];
       const flush = () => { if (run.length > 2) ringLines.push(run.map(round1)); run = []; };
+      let skipped = 0;
       for (let t = 0; t <= 360; t += 3) {
         const p = at((t * Math.PI) / 180, s);
-        if (free(p)) run.push(p); else flush();
+        if (free(p)) { run.push(p); skipped = 0; }
+        // a ring carries on over a river, a bridge joining its two halves
+        else if (run.length && skipped < 5 && mode !== "auto" && !shore?.wet(p, 2) && wallRegion.has(...p) && inRiver(p, 24)) skipped++;
+        else { skipped = 0; flush(); }
       }
       flush();
     }
@@ -502,6 +548,41 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
         }
       }
     });
+  }
+
+  // The author's water: bridges where streets cross rivers, quays along the banks and the shore, and a small harbour where none was placed.
+  const quays: Pt[][] = [];
+  const onSheet = (p: Pt) => p[0] > 3 && p[0] < W - 3 && p[1] > 3 && p[1] < H - 3;
+  const clear = (p: Pt) => wallRegion.has(...p) && !plans.some((q) => q.kind !== "gate" && q.zone.has(...p));
+  if (mode !== "auto" && mode !== "none") {
+    if (rivers.length) {
+      const lattice = custom && design.streets === "grid" || mixed ? [...U.map((u) => [fromLat([u, -700]), fromLat([u, 700])]), ...V.map((v) => [fromLat([-700, v]), fromLat([700, v])])] : [];
+      bridges.splice(0, bridges.length, ...bridgeSpots(rivers, [
+        ...gates.flatMap((g) => g.street ? [{ line: g.street, merge: 24, keep: onSheet }] : []),
+        ...ringLines.map((line) => ({ line, merge: 24, keep: onSheet })),
+        ...roads.map((r) => ({ line: r.points, merge: 24, keep: (p: Pt) => onSheet(p) && !wallRegion.has(...p) })),
+        ...lattice.map((line) => ({ line, merge: 56, keep: (p: Pt) => clear(p) && (!mixed || !core(p, del.find(p[0], p[1]))) })),
+      ]));
+    }
+    if (mode === "river") for (const r of rivers) for (const side of [1, -1]) for (const run of runsWhere(beside(r.points, side * (r.width / 2 + 1.5)), clear)) quays.push(run.map(round1));
+    if (shore) {
+      for (const run of runsWhere(shore.line, (p) => wallRegion.has(...shore.dry(p, bank + 3)))) {
+        quays.push(run.map((p) => round1(shore.dry(p, 3))));
+        // piers stand out from the quay at uneven spacing
+        run.forEach((p, k) => {
+          if (k % 4 !== 2 || hash2(Math.round(p[0]), Math.round(p[1]), S + 9) < 0.4) return;
+          const q = shore.dry(p, 1);
+          piers.push({ x: f1(q[0]), y: f1(q[1]), angle: f1((shore.nearest(p).toward * 180) / Math.PI), scale: Math.round((0.8 + hash2(k, Math.round(p[0]), S + 10) * 0.5) * 100) / 100 });
+        });
+      }
+      if (!plans.some((p) => p.kind === "harbour")) {
+        // a small quay with a pier or two where the shore comes nearest the market square
+        const k = shore.line.indexOf(shore.nearest(ctr).at), len = shore.line.length, at = (o: number) => shore.line[Math.max(0, Math.min(len - 1, shore.closed ? (k + o + len) % len : k + o))];
+        quays.push([-3, -2, -1, 0, 1, 2, 3].map((o) => round1(shore.dry(at(o), 9))));
+        for (const o of [-2, 2]) piers.push({ x: f1(shore.dry(at(o), 1)[0]), y: f1(shore.dry(at(o), 1)[1]), angle: f1((shore.nearest(at(o)).toward * 180) / Math.PI), scale: 1.3 });
+        harbourDock = true;
+      }
+    }
   }
 
   // suburbs along roads outside the walls, trees and peaks beyond
@@ -631,6 +712,10 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   const nd = dseeds.length - 1;
   rule(nd ? `${nd} district${nd > 1 ? "s" : ""} split the ground inside the walls; wider streets mark where they meet.` : `No districts yet. Add one here and ${c.name} splits along it.`);
   if (innerWalls.length) rule(`${innerWalls.map((w) => lay.tree.byId.get(w.id)!.name).join(", ")} ${innerWalls.length > 1 ? "have their own walls" : "has its own wall"} inside the city, with a gate where a main street crosses.`);
+  if (mode === "river") rule(madeRiver ? `A river was cut across ${c.name}: ${rivers.at(-1)!.width} px wide, winding through the footprint, with quays along its banks and the market square on one side.` : `${c.name} stands on a world river, drawn wider and walled in with quays.`);
+  if (shore) rule(`${c.name} lies on a ${shore.kind === "coast" ? "sea coast" : "lake shore"} to the ${["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][Math.round((((bearing * 180) / Math.PI + 360) % 360) / 45) % 8]}${design.waterSide ? "" : " (toward the nearest water)"}: the wall runs along the shore, quays and piers line it, and a road that meets the water ends at the quay.`);
+  if (harbourDock) rule(`No harbour was placed, so a small quay with two piers stands on the shore nearest the market square.`);
+  if (mode === "none") rule(`${c.name} is drawn without water: seas, lakes and rivers of the world are left out of its view.`);
   if (bridges.length) rule(`A river runs through ${c.name}, and the main streets cross it on ${bridges.length} bridge${bridges.length > 1 ? "s" : ""}.`);
   if (piers.length) rule(`${c.name} meets the water, so piers line the waterfront.`);
   if (fields.length) rule("Open land outside the settlement is farmed.");
@@ -650,6 +735,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   if (other.length) rule(`${other.map((k) => k.name).join(", ")} ${other.length > 1 ? "stand where you placed them" : "stands where you placed it"}; move them here or on the world map.`);
 
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
+  const fillPath = (points: Pt[]) => `M${points.map(([x, y]) => `${f1(x)},${f1(y)}`).join("L")}Z`;
   const outerGates = doubled ? gates.map((g): Spot => { const a = outward([g.x, g.y]); return { x: f1(g.x + Math.cos((a * Math.PI) / 180) * 12), y: f1(g.y + Math.sin((a * Math.PI) / 180) * 12), angle: a }; }) : [];
   const drawn: NonNullable<CityMap["plan"]> = {
     ...(design.streets !== "organic" ? { streets: design.streets } : {}),
@@ -661,12 +747,13 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   return {
     width: W, height: H,
     center: { x: c.x / 10, y: (c.y * 100) / lay.H }, zoom: Z, ky: lay.H / H,
-    areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!water[i]) },
+    areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!shownWater[i]) + (shore?.kind === "coast" ? fillPath(shore.fill) : ""), ...(shore?.kind === "lake" ? { lake: fillPath(shore.fill) } : {}) },
     fields,
-    coast: coastLines(chain(coastSegs(m, water))),
+    coast: [...coastLines(chain(coastSegs(m, shownWater))), ...(shore ? [{ points: shore.line.map(round1), closed: shore.closed }] : [])],
     rivers: rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })),
     roads: roads.map((r) => ({ ...r, points: r.points.map(round1) })),
     piers,
+    ...(mode === "river" || shore ? { water: { mode: mode as "river" | "coast" | "lake", quays } } : {}),
     wall: wall.map(round1), holes: (footprint?.holes ?? []).map((hole) => hole.map((p) => toV(...p))), walled,
     towers: walled && design.wall !== "palisade" ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),

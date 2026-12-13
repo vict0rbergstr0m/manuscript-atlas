@@ -23,20 +23,25 @@ const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { landmark: L
 const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
   const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   const wall = curve.closed(city.wall);
+  const rivers = city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />);
   return (
     <>
       {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
       {city.fields.map(({ points, pattern }, index) => <path key={index} className="fld" fill={`url(#fld${pattern})`} d={polys([points])} />)}
       <path className="water" d={city.areas.water} />
+      {city.areas.lake && <path className="water lake" d={city.areas.lake} />}
       <path className="sh1" d={coast} />
       <path className="sh2" d={coast} />
-      {city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
+      {!city.water && rivers}
       <path className="coast" d={coast} />
       {city.roads.map(({ points, junctionIndex }, index) => (
         <g key={index}><path className="croadE" d={curve.road(points, junctionIndex)} /><path className="croad" d={curve.road(points, junctionIndex)} /></g>
       ))}
-      {city.piers.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="0" y="-3" width="30" height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
+      {city.piers.map(({ x, y, angle, scale }, index) => <rect key={index} className="pier" x="0" y="-3" width={30 * (scale ?? 1)} height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
       <path className="ground" fillRule="evenodd" d={[city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("")} />
+      {/* water the author chose runs over the ground, through the walls */}
+      {city.water && rivers}
+      {city.water?.quays.map((points, index) => <path key={`quay${index}`} className="wquay" d={curve.open(points)} />)}
       <path className="garden" d={polys(city.gardens)} />
       <path className="blk" d={polys(city.blocks)} />
       <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />
@@ -46,7 +51,14 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
       {city.gates.map(({ street }, index) => street && (
         <g key={index}><path className="croadE" strokeWidth="11" d={curve.basis(street)} /><path className="croad" strokeWidth="8" d={curve.basis(street)} /></g>
       ))}
-      {city.bridges.map(({ x, y, angle }, index) => <rect key={index} className="pier" x="-12" y="-7" width="24" height="14" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
+      {city.bridges.map(({ x, y, angle, scale }, index) => scale === undefined
+        ? <rect key={index} className="pier" x="-12" y="-7" width="24" height="14" transform={`translate(${x} ${y}) rotate(${angle})`} />
+        // an inked deck with a parapet along each side and a post at every corner
+        : <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
+          <rect className="bdeck" x={-12 * scale} y="-6" width={24 * scale} height="12" />
+          <path className="bpara" d={`M${-12 * scale},-6H${12 * scale}M${-12 * scale},6H${12 * scale}`} />
+          <path className="bpost" d={`M${-12 * scale},-8V8M${12 * scale},-8V8`} />
+        </g>)}
       <Glyphs glyphs={city.glyphs} />
       {city.walled && city.plan?.wall === "palisade" && <>
         <path className="cpal" d={wall} />

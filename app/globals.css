@@ -579,6 +579,7 @@ body:has(.map-page) .site-footer { display: none; }
 .map-defs { position: absolute; pointer-events: none; }
 .atlas-sheet .paper { fill: #efe6d2; }
 .atlas-sheet .water { fill: #a9c4c4; stroke: #a9c4c4; stroke-width: .9; }
+.atlas-sheet .water.lake { fill: #b4cdc5; stroke: #b4cdc5; }
 .atlas-sheet .sh1 { fill: none; stroke: #7fa2a4; stroke-width: 12; opacity: .22; stroke-linejoin: round; stroke-linecap: round; }
 .atlas-sheet .sh2 { fill: none; stroke: #6f9597; stroke-width: 5; opacity: .3; stroke-linejoin: round; stroke-linecap: round; }
 .atlas-sheet .coast { fill: none; stroke: #3b2f23; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
@@ -621,6 +622,10 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .lot { fill: none; stroke: #3b2f23; stroke-width: .5; opacity: .55; }
 .atlas-sheet .garden { fill: #93ab72; opacity: .4; }
 .atlas-sheet .fld { stroke: #c2ad80; stroke-width: .7; }
+.atlas-sheet .wquay { fill: none; stroke: #3b2f23; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.atlas-sheet .bdeck { fill: #d6c39b; stroke: none; }
+.atlas-sheet .bpara { fill: none; stroke: #3b2f23; stroke-width: 1.6; }
+.atlas-sheet .bpost { fill: none; stroke: #3b2f23; stroke-width: 2.2; stroke-linecap: round; }
 .atlas-sheet .pier { fill: #d6c39b; stroke: #3b2f23; stroke-width: .9; }
 .atlas-sheet .croadE { fill: none; stroke: #8a6a46; stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .croad { fill: none; stroke: #e3d4b1; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
@@ -720,6 +725,9 @@ body:has(.map-page) .site-footer { display: none; }
 .map-plan-label { display: block; margin-bottom: .25rem; font-size: .84rem; font-weight: 600; }
 .map-segments { display: flex; flex-wrap: wrap; gap: .3rem; }
 .map-segments .map-control { flex: 1 1 auto; min-height: 2.1rem; padding: .2rem .55rem; font-size: .84rem; }
+.map-compass { display: grid; grid-template-columns: repeat(3, 2.4rem); gap: .25rem; margin: .4rem 0 .2rem; align-items: center; justify-items: center; }
+.map-compass .map-control { width: 2.4rem; min-height: 2.1rem; padding: 0; }
+.map-compass span { font-size: .7rem; color: var(--muted, #6b5f50); }
 .map-stepper { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: .35rem; font-size: .84rem; font-weight: 600; }
 .map-stepper > span { display: grid; }
 .map-stepper small { font-weight: 400; }

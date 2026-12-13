@@ -1,7 +1,8 @@
 import { polygonContains } from "d3-polygon";
 import { describe, expect, it, vi } from "vitest";
 import { buildCity, buildWorld, type CityMap, type MapInput } from "../lib/map-gen";
-import { nearestOnOutline } from "../lib/map-gen/geometry";
+import { crossings } from "../lib/map-gen/city-water";
+import { nearestOnOutline, segDist, segX, type Pt } from "../lib/map-gen/geometry";
 import type { CityPlanValues } from "../lib/schema/settlement";
 import { baselineInputs, digest, sample, townInput } from "./city-plan-fixtures";
 
@@ -18,6 +19,8 @@ const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput =>
   return copy;
 };
 const city = (plan: CityPlanValues, seed = 3) => buildCity(planned(townInput(seed), "city", plan), "city")!;
+/** The sample town with a sea lying south of it. */
+const seaTown = (extra: MapInput["places"] = []): MapInput => { const t = townInput(3); t.places.push({ id: "w", name: "Grey Sea", type: "sea", x: 50, y: 62, reach: 10 }, ...extra); return t; };
 const houses = (c: CityMap) => c.glyphs.filter(({ icon }) => icon === "g-house").length;
 /** Segment angles folded to [0, 90) relative to an axis, and how far each is from the nearest axis direction (degrees). */
 const offAxis = (a: [number, number], b: [number, number], axis: number) => {
@@ -34,12 +37,19 @@ describe("a city with no plan", () => {
   it("is the same when every field is set to its default, and adds nothing to the map", () => {
     const plain = buildCity(townInput(3), "city")!;
     expect(city({ streets: "organic", wall: "auto", outskirts: "auto" })).toEqual(plain);
+    // automatic water, and a side that nothing uses, change nothing
+    expect(city({ water: "auto", waterSide: "e" })).toEqual(plain);
+    expect(plain.water).toBeUndefined();
+    expect(plain.areas.lake).toBeUndefined();
+    const sea = seaTown(), seaPlain = buildCity(sea, "city")!;
+    expect(buildCity(planned(sea, "city", { water: "auto", waterSide: "n" }), "city")).toEqual(seaPlain);
+    expect(seaPlain.areas.water.length).toBeGreaterThan(0);
     expect(plain.plan).toBeUndefined();
     expect(plain.gates).toHaveLength(1);
   });
 
   it("is deterministic for every plan", () => {
-    for (const plan of [{ streets: "grid" }, { streets: "radial", mainStreets: 5 }, { streets: "mixed", wall: "double", outskirts: "many" }, { mainStreets: 6, gates: 7, outskirts: "some" }] as CityPlanValues[]) {
+    for (const plan of [{ water: "river" }, { water: "coast", waterSide: "se", wall: "double" }, { water: "lake" }, { water: "none" }, { streets: "grid" }, { streets: "radial", mainStreets: 5 }, { streets: "mixed", wall: "double", outskirts: "many" }, { mainStreets: 6, gates: 7, outskirts: "some" }] as CityPlanValues[]) {
       expect(city(plan)).toEqual(city(plan));
     }
   });
@@ -239,5 +249,182 @@ describe("a plan on a coast", () => {
       expect(c.blocks.length).toBeGreaterThan(10);
       expect(c.gates.length).toBeGreaterThan(0);
     }
+  });
+});
+
+/** The last closed shape of an SVG path, as points. */
+const shape = (d: string): Pt[] => d.split("M").filter(Boolean).at(-1)!.replace("Z", "").split("L").map((p) => p.split(",").map(Number) as Pt);
+const sheet = (p: Pt, c: CityMap) => p[0] > 0 && p[0] < c.width && p[1] > 0 && p[1] < c.height;
+const sides = { n: -90, ne: -45, e: 0, se: 45, s: 90, sw: 135, w: 180, nw: -135 } as const;
+const bazaar = { id: "bazaar", name: "Bazaar", type: "market", parentId: "city", x: 50, y: 56 } as const;
+const quay = { id: "dock", name: "The Dock", type: "harbour", parentId: "city", x: 50, y: 60 } as const;
+const withPlaces = (plan: CityPlanValues, ...places: MapInput["places"]) => buildCity(planned({ ...townInput(3), places: [...townInput(3).places, ...places] }, "city", plan), "city")!;
+/** How far a point is from a polyline. */
+const away = (p: Pt, line: Pt[]) => Math.min(...line.slice(1).map((q, k) => segDist(p[0], p[1], ...line[k], ...q)));
+
+describe("a river through the city", () => {
+  it("is a channel 10 to 14 px wide that crosses the footprint and keeps clear of the market square", () => {
+    const c = city({ water: "river" }), river = c.rivers.at(-1)!, centre: Pt = [c.width / 2, c.height / 2];
+    expect(c.rivers).toHaveLength(1);
+    expect(river.width).toBeGreaterThanOrEqual(10);
+    expect(river.width).toBeLessThanOrEqual(14);
+    expect(river.points.some((p) => polygonContains(c.wall, p))).toBe(true);
+    // it enters and leaves at the edge of the sheet, and winds
+    for (const p of [river.points[0], river.points.at(-1)!]) expect(Math.min(p[0], c.width - p[0], p[1], c.height - p[1])).toBeLessThan(60);
+    expect(away(centre, river.points)).toBeGreaterThan(river.width / 2 + 20);
+    expect(c.water).toMatchObject({ mode: "river" });
+    // a thin quay line on each bank, inside the wall
+    expect(c.water!.quays.length).toBeGreaterThanOrEqual(2);
+    for (const line of c.water!.quays) for (const p of line) expect(Math.abs(away(p, river.points) - (river.width / 2 + 1.5))).toBeLessThan(1.5);
+    expect(c.areas.water).toBe(buildCity(townInput(3), "city")!.areas.water);
+  });
+
+  it("is bridged wherever a main street crosses it, with close crossings merged", () => {
+    let crossed = 0;
+    for (const streets of ["organic", "grid", "radial", "mixed"] as const) for (const seed of [3, 5]) {
+      const c = city({ water: "river", streets, mainStreets: 5 }, seed), river = c.rivers.at(-1)!;
+      for (const { street } of c.gates) for (const { at } of crossings(street ?? [], river.points)) {
+        crossed++;
+        expect(c.bridges.some((b) => Math.hypot(b.x - at[0], b.y - at[1]) < 26), `${streets} ${seed}`).toBe(true);
+      }
+      c.bridges.forEach((b, k) => c.bridges.slice(0, k).forEach((a) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(23)));
+      // each deck is long enough to span the river
+      for (const b of c.bridges) { expect(b.scale).toBeDefined(); expect(b.scale! * 24).toBeGreaterThanOrEqual(river.width + 12); }
+    }
+    expect(crossed).toBeGreaterThan(8);
+  });
+
+  it("clears blocks, gardens and lots off the water in every layout", () => {
+    for (const streets of ["organic", "grid", "radial", "mixed"] as const) {
+      const c = city({ water: "river", streets }), river = c.rivers.at(-1)!;
+      expect(c.blocks.length, streets).toBeGreaterThan(15);
+      for (const poly of [...c.blocks, ...c.gardens]) for (const p of poly) expect(away(p, river.points), streets).toBeGreaterThan(river.width / 2);
+      for (const lot of c.lots) for (const p of lot) expect(away(p, river.points), streets).toBeGreaterThan(river.width / 2);
+      for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
+    }
+  });
+
+  it("keeps landmarks, districts, inner walls and outskirts in every layout, and bridges a ring street", () => {
+    for (const streets of ["organic", "grid", "radial", "mixed"] as const) for (const wall of ["double", "palisade", "none"] as const) {
+      const c = withPlaces({ water: "river", streets, wall, outskirts: "many" }, bazaar, { id: "temple", name: "Chapel", type: "temple", parentId: "city", x: 46, y: 47 });
+      expect(c.landmarks.map(({ id }) => id).sort(), `${streets} ${wall}`).toEqual(["bazaar", "temple"]);
+      expect(c.innerWalls.length).toBeGreaterThan(0);
+      expect(c.labels.filter(({ kind }) => kind === "district")).toHaveLength(2);
+      const river = c.rivers.at(-1)!;
+      for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
+      for (const field of c.fields) for (const p of field.points) expect(polygonContains(c.wall, p)).toBe(false);
+    }
+    const radial = city({ water: "river", streets: "radial", mainStreets: 5 }), river = radial.rivers.at(-1)!;
+    const ringsAcross = radial.plan!.rings!.flatMap((ring) => crossings(ring, river.points));
+    for (const { at } of ringsAcross) expect(radial.bridges.some((b) => Math.hypot(b.x - at[0], b.y - at[1]) < 26)).toBe(true);
+  });
+
+  it("runs along a world river that passes near, drawn wide enough to cross", () => {
+    const plain = buildCity(sample(), "vell")!, river = buildCity(planned(sample(), "vell", { water: "river" }), "vell")!;
+    expect(plain.rivers.length).toBeGreaterThan(0);
+    expect(river.landmarks).toEqual(plain.landmarks);
+    expect(river.water).toMatchObject({ mode: "river" });
+    for (const streets of ["organic", "grid", "radial", "mixed"] as const) expect(() => buildCity(planned(sample(), "vell", { water: "river", streets }), "vell")).not.toThrow();
+  });
+});
+
+describe("a coast or a lake", () => {
+  for (const water of ["coast", "lake"] as const) {
+    it(`puts the ${water} on the side asked for, the wall along the shore and the blocks on dry ground`, () => {
+      for (const side of Object.keys(sides) as (keyof typeof sides)[]) {
+        const c = city({ water, waterSide: side, wall: "double", outskirts: "many" }), fill = shape(water === "coast" ? c.areas.water : c.areas.lake!), line = c.coast.at(-1)!.points, centre: Pt = [c.width / 2, c.height / 2];
+        const onSheet = line.filter((p) => sheet(p, c)), mean = [onSheet.reduce((a, p) => a + p[0] - centre[0], 0) / onSheet.length, onSheet.reduce((a, p) => a + p[1] - centre[1], 0) / onSheet.length];
+        const turn = Math.abs((((Math.atan2(mean[1], mean[0]) * 180) / Math.PI - sides[side] + 540) % 360) - 180);
+        expect(turn, `${water} ${side}`).toBeLessThan(55);
+        expect(c.water).toMatchObject({ mode: water });
+        expect(c.walled).toBe(true);
+        // neither wall touches the water
+        for (const ring of [c.wall, c.plan!.outer!.points]) {
+          for (const p of ring) expect(polygonContains(fill, p), `${water} ${side}`).toBe(false);
+          ring.forEach((p, k) => line.slice(1).forEach((q, j) => expect(segX(p, ring[(k + 1) % ring.length], line[j], q), `${water} ${side}`).toBeNull()));
+        }
+        for (const poly of [...c.blocks, ...c.gardens]) for (const p of poly) expect(polygonContains(fill, p)).toBe(false);
+        for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(polygonContains(fill, [g.x, g.y])).toBe(false);
+        // the city keeps its ground: the shore cuts the footprint, not all of it
+        expect(c.blocks.length).toBeGreaterThan(20);
+        expect(c.water!.quays.length).toBeGreaterThan(0);
+        expect(c.gates.length).toBeGreaterThan(0);
+      }
+    });
+  }
+
+  it("sets sea and lake in their own colours, and a lake is a bounded oval", () => {
+    const coast = city({ water: "coast", waterSide: "s" }), lake = city({ water: "lake", waterSide: "s" });
+    expect(coast.areas.lake).toBeUndefined();
+    expect(lake.areas.lake).toBeDefined();
+    expect(lake.coast.at(-1)!.closed).toBe(true);
+    expect(coast.coast.at(-1)!.closed).toBe(false);
+    const oval = lake.coast.at(-1)!.points, xs = oval.map((p) => p[0]), ys = oval.map((p) => p[1]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(600);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(500);
+  });
+
+  it("turns toward the nearest world water when no side is chosen, else south", () => {
+    const said = (c: CityMap) => c.log.map(({ text }) => text).find((text) => text.includes("lies on a sea coast"))!;
+    expect(said(buildCity(planned(seaTown(), "city", { water: "coast" }), "city")!)).toMatch(/to the south(-east|-west)? \(toward the nearest water\)/);
+    expect(said(city({ water: "coast" }))).toContain("to the south (toward the nearest water)");
+    expect(said(city({ water: "coast", waterSide: "n" }))).toContain("to the north:");
+  });
+
+  it("draws a small quay with piers where no harbour stands, and snaps a harbour to the shore", () => {
+    for (const water of ["coast", "lake"] as const) for (const side of ["s", "ne", "w"] as const) {
+      const bare = city({ water, waterSide: side }), fill = shape(water === "coast" ? bare.areas.water : bare.areas.lake!), line = bare.coast.at(-1)!.points;
+      expect(bare.landmarks).toHaveLength(0);
+      const long = bare.piers.filter((pier) => pier.scale === 1.3);
+      expect(long.length, `${water} ${side}`).toBe(2);
+      for (const pier of long) {
+        const t = (pier.angle * Math.PI) / 180, end: Pt = [pier.x + Math.cos(t) * 39, pier.y + Math.sin(t) * 39];
+        expect(away([pier.x, pier.y], line)).toBeLessThan(4);
+        expect(polygonContains(fill, end), `${water} ${side}`).toBe(true);
+      }
+      expect(bare.labels.some(({ kind }) => kind === "inner")).toBe(false);
+      // a harbour of the author's own takes the shore, and no second quay is added
+      const port = withPlaces({ water, waterSide: side }, quay), harbour = port.landmarks.find(({ id }) => id === "dock")!;
+      expect(harbour.kind).toBe("harbour");
+      expect(port.log.some(({ text }) => text.includes("small dock"))).toBe(false);
+      expect(port.log.some(({ text }) => text.includes("nearest water"))).toBe(true);
+      expect(away([harbour.x, harbour.y], line), `${water} ${side}`).toBeLessThan(harbour.r * 1.3);
+      expect(port.piers.filter((pier) => pier.scale === 1.3)).toHaveLength(0);
+      expect(polygonContains(fill, [harbour.x + Math.cos((harbour.angle * Math.PI) / 180) * (harbour.r + 12), harbour.y + Math.sin((harbour.angle * Math.PI) / 180) * (harbour.r + 12)]) || away([harbour.x, harbour.y], line) < harbour.r).toBe(true);
+    }
+  });
+
+  it("cuts a road where it meets the water and lays every layout on the shore", () => {
+    for (const streets of ["organic", "grid", "radial", "mixed"] as const) {
+      const c = withPlaces({ water: "coast", waterSide: "ne", streets, wall: "stone" }, bazaar), fill = shape(c.areas.water);
+      expect(c.landmarks.map(({ id }) => id)).toEqual(["bazaar"]);
+      for (const road of c.roads) for (const p of road.points) expect(polygonContains(fill, p), streets).toBe(false);
+      for (const { street } of c.gates) for (const p of street ?? []) expect(polygonContains(fill, p), streets).toBe(false);
+      expect(c.blocks.length).toBeGreaterThan(10);
+    }
+  });
+
+  it("cuts a coast into a city that has world rivers", () => {
+    const c = buildCity(planned(sample(), "vell", { water: "coast", waterSide: "n" }), "vell")!;
+    expect(c.areas.water.length).toBeGreaterThan(0);
+  });
+});
+
+describe("no water", () => {
+  it("leaves the world's seas and rivers out of the city", () => {
+    const sea = seaTown(), plain = buildCity(sea, "city")!, none = buildCity(planned(sea, "city", { water: "none" }), "city")!;
+    expect(plain.areas.water.length).toBeGreaterThan(0);
+    expect(none.areas.water).toBe("");
+    expect(none.coast).toEqual([]);
+    expect(none.piers).toEqual([]);
+    expect(none.water).toBeUndefined();
+    expect(none.blocks.length).toBeGreaterThan(plain.blocks.length - 1);
+    const vell = buildCity(sample(), "vell")!, dry = buildCity(planned(sample(), "vell", { water: "none" }), "vell")!;
+    expect(vell.rivers.length).toBeGreaterThan(0);
+    expect(dry.rivers).toEqual([]);
+    expect(dry.bridges).toEqual([]);
+    expect(dry.landmarks).toEqual(vell.landmarks);
+    // a harbour has no water to stand on and becomes a dock
+    expect(buildCity(planned({ ...seaTown([quay]) }, "city", { water: "none" }), "city")!.log.some(({ text }) => text.includes("small dock"))).toBe(true);
   });
 });

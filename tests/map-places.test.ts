@@ -46,13 +46,13 @@ describe("map batch requests", () => {
     expect((await PATCH(request({ ...selection, feature }))).status).toBe(200);
     expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "feature", edit: feature });
     apply.mockClear();
-    const layout = { streets: "radial", mainStreets: 5, wall: "double", gates: 6, outskirts: "some" };
+    const layout = { streets: "radial", mainStreets: 5, wall: "double", gates: 6, outskirts: "some", water: "coast", waterSide: "se" };
     expect((await PATCH(request({ ...selection, placeId: "map-town", settlement: layout }))).status).toBe(200);
     expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "settlement", id: "map-town", settings: layout });
-    const reset = { streets: null, mainStreets: null, wall: null, gates: null, outskirts: null };
+    const reset = { streets: null, mainStreets: null, wall: null, gates: null, outskirts: null, water: null, waterSide: null };
     expect((await PATCH(request({ ...selection, placeId: "map-town", settlement: reset }))).status).toBe(200);
     apply.mockClear();
-    for (const invalid of [{ streets: "maze" }, { mainStreets: 1 }, { mainStreets: 9 }, { wall: "moat" }, { gates: 9 }, { gates: 2.5 }, { outskirts: "lots" }]) {
+    for (const invalid of [{ streets: "maze" }, { mainStreets: 1 }, { mainStreets: 9 }, { wall: "moat" }, { gates: 9 }, { gates: 2.5 }, { outskirts: "lots" }, { water: "moat" }, { waterSide: "up" }, { water: 1 }]) {
       expect((await PATCH(request({ ...selection, placeId: "map-town", settlement: invalid }))).status).toBe(400);
     }
     expect(apply).not.toHaveBeenCalled();

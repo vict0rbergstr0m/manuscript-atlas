@@ -476,8 +476,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const saved = feature ? await editFeature({ action: "settlement", id, settings }, message,
       featureList.map((entry) => {
         if (entry.id !== id || !feature) return entry;
-        const { streets, mainStreets, wall, gates, outskirts, ...rest } = settings, next = { ...feature, ...rest } as Record<string, unknown>;
-        applyPlan(next, { streets, mainStreets, wall, gates, outskirts });
+        const rest = Object.fromEntries(Object.entries(settings).filter(([key]) => !(planKeys as readonly string[]).includes(key))), next = { ...feature, ...rest } as Record<string, unknown>;
+        applyPlan(next, settings);
         return next as typeof feature;
       }))
       : await send("/map-places", { placeId: id, settlement: settings }, message);

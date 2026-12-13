@@ -88,12 +88,16 @@ export type CityMap = {
   /** The world point (percent) the view is centred on, and its zoom; see toCity and toWorld. */
   center: { x: number; y: number }; zoom: number;
   /** The world sheet's height over the city sheet's, which turns a world y distance into a city one. */ ky: number;
-  areas: { hill: string[]; water: string };
+  /** `lake`: a lake the author asked for, drawn in its own colour. */
+  areas: { hill: string[]; water: string; lake?: string };
   fields: { points: Pt[]; pattern: number }[];
   coast: Coast[];
   rivers: Line[];
   roads: { points: Pt[]; fromId: string; toId: string; junctionIndex?: number }[];
+  /** A pier's `scale` stretches it. */
   piers: Spot[];
+  /** Set only when the author chose water for the city: a river, a coast or a lake, with the quay lines along its banks. */
+  water?: { mode: "river" | "coast" | "lake"; quays: Pt[][] };
   /** The wall outline; drawn only when walled, but always the ground the blocks fill. */
   wall: Pt[]; holes: Pt[][]; walled: boolean; towers: Pt[];
   /** The wall that separates each walled district from the rest of the city: lines that end on the city wall, or a closed loop when the district does not touch it, with gates where main streets cross and towers between. */
@@ -106,6 +110,7 @@ export type CityMap = {
   gates: { x: number; y: number; angle: number; toId: string; street?: Pt[]; /** The ID of the gate landmark that stands here: drawn bigger. */ landmark?: string }[];
   /** Castles, temples, markets, harbours, parks and gates, in the order they are drawn. */
   landmarks: Landmark[];
+  /** A bridge's `scale` stretches its deck over the water; set for the ones the author's water made. */
   bridges: Spot[];
   glyphs: Glyph[];
   markers: Marker[];

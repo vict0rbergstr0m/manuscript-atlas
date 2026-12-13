@@ -15,20 +15,27 @@ export const wallStyles = ["auto", "none", "palisade", "stone", "double"] as con
 export type WallStyle = typeof wallStyles[number];
 export const outskirtsLevels = ["auto", "none", "some", "many"] as const;
 export type Outskirts = typeof outskirtsLevels[number];
+/** The water of a city: what the world gives it, a river through it, a coast or a lake shore on one side, or none. */
+export const waterModes = ["auto", "river", "coast", "lake", "none"] as const;
+export type WaterMode = typeof waterModes[number];
+export const waterSides = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
+export type WaterSide = typeof waterSides[number];
 export const mainStreetsSchema = z.number().int().min(2).max(8);
 export const gatesSchema = z.number().int().min(0).max(8);
 
 /** What is stored for a city's plan. Nothing stored is today's plan: organic streets, the automatic wall, the roads' own gates and outskirts. */
-export type CityPlanValues = { streets?: StreetLayout; mainStreets?: number; wall?: WallStyle; gates?: number; outskirts?: Outskirts };
+export type CityPlanValues = { streets?: StreetLayout; mainStreets?: number; wall?: WallStyle; gates?: number; outskirts?: Outskirts; water?: WaterMode; waterSide?: WaterSide };
 export const planFields = {
   streets: z.enum(streetLayouts).optional(), mainStreets: mainStreetsSchema.optional(), wall: z.enum(wallStyles).optional(),
   gates: gatesSchema.optional(), outskirts: z.enum(outskirtsLevels).optional(),
+  water: z.enum(waterModes).optional(), waterSide: z.enum(waterSides).optional(),
 };
-export const planKeys = ["streets", "mainStreets", "wall", "gates", "outskirts"] as const;
+export const planKeys = ["streets", "mainStreets", "wall", "gates", "outskirts", "water", "waterSide"] as const;
 /** Layout fields as an edit carries them: null puts one back to its default. */
 const planEdit = {
   streets: z.enum(streetLayouts).nullable().optional(), mainStreets: mainStreetsSchema.nullable().optional(), wall: z.enum(wallStyles).nullable().optional(),
   gates: gatesSchema.nullable().optional(), outskirts: z.enum(outskirtsLevels).nullable().optional(),
+  water: z.enum(waterModes).nullable().optional(), waterSide: z.enum(waterSides).nullable().optional(),
 };
 
 export const settlementSettingsSchema = z.object({
@@ -39,7 +46,7 @@ export const settlementSettingsSchema = z.object({
 export type SettlementSettings = z.infer<typeof settlementSettingsSchema>;
 export type SettlementValues = { population?: number | null; density?: number | null } & CityPlanValues;
 
-const planDefaults: Record<typeof planKeys[number], unknown> = { streets: "organic", mainStreets: undefined, wall: "auto", gates: undefined, outskirts: "auto" };
+const planDefaults: Record<typeof planKeys[number], unknown> = { streets: "organic", mainStreets: undefined, wall: "auto", gates: undefined, outskirts: "auto", water: "auto", waterSide: undefined };
 /** Sets the plan fields an edit names. A null, or the value that is already the default, leaves nothing stored. */
 export function applyPlan(target: Record<string, unknown>, settings: Partial<Record<typeof planKeys[number], unknown>>) {
   for (const key of planKeys) {
@@ -53,7 +60,7 @@ export function applyPlan(target: Record<string, unknown>, settings: Partial<Rec
 export const planOf = (values: CityPlanValues): CityPlanValues => Object.fromEntries(planKeys.flatMap((key) => values[key] === undefined ? [] : [[key, values[key]]]));
 /** The plan a city is drawn from: every field settled. */
 export function cityPlan(values: CityPlanValues = {}) {
-  return { streets: values.streets ?? "organic", mainStreets: values.mainStreets, wall: values.wall ?? "auto", gates: values.gates ?? 0, outskirts: values.outskirts ?? "auto" } as const;
+  return { streets: values.streets ?? "organic", mainStreets: values.mainStreets, wall: values.wall ?? "auto", gates: values.gates ?? 0, outskirts: values.outskirts ?? "auto", water: values.water ?? "auto", waterSide: values.waterSide } as const;
 }
 export type CityPlan = ReturnType<typeof cityPlan>;
 

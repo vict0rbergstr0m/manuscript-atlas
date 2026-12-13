@@ -106,6 +106,12 @@ describe("what takes an edit back", () => {
     const reset = { streets: null, mainStreets: null, wall: null, gates: null, outskirts: null };
     expect(settlementEntry({ id: "f-1", feature: true }, "Village", { ...before, mainStreets: 5 }, reset).undo)
       .toEqual([{ feature: { action: "settlement", id: "f-1", settings: { streets: "grid", mainStreets: 5, wall: "stone", gates: null, outskirts: null } } }]);
+    // Water and its side restore like any layout field.
+    expect(settlementEntry({ id: "map-a" }, "Cindir", { water: "river" }, { water: "coast", waterSide: "w" })).toMatchObject({
+      undo: [{ placeId: "map-a", settlement: { water: "river", waterSide: null } }], redo: [{ placeId: "map-a", settlement: { water: "coast", waterSide: "w" } }],
+    });
+    expect(settlementEntry({ id: "f-1", feature: true }, "Village", { water: "lake", waterSide: "n" }, { water: null, waterSide: null }).undo)
+      .toEqual([{ feature: { action: "settlement", id: "f-1", settings: { water: "lake", waterSide: "n" } } }]);
     // A size edit that also sets a layout field restores both.
     expect(settlementEntry({ id: "map-a" }, "Cindir", before, { population: 5000, wall: "none" }).undo)
       .toEqual([{ placeId: "map-a", settlement: { population: 900, density: 4000, wall: "stone" } }]);
