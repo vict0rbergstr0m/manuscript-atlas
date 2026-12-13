@@ -1,9 +1,9 @@
 import { memo, type ReactNode, type SVGProps } from "react";
 import type { World } from "../../lib/map-gen";
-import { Bridges, curve, Glyphs, Houses, Labels, Markers, Sheet } from "./sheet";
+import { Bridges, curve, GlyphTiles, HouseTiles, Labels, Markers, shapes, Sheet } from "./sheet";
 
-/** What the world is drawn with. It does not change while the view zooms or something is dragged, so it is not drawn again. */
-const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; borders: boolean }) {
+/** What the world is drawn with, under its houses and glyphs. It does not change while the view zooms or something is dragged, so it is not drawn again. */
+const WorldBase = memo(function WorldBase({ world, borders }: { world: World; borders: boolean }) {
   const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
     <>
@@ -29,12 +29,18 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
         <g key={placeId}>
           <path className={kind === "wall" ? "wall" : "pal"} style={{ strokeWidth: (kind === "wall" ? 3.2 : 1.6) * scale }}
             fillRule="evenodd" d={[points, ...world.settlements[placeId]?.holes ?? []].map((loop) => curve.closed(loop)).join("")} />
-          {kind === "wall" && points.filter((_, index) => index % Math.max(1, Math.floor(points.length / 10)) === 0)
-            .map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r={3.4 * scale} />)}
+          {kind === "wall" && <path className="tower" d={points.filter((_, index) => index % Math.max(1, Math.floor(points.length / 10)) === 0)
+            .map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 3.4 * scale)).join("")} />}
         </g>
       ))}
-      <Houses houses={world.houses} />
-      <Glyphs glyphs={world.glyphs} />
+    </>
+  );
+});
+
+/** Place markers and names, over the glyphs. */
+const WorldTop = memo(function WorldTop({ world, borders }: { world: World; borders: boolean }) {
+  return (
+    <>
       <Markers markers={world.markers} ranks={world.ranks} />
       <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} ranks={world.ranks} />
     </>
@@ -48,9 +54,14 @@ export function GeneratedMap({ world, borders = true, children, ...rest }: {
   borders?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   return (
-    <Sheet width={world.width} height={world.height} {...rest}>
-      <WorldLayer world={world} borders={borders} />
-      {children}
-    </Sheet>
+    <>
+      <Sheet width={world.width} height={world.height} {...rest}><WorldBase world={world} borders={borders} /></Sheet>
+      <HouseTiles houses={world.houses} width={world.width} height={world.height} />
+      <GlyphTiles glyphs={world.glyphs} width={world.width} height={world.height} />
+      <Sheet width={world.width} height={world.height} paper={false} aria-hidden="true">
+        <WorldTop world={world} borders={borders} />
+        {children}
+      </Sheet>
+    </>
   );
 }

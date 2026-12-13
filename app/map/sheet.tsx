@@ -1,5 +1,5 @@
 import { curveBasis, curveCatmullRom, curveCatmullRomClosed, line } from "d3-shape";
-import type { CSSProperties, SVGProps } from "react";
+import { memo, type CSSProperties, type SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 
@@ -30,13 +30,15 @@ export function TypeIcon({ type }: { type: PlaceType }) {
   return <svg className="atlas-sheet type-icon" viewBox="-13 -13 26 26" aria-hidden="true"><use href={`#${typeIcons[type]}`} /></svg>;
 }
 
-/** Paper with grain; whatever it holds is clipped to the sheet. */
-export function Sheet({ width, height, children, ...rest }: { width: number; height: number } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
+/** Paper with grain; whatever it holds is clipped to the sheet. A sheet drawn in several layers (see `GlyphTiles`) has the paper only in its lowest. */
+export function Sheet({ width, height, children, paper = true, ...rest }: { width: number; height: number; paper?: boolean } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
   return (
     <svg className="atlas-sheet" viewBox={`0 0 ${width} ${height}`} {...rest}>
-      <rect width={width} height={height} className="paper" />
-      <rect width={width} height={height} filter="url(#map-grain)" opacity=".35" />
-      <g clipPath="url(#map-clip)">{children}</g>
+      {paper && <>
+        <rect width={width} height={height} className="paper" />
+        <rect width={width} height={height} filter="url(#map-grain)" opacity=".35" />
+      </>}
+      {paper ? <g clipPath="url(#map-clip)">{children}</g> : children}
     </svg>
   );
 }
@@ -53,6 +55,26 @@ export function Compass() {
   );
 }
 
+/** Path data for shapes drawn at a spot, so that many of one style share one <path> instead of one element each. */
+const n2 = (v: number) => Math.round(v * 100) / 100;
+type At = { x: number; y: number; angle?: number };
+const turn = ({ x, y, angle = 0 }: At, dx: number, dy: number): [number, number] => {
+  const c = Math.cos((angle * Math.PI) / 180), s = Math.sin((angle * Math.PI) / 180);
+  return [n2(x + dx * c - dy * s), n2(y + dx * s + dy * c)];
+};
+export const shapes = {
+  /** A circle of radius `r` at (cx, cy), measured from the spot (turned with its angle). */
+  disc: (at: At, cx: number, cy: number, r: number) => {
+    const [x, y] = turn(at, cx, cy), r2 = n2(r);
+    return `M${n2(x - r2)},${y}a${r2},${r2} 0 1,0 ${n2(2 * r2)},0a${r2},${r2} 0 1,0 ${n2(-2 * r2)},0Z`;
+  },
+  /** A rectangle from (x0, y0), `w` wide and `h` tall, measured from the spot. */
+  box: (at: At, x0: number, y0: number, w: number, h: number) =>
+    `M${turn(at, x0, y0)}L${turn(at, x0 + w, y0)}L${turn(at, x0 + w, y0 + h)}L${turn(at, x0, y0 + h)}Z`,
+  /** Open lines through points measured from the spot. */
+  lines: (at: At, ...lines: [number, number][][]) => lines.map((line) => `M${line.map(([dx, dy]) => turn(at, dx, dy)).join("L")}`).join(""),
+};
+
 const place = ({ x, y, scale, angle }: { x: number; y: number; scale: number; angle?: number }) =>
   `translate(${x} ${y}) scale(${scale})${angle ? ` rotate(${angle})` : ""}`;
 
@@ -68,18 +90,39 @@ export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<s
   </g>);
 }
 
-export function Houses({ houses }: { houses: Spot[] }) {
-  return houses.map((house, index) => <use key={index} href="#g-house" transform={place({ ...house, scale: house.scale ?? 1 })} />);
+/** The glyphs of a sheet, stacked in bands of its height, each band an <svg> of its own over the sheet. Firefox hit-tests everything inside an element on each
+ * pointer event, thousands of shapes for the trees of a crowded map, but passes by the elements the pointer is not over, so this keeps the cost to a band.
+ * The glyphs lie sorted by y, so the bands stack as the glyphs did. Like the sheet, this is only drawn: its bands answer no pointer. */
+const BAND = 60;
+function tiles(glyphs: Glyph[], width: number, height: number) {
+  const bands = new Map<number, Glyph[]>();
+  for (const glyph of glyphs) {
+    const band = Math.max(0, Math.floor(glyph.y / BAND));
+    bands.set(band, [...bands.get(band) ?? [], glyph]);
+  }
+  // A glyph reaches about 20 units from its place at scale 1.
+  const reach = Math.ceil(glyphs.reduce((far, { scale }) => Math.max(far, scale), 1) * 20) + 2;
+  return [...bands].sort(([a], [b]) => a - b).map(([band, inside]) => {
+    const top = Math.max(0, band * BAND - reach), bottom = Math.min(height, (band + 1) * BAND + reach);
+    return (
+      <svg key={band} className="atlas-sheet" aria-hidden="true" viewBox={`0 ${top} ${width} ${bottom - top}`} style={{ top: `${top / height * 100}%`, height: `${(bottom - top) / height * 100}%` }}>
+        <Glyphs glyphs={inside} />
+      </svg>
+    );
+  });
 }
+export const GlyphTiles = memo(function GlyphTiles({ glyphs, width, height }: { glyphs: Glyph[]; width: number; height: number }) {
+  return <>{tiles(glyphs, width, height)}</>;
+});
+/** The houses of a world, the same way: they are glyphs of g-house. */
+export const HouseTiles = memo(function HouseTiles({ houses, width, height }: { houses: Spot[]; width: number; height: number }) {
+  return <>{tiles(houses.map(({ x, y, angle, scale = 1 }): Glyph => ({ x, y, angle, scale, icon: "g-house" })), width, height)}</>;
+});
 
 /** A bridge: two short strokes across the road. */
 export function Bridges({ bridges }: { bridges: Spot[] }) {
-  const f = (v: number) => Math.round(v * 10) / 10;
-  return bridges.map(({ x, y, angle }, index) => {
-    const c = Math.cos((angle * Math.PI) / 180), s = Math.sin((angle * Math.PI) / 180), px = -s * 5, py = c * 5;
-    const d = `M${f(x - c * 4 + px)},${f(y - s * 4 + py)}L${f(x + c * 4 + px)},${f(y + s * 4 + py)}M${f(x - c * 4 - px)},${f(y - s * 4 - py)}L${f(x + c * 4 - px)},${f(y + s * 4 - py)}`;
-    return <path key={index} className="bridge" d={d} />;
-  });
+  if (!bridges.length) return null;
+  return <path className="bridge" d={bridges.map((bridge) => shapes.lines(bridge, [[-4, -5], [4, -5]], [[-4, 5], [4, 5]])).join("")} />;
 }
 
 const labelClass: Record<Label["kind"], string> = {

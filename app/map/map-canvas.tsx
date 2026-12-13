@@ -224,8 +224,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const aim = (next: Camera | ((previous: Camera) => Camera), now = false) => {
     target.current = typeof next === "function" ? next(target.current) : next;
     clearTimeout(gesture.current);
-    if (now) { gesture.current = undefined; setCamera(target.current); }
-    else gesture.current = setTimeout(() => { gesture.current = undefined; setCamera(target.current); }, 120);
+    // Until it settles nothing in the terrain answers the pointer (see globals.css), so the browser does not hit-test every shape per event.
+    if (now) { gesture.current = undefined; terrain.current?.removeAttribute("data-moving"); setCamera(target.current); }
+    else {
+      terrain.current?.setAttribute("data-moving", "");
+      gesture.current = setTimeout(() => { gesture.current = undefined; terrain.current?.removeAttribute("data-moving"); setCamera(target.current); }, 120);
+    }
     paint();
   };
   // A new layout replaces the transform that stood in for it.
@@ -619,7 +623,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined} data-placing={(editable && placing) || undefined}
         onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={(event) => { placeHere(event); letGo(event); }} onPointerCancel={letGo}
         onLostPointerCapture={letGo}>
-        <div className="map-terrain" ref={terrain} data-editing={editable} onPointerOver={(event) => heat((event.target as Element).closest?.("[data-id]")?.getAttribute("data-id") ?? undefined)} onPointerLeave={() => heat()}
+        <div className="map-terrain" ref={terrain} data-editing={editable} onPointerOver={(event) => gesture.current === undefined && heat((event.target as Element).closest?.("[data-id]")?.getAttribute("data-id") ?? undefined)} onPointerLeave={() => heat()}
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>

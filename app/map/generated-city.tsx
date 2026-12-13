@@ -1,33 +1,51 @@
 import { memo, type ReactNode, type SVGProps } from "react";
 import type { CityMap, Landmark } from "../../lib/map-gen";
-import { curve, Glyphs, Labels, Markers, Sheet } from "./sheet";
+import { curve, GlyphTiles, Glyphs, Labels, Markers, shapes, Sheet } from "./sheet";
 
 const f = (v: number) => Math.round(v * 10) / 10;
 const polys = (list: [number, number][][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
 
-/** A landmark from the ground up: cleared ground, lines, walls, buildings, towers, then trees. Roofs and cobbles are hatched patterns. */
+type Spot = { x: number; y: number; angle: number };
+/** What the gates of a wall are drawn with, each kind in one path: the passage, then the towers beside it. */
+const gateBox = (gates: Spot[], x: number, y: number, w: number, h: number) => gates.map((gate) => shapes.box(gate, x, y, w, h)).join("");
+const gateTowers = (gates: Spot[], offset: number, r: number) => gates.map((gate) => shapes.disc(gate, 0, -offset, r) + shapes.disc(gate, 0, offset, r)).join("");
+const discs = (list: { x: number; y: number; r: number }[]) => list.map(({ x, y, r }) => shapes.disc({ x: 0, y: 0 }, x, y, r)).join("");
+const group = <T,>(list: T[], key: (item: T) => string) => {
+  const groups = new Map<string, T[]>();
+  for (const item of list) groups.set(key(item), [...groups.get(key(item)) ?? [], item]);
+  return [...groups];
+};
+/** Draws each of these as one path, if there is anything to draw. */
+const Merged = ({ className, d, ...rest }: { className: string; d: string } & SVGProps<SVGPathElement>) => d ? <path className={className} d={d} {...rest} /> : null;
+
+/** A landmark from the ground up: cleared ground, lines, walls, buildings, towers, then trees. Roofs and cobbles are hatched patterns.
+ * Parts of a kind share one path: a market is a handful of elements, not a hundred. */
 const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { landmark: Landmark }) {
+  const line = (points: [number, number][], closed?: boolean) => `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}${closed ? "Z" : ""}`;
   return (
     <g className={`lm lm-${l.kind}`} data-landmark={l.id}>
-      {l.ground.map((points, index) => <path key={index} className="lm-ground" d={polys([points])} />)}
-      {l.lines.map(({ kind, points, closed }, index) => <path key={index} className={`lm-${kind}`} d={`M${points.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}${closed ? "Z" : ""}`} />)}
-      {l.dots.map(({ kind, x, y, r }, index) => <circle key={index} className={`lm-${kind}`} cx={x} cy={y} r={r} />)}
-      {l.walls.map((points, index) => <g key={index}><path className="cwall" strokeWidth="5" d={polys([points])} /><path className="cwall2" strokeWidth="2" d={polys([points])} /></g>)}
-      {l.buildings.map(({ kind, points }, index) => <path key={index} className={`lm-b lm-${kind}`} d={polys([points])} />)}
-      {l.towers.map(({ x, y, r }, index) => <circle key={index} className="tower" cx={x} cy={y} r={r} />)}
+      <Merged className="lm-ground" d={polys(l.ground)} />
+      {group(l.lines, ({ kind }) => kind).map(([kind, lines]) => <Merged key={kind} className={`lm-${kind}`} d={lines.map(({ points, closed }) => line(points, closed)).join("")} />)}
+      {group(l.dots, ({ kind }) => kind).map(([kind, dots]) => <Merged key={kind} className={`lm-${kind}`} d={discs(dots)} />)}
+      <Merged className="cwall" strokeWidth="5" d={polys(l.walls)} />
+      <Merged className="cwall2" strokeWidth="2" d={polys(l.walls)} />
+      {group(l.buildings, ({ kind }) => kind).map(([kind, buildings]) => <Merged key={kind} className={`lm-b lm-${kind}`} d={polys(buildings.map(({ points }) => points))} />)}
+      <Merged className="tower" d={discs(l.towers)} />
       <Glyphs glyphs={l.trees} />
     </g>
   );
 });
 
-const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
+/** The ground, water, streets and bridges: under the glyphs. */
+const CityBase = memo(function CityBase({ city }: { city: CityMap }) {
   const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
-  const wall = curve.closed(city.wall);
   const rivers = city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />);
+  const streets = city.gates.filter(({ street }) => street);
+  const decks = city.bridges.filter(({ scale }) => scale !== undefined) as (Spot & { scale: number })[];
   return (
     <>
       {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
-      {city.fields.map(({ points, pattern }, index) => <path key={index} className="fld" fill={`url(#fld${pattern})`} d={polys([points])} />)}
+      {group(city.fields, ({ pattern }) => `${pattern}`).map(([pattern, fields]) => <path key={pattern} className="fld" fill={`url(#fld${pattern})`} d={polys(fields.map(({ points }) => points))} />)}
       <path className="water" d={city.areas.water} />
       {city.areas.lake && <path className="water lake" d={city.areas.lake} />}
       <path className="sh1" d={coast} />
@@ -37,63 +55,54 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
       {city.roads.map(({ points, junctionIndex }, index) => (
         <g key={index}><path className="croadE" d={curve.road(points, junctionIndex)} /><path className="croad" d={curve.road(points, junctionIndex)} /></g>
       ))}
-      {city.piers.map(({ x, y, angle, scale }, index) => <rect key={index} className="pier" x="0" y="-3" width={30 * (scale ?? 1)} height="6" transform={`translate(${x} ${y}) rotate(${angle})`} />)}
+      <Merged className="pier" d={city.piers.map(({ x, y, angle, scale }) => shapes.box({ x, y, angle }, 0, -3, 30 * (scale ?? 1), 6)).join("")} />
       <path className="ground" fillRule="evenodd" d={[city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("")} />
       {/* water the author chose runs over the ground, through the walls */}
       {city.water && rivers}
-      {city.water?.quays.map((points, index) => <path key={`quay${index}`} className="wquay" d={curve.open(points)} />)}
+      <Merged className="wquay" d={city.water?.quays.map((points) => curve.open(points)).join("") ?? ""} />
       <path className="garden" d={polys(city.gardens)} />
       <path className="blk" d={polys(city.blocks)} />
       <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />
       {city.plan?.rings?.map((points, index) => (
         <g key={`ring${index}`}><path className="cringE" d={curve.basis(points)} /><path className="cring" d={curve.basis(points)} /></g>
       ))}
-      {city.gates.map(({ street }, index) => street && (
-        <g key={index}><path className="croadE" strokeWidth="11" d={curve.basis(street)} /><path className="croad" strokeWidth="8" d={curve.basis(street)} /></g>
+      {streets.map(({ street }, index) => (
+        <g key={index}><path className="croadE" strokeWidth="11" d={curve.basis(street!)} /><path className="croad" strokeWidth="8" d={curve.basis(street!)} /></g>
       ))}
-      {city.bridges.map(({ x, y, angle, scale }, index) => scale === undefined
-        ? <rect key={index} className="pier" x="-12" y="-7" width="24" height="14" transform={`translate(${x} ${y}) rotate(${angle})`} />
-        // an inked deck with a parapet along each side and a post at every corner
-        : <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
-          <rect className="bdeck" x={-12 * scale} y="-6" width={24 * scale} height="12" />
-          <path className="bpara" d={`M${-12 * scale},-6H${12 * scale}M${-12 * scale},6H${12 * scale}`} />
-          <path className="bpost" d={`M${-12 * scale},-8V8M${12 * scale},-8V8`} />
-        </g>)}
-      <Glyphs glyphs={city.glyphs} />
+      <Merged className="pier" d={city.bridges.filter(({ scale }) => scale === undefined).map((bridge) => shapes.box(bridge, -12, -7, 24, 14)).join("")} />
+      {/* an inked deck with a parapet along each side and a post at every corner */}
+      <Merged className="bdeck" d={decks.map((bridge) => shapes.box(bridge, -12 * bridge.scale, -6, 24 * bridge.scale, 12)).join("")} />
+      <Merged className="bpara" d={decks.map((bridge) => shapes.lines(bridge, [[-12 * bridge.scale, -6], [12 * bridge.scale, -6]], [[-12 * bridge.scale, 6], [12 * bridge.scale, 6]])).join("")} />
+      <Merged className="bpost" d={decks.map((bridge) => shapes.lines(bridge, [[-12 * bridge.scale, -8], [-12 * bridge.scale, 8]], [[12 * bridge.scale, -8], [12 * bridge.scale, 8]])).join("")} />
+    </>
+  );
+});
+
+/** The walls, gates, landmarks, markers and labels: over the glyphs. */
+const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
+  const wall = curve.closed(city.wall);
+  const gates = city.gates.filter(({ landmark }) => !landmark);
+  return (
+    <>
       {city.walled && city.plan?.wall === "palisade" && <>
         <path className="cpal" d={wall} />
         <path className="cpost" d={wall} />
-        {city.gates.filter(({ landmark }) => !landmark).map(({ x, y, angle }, index) => (
-          <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
-            <rect className="gate" x="-4" y="-8" width="8" height="16" />
-            <circle className="cpostcap" cy="-9" r="2.6" />
-            <circle className="cpostcap" cy="9" r="2.6" />
-          </g>
-        ))}
+        <Merged className="gate" d={gateBox(gates, -4, -8, 8, 16)} />
+        <Merged className="cpostcap" d={gates.map((gate) => shapes.disc(gate, 0, -9, 2.6) + shapes.disc(gate, 0, 9, 2.6)).join("")} />
       </>}
       {city.walled && city.plan?.wall !== "palisade" && <>
         {city.plan?.outer && <>
           <path className="owall" d={curve.closed(city.plan.outer.points)} />
           <path className="owall2" d={curve.closed(city.plan.outer.points)} />
-          {city.plan.outer.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="4.5" />)}
-          {city.plan.outer.gates.map(({ x, y, angle }, index) => (
-            <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
-              <rect className="gate" x="-4" y="-7" width="8" height="14" />
-              <circle className="tower" cy="-8.5" r="3.4" />
-              <circle className="tower" cy="8.5" r="3.4" />
-            </g>
-          ))}
+          <Merged className="tower" d={city.plan.outer.towers.map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 4.5)).join("")} />
+          <Merged className="gate" d={gateBox(city.plan.outer.gates, -4, -7, 8, 14)} />
+          <Merged className="tower" d={gateTowers(city.plan.outer.gates, 8.5, 3.4)} />
         </>}
         <path className="cwall" d={wall} />
         <path className="cwall2" d={wall} />
-        {city.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="7" />)}
-        {city.gates.filter(({ landmark }) => !landmark).map(({ x, y, angle }, index) => (
-          <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
-            <rect className="gate" x="-7" y="-11" width="14" height="22" />
-            <circle className="tower" cy="-13" r="6" />
-            <circle className="tower" cy="13" r="6" />
-          </g>
-        ))}
+        <Merged className="tower" d={city.towers.map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 7)).join("")} />
+        <Merged className="gate" d={gateBox(gates, -7, -11, 14, 22)} />
+        <Merged className="tower" d={gateTowers(gates, 13, 6)} />
       </>}
       {city.landmarks.map((landmark) => <LandmarkShape key={landmark.id} landmark={landmark} />)}
       {city.innerWalls.map(({ points, closed, gates, towers }, line) => {
@@ -102,14 +111,9 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
         <g key={line}>
           <path className="iwall" d={d} />
           <path className="iwall2" d={d} />
-          {towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="4.5" />)}
-          {gates.map(({ x, y, angle }, index) => (
-            <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
-              <rect className="gate" x="-4" y="-7" width="8" height="14" />
-              <circle className="tower" cy="-8.5" r="3.5" />
-              <circle className="tower" cy="8.5" r="3.5" />
-            </g>
-          ))}
+          <Merged className="tower" d={towers.map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 4.5)).join("")} />
+          <Merged className="gate" d={gateBox(gates, -4, -7, 8, 14)} />
+          <Merged className="tower" d={gateTowers(gates, 8.5, 3.5)} />
         </g>
         );
       })}
@@ -124,9 +128,13 @@ export function GeneratedCity({ city, children, ...rest }: {
   city: CityMap; children?: ReactNode;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   return (
-    <Sheet width={city.width} height={city.height} {...rest}>
-      <CityLayer city={city} />
-      {children}
-    </Sheet>
+    <>
+      <Sheet width={city.width} height={city.height} {...rest}><CityBase city={city} /></Sheet>
+      <GlyphTiles glyphs={city.glyphs} width={city.width} height={city.height} />
+      <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
+        <CityTop city={city} />
+        {children}
+      </Sheet>
+    </>
   );
 }
