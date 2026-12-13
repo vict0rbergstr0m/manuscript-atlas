@@ -351,6 +351,24 @@ describe("places", () => {
     expect(find((await open()).data.map!.locations, "a-vell").parentId).toBeUndefined();
   });
 
+  it("takes the landmark types, a castle inside a city and a size, in the layered project", async () => {
+    await run();
+    await edit({ type: "add", kind: "location", values: { name: "Vell", type: "city" } });
+    for (const [name, type] of [["Square", "market"], ["Docks", "harbour"], ["Green", "park"], ["North gate", "gate"], ["Keep", "castle"]]) {
+      await edit({ type: "add", kind: "location", values: { name, type, parentId: "map-a-vell" } });
+    }
+    const locations = (await open()).data.map!.locations;
+    expect(["a-square", "a-docks", "a-green", "a-north-gate", "a-keep"].map((id) => find(locations, id).type)).toEqual(["market", "harbour", "park", "gate", "castle"]);
+    expect(find(locations, "a-keep").parentId).toBe("a-vell");
+    await set("place:map-a-green", { type: "market" });
+    expect(find((await open()).data.map!.locations, "a-green").type).toBe("market");
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "location", id: "a-keep", x: 3, y: 4 });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "reach", id: "map-a-keep", reach: 8 });
+    expect(find((await open()).data.map!.locations, "a-keep")).toMatchObject({ type: "castle", x: 3, y: 4, reach: 8 });
+    await saveManuscriptEdit(master, (await open()).revision!, { kind: "reach", id: "map-a-keep", reach: null });
+    expect(find((await open()).data.map!.locations, "a-keep").reach).toBeUndefined();
+  });
+
   it("can pin an added location later", async () => {
     await run();
     await edit({ type: "add", kind: "location", values: { name: "Loft" } });

@@ -5,7 +5,7 @@ export const placeTypes = [
   "land", "sea", "lake", "forest", "mountains", "hills", "marsh",
   "city", "town", "village", "port", "castle",
   "crossroads",
-  "district", "inn", "temple", "building", "room",
+  "district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room",
 ] as const;
 export type PlaceType = typeof placeTypes[number];
 
@@ -13,7 +13,12 @@ export type PlaceType = typeof placeTypes[number];
 export const featureTypes = ["land", "sea", "lake", "forest", "mountains", "hills", "marsh", "city", "town", "village", "port", "castle", "crossroads"] as const satisfies readonly PlaceType[];
 export type FeatureType = typeof featureTypes[number];
 
-export const roadEndpointTypes: readonly PlaceType[] = ["city", "town", "village", "port", "castle", "inn", "temple", "building", "room"];
+export const roadEndpointTypes: readonly PlaceType[] = ["city", "town", "village", "port", "castle", "inn", "temple", "market", "harbour", "gate", "building", "room"];
+
+/** Places the city view draws as buildings or areas of their own, with a size. A castle may stand inside a city as well as on the world map. */
+export const landmarkTypes = ["castle", "temple", "market", "harbour", "park", "gate"] as const satisfies readonly PlaceType[];
+export type LandmarkType = typeof landmarkTypes[number];
+export const isLandmarkType = (type?: string): type is LandmarkType => landmarkTypes.some((entry) => entry === type);
 export const isRoadEndpoint = (type?: string) => roadEndpointTypes.some((entry) => entry === type);
 
 export const placeTypeLabels: Record<PlaceType, string> = {
@@ -21,7 +26,7 @@ export const placeTypeLabels: Record<PlaceType, string> = {
   land: "Land", sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
   city: "City", town: "Town", village: "Village", port: "Port", castle: "Castle",
   crossroads: "Crossroads",
-  district: "District", inn: "Inn or tavern", temple: "Temple", building: "Building", room: "Room",
+  district: "District", inn: "Inn or tavern", temple: "Temple", market: "Market square", harbour: "Harbour", park: "Park or garden", gate: "Gate", building: "Building", room: "Room",
 };
 
 export const placeTypeGroups: [string, PlaceType[]][] = [
@@ -29,7 +34,7 @@ export const placeTypeGroups: [string, PlaceType[]][] = [
   ["Terrain", ["land", "sea", "lake", "forest", "mountains", "hills", "marsh"]],
   ["Settlements", ["city", "town", "village", "port", "castle"]],
   ["Road network", ["crossroads"]],
-  ["Inside a place", ["district", "inn", "temple", "building", "room"]],
+  ["Inside a place", ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room"]],
 ];
 
 type Nested = { id: string; parentId?: string };

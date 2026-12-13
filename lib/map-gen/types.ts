@@ -1,6 +1,6 @@
 import type { Condition } from "../schema/conditions";
 import type { MapBlob } from "../schema/map";
-import type { PlaceType } from "../schema/place-types";
+import type { LandmarkType, PlaceType } from "../schema/place-types";
 import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 
@@ -28,7 +28,8 @@ export type SettlementInfo = {
 };
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
-export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean };
+/** `box`: half the side of an invisible square the marker takes up, for places drawn as an area, so a label sits beside the area. With a box and no icon nothing else shows. */
+export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean; box?: number };
 export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean;
   /** Labels of places drawn as an icon: where the icon stands. The canvas sets such a label beside it, wherever there is room; `x` and `y` are only its first spot. */
   at?: Pt;
@@ -67,6 +68,21 @@ export type World = {
   log: LogEntry[];
 };
 
+/** A castle, temple, market, harbour, park or gate of a city, drawn as buildings or ground. `angle` is where it faces (degrees): a castle's gatehouse, a temple's front, a harbour's water, a gate's outside. */
+export type Landmark = {
+  id: string; kind: LandmarkType; x: number; y: number; r: number; angle: number;
+  /** The ground it claims: a convex polygon that blocks, lots and streets keep out of. */
+  area: Pt[];
+  /** Cleared ground: a bailey, a square, a lawn, a quay. */
+  ground: Pt[][];
+  walls: Pt[][];
+  buildings: { kind: "keep" | "hall" | "stall" | "gatehouse" | "pier" | "passage"; points: Pt[] }[];
+  towers: { x: number; y: number; r: number }[];
+  lines: { kind: "causeway" | "quay" | "path" | "kerb"; points: Pt[]; closed?: boolean }[];
+  dots: { kind: "well" | "pond"; x: number; y: number; r: number }[];
+  trees: Glyph[];
+};
+
 export type CityMap = {
   width: number; height: number;
   /** The world point (percent) the view is centred on, and its zoom; see toCity and toWorld. */
@@ -85,7 +101,9 @@ export type CityMap = {
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];
-  gates: { x: number; y: number; angle: number; toId: string; street?: Pt[] }[];
+  gates: { x: number; y: number; angle: number; toId: string; street?: Pt[]; /** The ID of the gate landmark that stands here: drawn bigger. */ landmark?: string }[];
+  /** Castles, temples, markets, harbours, parks and gates, in the order they are drawn. */
+  landmarks: Landmark[];
   bridges: Spot[];
   glyphs: Glyph[];
   markers: Marker[];

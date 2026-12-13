@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, mapInput, settlementTypes, toCity, toWorld } from "../../lib/map-gen";
+import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
 import { isSizedSettlement, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
-import { isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../lib/schema/place-types";
+import { isLandmarkType, isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type LandmarkType, type PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../map-data";
 import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
@@ -38,8 +38,8 @@ const noFeatures: MapFeature[] = [];
 const featureName = (type: FeatureType) => `Unnamed ${placeTypeLabels[type].toLowerCase()}`;
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
-const joiners: PlaceType[] = ["district", "inn", "temple", "building", "room"];
-const openable: PlaceType[] = ["city", "town", "port"];
+const joiners: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room", "castle"];
+const openable: PlaceType[] = ["city", "town", "port", "castle"];
 const territoryTypes: PlaceType[] = ["realm", "region"];
 
 /** The map page's address: the world, or a city's own map. */
@@ -205,7 +205,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   /* eslint-disable react-hooks/exhaustive-deps -- position and onSheet only read these */
   const spots = useMemo<Spot[]>(() => {
     const out: Spot[] = shown.flatMap((place) => {
-      const found = place.type && position(place), at = found && onSheet(found.x, found.y);
+      const found = place.type && position(place), marker = city?.markers.find(({ id }) => id === place.id);
+      // A place the city set at its edge, off the sheet where the world put it, is grabbed where it stands.
+      const at = marker && place.id !== cityId ? { x: Math.round(marker.x / city!.width * 10000) / 100, y: Math.round(marker.y / city!.height * 10000) / 100 } : found && onSheet(found.x, found.y);
       return at && place.type ? [{ id: place.id, name: place.name, type: place.type, ...at,
         ...(place.id === cityId ? { fixed: true } : {}),
         ...(place.x === undefined && (world.autoPlaced[place.id] || city?.autoPlaced[place.id]) ? { auto: true } : {}) }] : [];
@@ -838,9 +840,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const territory = selectedPlace && world.territories.find(({ id }) => id === selectedPlace.id);
   const log = city ? city.log : world.log;
   const reachOwner = selectedPlace ?? selectedFeature, reachType = selectedPlace?.type ?? selectedFeature?.type;
-  const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : reachOwner.reach ?? defaultReach[reachType as keyof typeof defaultReach]);
-  const reachProps: ReachProps | undefined = editor && terrain && reachOwner && reachNow !== undefined && reachOwner.x !== undefined ? {
-    value: reachNow, disabled: edit.busy, onDraft: (value) => setReachDraft({ id: reachOwner.id, value }),
+  // In a city's view a castle, temple, market, harbour, park or gate has a size, not a reach on the world map.
+  const landmark = Boolean(city && isLandmarkType(reachType));
+  const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : reachOwner.reach ?? (landmark ? landmarkSize[reachType as LandmarkType] : defaultReach[reachType as keyof typeof defaultReach]));
+  const reachProps: ReachProps | undefined = editor && (terrain || landmark) && reachOwner && reachNow !== undefined && reachOwner.x !== undefined ? {
+    value: reachNow, ...(landmark ? { label: "Size", min: sizeRange.min, max: sizeRange.max } : {}), disabled: edit.busy, onDraft: (value) => setReachDraft({ id: reachOwner.id, value }),
     onSave: () => reachDraft && void saveReach(reachDraft.id, reachDraft.value),
     onDefault: reachOwner.reach !== undefined ? () => void saveReach(reachOwner.id, null) : undefined,
   } : undefined;

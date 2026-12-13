@@ -1,13 +1,14 @@
 import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
-import { nearestOnOutline, segDist } from "../lib/map-gen/geometry";
+import { grow, nearestOnOutline, overlaps, segDist } from "../lib/map-gen/geometry";
 import { wallCrosses } from "../lib/map-gen/inner-wall";
 import { solveWorld } from "../lib/map-gen/world";
 import { settlementFootprint } from "../lib/map-gen/settlement";
 import type { Circle } from "../lib/map-gen/union";
 import { settlementSize, sliderPosition, sliderValue } from "../lib/schema/settlement";
-import type { PlaceType } from "../lib/schema/place-types";
+import { placeTypes, type PlaceType } from "../lib/schema/place-types";
+import { landmarkRadius, landmarkSize } from "../lib/map-gen";
 import { curve } from "../app/map/sheet";
 
 // The prototype's sample sheet (px on 1000 x 700), as percent places with explicit parents.
@@ -1076,5 +1077,137 @@ describe("map-gen forest", () => {
 
   it("keeps the tree line log rule", () => {
     expect(buildWorld(woods()).log.some((l) => l.text.includes("thins out where the ground climbs past the tree line"))).toBe(true);
+  });
+});
+
+describe("map-gen landmarks", () => {
+  const places = (extra: MapPlace[] = [], sea = false): MapPlace[] => [
+    { id: "city", name: "Collis Regis", type: "city", x: 50, y: 50 }, { id: "far", name: "Farton", type: "town", x: 80, y: 30 }, { id: "south", name: "Southwick", type: "town", x: 40, y: 85 },
+    ...(sea ? [{ id: "sea", name: "Sea", type: "sea" as const, x: 44, y: 50, reach: 10 }] : []), ...extra,
+  ];
+  const roads = [{ id: "r", fromId: "city", toId: "far" }, { id: "r2", fromId: "city", toId: "south" }];
+  type Wanted = [string, PlaceType, number, number, number?];
+  /** A city with landmarks at spots given in the city view's own px. */
+  function scene(wanted: Wanted[], { seed = 3, sea = false } = {}) {
+    const base: MapInput = { seed, widthKm: 400, places: places([], sea), roads }, view = buildCity(base, "city")!;
+    const extra = wanted.map(([name, type, x, y, reach], k): MapPlace => {
+      const [wx, wy] = toWorld(view, x / 10, y / 7);
+      return { id: `l${k}`, name, type, parentId: "city", x: +wx.toFixed(6), y: +wy.toFixed(6), ...(reach ? { reach } : {}) };
+    });
+    const input = { ...base, places: places(extra, sea) };
+    return { input, city: buildCity(input, "city", view.zoom)! };
+  }
+  const all: Wanted[] = [["Keep", "castle", 380, 260], ["Cathedral", "temple", 640, 300], ["Market", "market", 520, 470], ["Green", "park", 330, 470], ["Gate", "gate", 500, 40]];
+  const nearCoast = (city: NonNullable<ReturnType<typeof buildCity>>, p: Pt) => Math.min(...city.coast.flatMap(({ points }) => points.slice(1).map((q, i) => segDist(p[0], p[1], ...points[i], ...q))));
+
+  it("accepts the new inside types everywhere types are listed", () => {
+    for (const type of ["market", "harbour", "park", "gate"] as const) expect(placeTypes).toContain(type);
+    expect(rankOf("market", 0, false, "city")).toBe(1);
+    expect(ranksOf([{ id: "c", type: "city" }, { id: "g", type: "gate", parentId: "c" }], "city").g).toBe(1);
+  });
+
+  it("claims ground that no block, lot or garden covers, and ends main streets at its edge", () => {
+    for (const seed of [3, 5]) {
+      const { city } = scene(all, { seed });
+      expect(city.landmarks.map(({ kind }) => kind).sort()).toEqual(["castle", "gate", "market", "park", "temple"]);
+      for (const { id, area, kind } of city.landmarks) {
+        for (const block of [...city.blocks, ...city.gardens]) expect(overlaps(area, block), `${id} overlaps a block`).toBe(false);
+        for (const lot of city.lots) for (const p of lot) expect(polygonContains(area, p), `${id} holds a lot`).toBe(false);
+        if (kind === "gate") continue;
+        for (const gate of city.gates) for (const p of gate.street ?? []) expect(polygonContains(grow(area, 0.96), p), `${id} holds a street`).toBe(false);
+      }
+    }
+  });
+
+  it("draws a castle as a keep, towers and a curtain wall with a gatehouse, and a temple with a square", () => {
+    const { city } = scene(all);
+    const castle = city.landmarks.find(({ kind }) => kind === "castle")!;
+    expect(castle.buildings.filter(({ kind }) => kind === "keep")).toHaveLength(1);
+    expect(castle.buildings.some(({ kind }) => kind === "gatehouse")).toBe(true);
+    expect(castle.walls).toHaveLength(1);
+    expect(castle.walls[0].length).toBeGreaterThanOrEqual(4);
+    expect(castle.walls[0].length).toBeLessThanOrEqual(6);
+    expect(castle.towers.length).toBeGreaterThanOrEqual(4);
+    for (const corner of castle.walls[0]) expect(castle.towers.some(({ x, y }) => Math.hypot(x - corner[0], y - corner[1]) < 0.2)).toBe(true);
+    for (const p of [...castle.walls[0], ...castle.ground[0]]) expect(polygonContains(castle.area, p)).toBe(true);
+    expect(castle.ground).toHaveLength(1);
+    const temple = city.landmarks.find(({ kind }) => kind === "temple")!;
+    expect(temple.ground).toHaveLength(1);
+    expect(temple.buildings.length).toBeGreaterThanOrEqual(2);
+    expect(city.landmarks.find(({ kind }) => kind === "market")!.buildings.every(({ kind }) => kind === "stall")).toBe(true);
+    expect(city.landmarks.find(({ kind }) => kind === "park")!.trees.length).toBeGreaterThan(3);
+  });
+
+  it("snaps a gate to the city wall and counts it as a gate with a street", () => {
+    const { city } = scene(all);
+    const gate = city.landmarks.find(({ kind }) => kind === "gate")!, entry = city.gates.find(({ landmark }) => landmark === gate.id)!;
+    expect(nearestOnOutline(city.wall, gate.x, gate.y).d).toBeLessThan(1.5);
+    expect(entry).toBeDefined();
+    expect(entry.street?.length).toBeGreaterThan(1);
+    expect(city.labels.some(({ kind, id }) => kind === "gate" && id === gate.id)).toBe(false);
+  });
+
+  it("puts a harbour on the water, or a small dock at the city's edge when there is none", () => {
+    const { city } = scene([["Old Harbour", "harbour", 255, 358]], { sea: true });
+    const harbour = city.landmarks[0];
+    expect(city.areas.water.length).toBeGreaterThan(300);
+    const quay = harbour.lines.find(({ kind }) => kind === "quay")!;
+    expect(Math.min(...quay.points.map((p) => nearCoast(city, p)))).toBeLessThan(14);
+    expect(harbour.buildings.filter(({ kind }) => kind === "pier").length).toBeGreaterThanOrEqual(3);
+    const dry = scene([["Dry Dock", "harbour", 400, 300]]).city;
+    expect(dry.log.some(({ text }) => text.includes("small dock"))).toBe(true);
+    expect(dry.landmarks[0].buildings.filter(({ kind }) => kind === "pier")).toHaveLength(1);
+    expect(nearestOnOutline(dry.wall, dry.landmarks[0].x, dry.landmarks[0].y).d).toBeLessThan(dry.landmarks[0].r);
+  });
+
+  it("sizes a landmark from its reach, with a default for each type", () => {
+    const small = scene([["Keep", "castle", 500, 350, 3]]).city.landmarks[0], big = scene([["Keep", "castle", 500, 350, 10]]).city.landmarks[0], plain = scene([["Keep", "castle", 500, 350]]).city.landmarks[0];
+    expect(small.r).toBeLessThan(plain.r);
+    expect(plain.r).toBe(landmarkRadius("castle"));
+    expect(plain.r).toBe(landmarkSize.castle * 12);
+    expect(big.r).toBe(120);
+  });
+
+  it("draws a castle that is the opened settlement at the centre", () => {
+    const input: MapInput = { seed: 3, widthKm: 400, places: [{ id: "keep", name: "Hohenkeep", type: "castle", x: 50, y: 50 }, { id: "far", name: "Farton", type: "town", x: 80, y: 30 }], roads: [{ id: "r", fromId: "keep", toId: "far" }] };
+    const city = buildCity(input, "keep")!;
+    expect(city).not.toBeNull();
+    expect(city.landmarks[0]).toMatchObject({ id: "keep", kind: "castle", x: 500, y: 350 });
+    expect(city.blocks.length).toBeGreaterThan(20);
+    expect(city.markers[0]).toMatchObject({ id: "keep", box: city.landmarks[0].r });
+  });
+
+  it("shows a castle inside a city, and gives every landmark a label beside a box the size of its footprint", () => {
+    const { city } = scene(all);
+    for (const l of city.landmarks) {
+      const marker = city.markers.find(({ id }) => id === l.id)!, label = city.labels.find(({ id }) => id === l.id)!;
+      expect(marker.box).toBe(l.r);
+      expect(label.at).toEqual([l.x, l.y]);
+    }
+  });
+
+  it("keeps places put far off in the world inside the city's sheet", () => {
+    const inside = (c: NonNullable<ReturnType<typeof buildCity>>) => c.markers.every(({ x, y }) => x >= 0 && x <= c.width && y >= 0 && y <= c.height);
+    const far: MapInput = { seed: 4, widthKm: 400, places: [
+      { id: "port", name: "Port", type: "port", x: 50, y: 50 },
+      ...[[37, 48], [46, 47], [43, 43], [40, 54], [90, 90]].map(([x, y], k): MapPlace => ({ id: `b${k}`, name: `Hall ${k}`, type: k % 2 ? "building" : "market", parentId: "port", x, y })),
+      { id: "ward", name: "Ward", type: "district", parentId: "port", x: 47, y: 55 },
+    ] };
+    const c = buildCity(far, "port")!;
+    expect(c.markers.map(({ id }) => id)).toEqual(expect.arrayContaining(["b0", "b1", "b4"]));
+    expect(inside(c)).toBe(true);
+    for (const l of c.landmarks) expect(l.x >= 0 && l.x <= c.width && l.y >= 0 && l.y <= c.height).toBe(true);
+    expect(c.log.some(({ text }) => text.includes("nearest edge"))).toBe(true);
+    // the author's own demo
+    const demo = { seed: 1, widthKm: 400, places: [{ id: "lh", name: "Lantern Harbor", type: "port" as const, x: 42, y: 50 }, { id: "o", name: "Office", type: "building" as const, parentId: "lh", x: 40, y: 54 }, { id: "g", name: "Gate", type: "gate" as const, parentId: "lh", x: 37, y: 48 }] };
+    expect(inside(buildCity(demo, "lh")!)).toBe(true);
+  });
+
+  it("is deterministic, and leaves a city without landmarks as it was", () => {
+    const a = scene(all).city, b = scene(all).city;
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    const { landmarks, ...rest } = buildCity({ seed: 3, widthKm: 400, places: places(), roads }, "city")!;
+    expect(landmarks).toEqual([]);
+    expect(rest.gates.every((gate) => !gate.landmark)).toBe(true);
   });
 });

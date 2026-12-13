@@ -18,6 +18,11 @@ export function MapDefs() {
             <path d={`M0 ${size / 2}H${size}`} stroke={line} strokeWidth={stroke} />
           </pattern>
         ))}
+        {/* Landmarks of a city: roofs hatched in ink, cobbles, turf. */}
+        <pattern id="lm-roof-dark" width="3.4" height="3.4" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><rect width="3.4" height="3.4" fill="#9a7455" /><path d="M0 1.7H3.4" stroke={ink} strokeWidth=".8" /></pattern>
+        <pattern id="lm-roof" width="4.2" height="4.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><rect width="4.2" height="4.2" fill="#c0a27c" /><path d="M0 2.1H4.2" stroke={ink} strokeWidth=".6" strokeOpacity=".8" /></pattern>
+        <pattern id="lm-cobble" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#e6dabb" /><circle cx="1.8" cy="1.8" r=".7" fill="#a89468" /><circle cx="5.3" cy="5.2" r=".7" fill="#a89468" /><circle cx="5.2" cy="1.2" r=".45" fill="#bfae86" /><circle cx="1.2" cy="5.4" r=".45" fill="#bfae86" /></pattern>
+        <pattern id="lm-turf" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#b5c98c" /><path d="M2 3L2.6 1.6M2.6 3L3.2 1.7M6.2 7.4L6.8 6M7 7.4L7.5 6.1" stroke="#68854a" strokeWidth=".7" strokeLinecap="round" /></pattern>
         {/* As tall as a sheet can be; the sheet itself clips to its own height. */}
         <clipPath id="map-clip"><rect width="1000" height="2000" /></clipPath>
         <filter id="map-grain" x="0" y="0" width="100%" height="100%">
@@ -62,6 +67,10 @@ export function MapDefs() {
         <g id="g-temple"><path d="M-7-1L0-7L7-1Z" fill="#efe6d2" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-5-1V6M-1.7-1V6M1.7-1V6M5-1V6M-7 6.5H7" stroke={ink} strokeWidth="1.1" /></g>
         <g id="g-realm"><path d="M-8 5V-4L-4 0L0-6L4 0L8-4V5Z" fill="#d8b25a" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-8 5H8" stroke={ink} strokeWidth="1.6" /><circle cx="-8" cy="-4" r="1.2" fill={ink} /><circle cy="-6" r="1.2" fill={ink} /><circle cx="8" cy="-4" r="1.2" fill={ink} /></g>
         <g id="g-region"><path d="M-4 8V-8" stroke={ink} strokeWidth="1.3" strokeLinecap="round" /><path d="M-4-8L7-4.5L3-2.5L7 0L-4 0Z" fill="#6f8fa8" stroke={ink} strokeWidth=".8" strokeLinejoin="round" /></g>
+        <g id="g-market"><path d="M-7 6.5V-1M7 6.5V-1M-9 6.5H9" stroke={ink} strokeWidth="1.2" /><path d="M-8.5-1L-6-7H6L8.5-1Z" fill="#b3261e" stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M-4-1L-3-7M0-1V-7M4-1L3-7" stroke={parch} strokeWidth="1.3" /></g>
+        <g id="g-harbour"><path d="M-9 6.5H9" stroke={ink} strokeWidth="1.3" /><path d="M-7 3H7Q5 6.5 0 6.5Q-5 6.5-7 3Z" fill="#cbb089" stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M0 3V-8" stroke={ink} strokeWidth="1.1" /><path d="M1-7.5Q6-3 5 2H1Z" fill={parch} stroke={ink} strokeWidth=".9" strokeLinejoin="round" /></g>
+        <g id="g-park"><circle r="9" fill="#b5c98c" stroke={ink} strokeWidth="1" /><use href="#g-tree-b1" transform="translate(0 1)" /></g>
+        <g id="g-gate"><path d="M-9 6.5V-5H-5V-3H5V-5H9V6.5H5V0A5 5 0 0 0-5 0V6.5Z" fill={parch} stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /><path d="M-5 6.5V0A5 5 0 0 1 5 0V6.5" fill={ink} fillOpacity=".75" /></g>
         <g id="g-building"><rect x="-5" y="-4" width="10" height="8" fill="#cbb089" stroke={ink} strokeWidth="1" /><path d="M-5.8-4L0-8.5L5.8-4Z" fill="#a9876a" stroke={ink} strokeWidth="1" strokeLinejoin="round" /></g>
         <g id="g-district"><use href="#g-house" x="-4" y="-3" /><use href="#g-house" x="3.5" y="-1" /><use href="#g-house" x="-1" y="4" /></g>
       </defs>

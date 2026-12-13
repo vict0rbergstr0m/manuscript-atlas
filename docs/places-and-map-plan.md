@@ -22,7 +22,7 @@ Each map location gets three optional fields:
 
 | Field | Meaning |
 |---|---|
-| `type` | One of `sea, lake, forest, mountains, hills, marsh, city, town, village, port, castle, district, inn, temple, building, room` (`building` and `room` exist for nesting only and don't draw) |
+| `type` | One of `sea, lake, forest, mountains, hills, marsh, city, town, village, port, castle, district, inn, temple, market, harbour, park, gate, building, room` (`building` and `room` exist for nesting only and don't draw) |
 | `parentId` | Another location id, any depth. The merge drops it with a warning if it points to a missing location or forms a cycle. |
 | `reach` | Terrain radius as a percentage of map width. Only used for terrain types. |
 
@@ -120,7 +120,7 @@ The author wants to shape the sea. A terrain location (sea, lake, forest, mounta
 
 ## Auto-placement rework and multi-select (2026-12-11, after zoom-aware labels)
 Seen on the author's book: Collis Regis was never placed by hand, so it got an auto spot from its conditions, and then its 22 districts, inns and buildings were auto-placed across the world map with a 10 px spacing rule. Their hull became a palisade hundreds of km wide, labelled place by place. Spots also depend on every other spot, so placing one thing moves others.
-- **World map:** places of the inside-a-place types (district, inn, temple, building, room) are never auto-placed or drawn on the world map unless the author placed them there. A settlement's size comes from its type, reach and blobs, never from auto-placed children.
+- **World map:** places of the inside-a-place types (district, inn, temple, market, harbour, park, gate, building, room) are never auto-placed or drawn on the world map unless the author placed them there. A settlement's size comes from its type, reach and blobs, never from auto-placed children.
 - **City view:** inner places are auto-placed in a structured, stable way. Districts take sectors around the centre (honouring direction conditions such as "north"), buildings sit inside their district, and rooms stay with their building (listed, not given a spot of their own). A spot depends only on the place's id, its parent and its siblings, so placing one thing never moves another.
 - **Terrain sense:** auto spots for settlements avoid water and steep ground; terrain auto spots stay inside their parent.
 - **Showing it:** auto-placed markers look provisional (faded, dashed ring). Their card has "Pin here", and the list has "Pin all suggested spots", which save them as real positions.

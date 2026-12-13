@@ -1,9 +1,24 @@
 import { memo, type ReactNode, type SVGProps } from "react";
-import type { CityMap } from "../../lib/map-gen";
+import type { CityMap, Landmark } from "../../lib/map-gen";
 import { curve, Glyphs, Labels, Markers, Sheet } from "./sheet";
 
 const f = (v: number) => Math.round(v * 10) / 10;
 const polys = (list: [number, number][][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
+
+/** A landmark from the ground up: cleared ground, lines, walls, buildings, towers, then trees. Roofs and cobbles are hatched patterns. */
+const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { landmark: Landmark }) {
+  return (
+    <g className={`lm lm-${l.kind}`} data-landmark={l.id}>
+      {l.ground.map((points, index) => <path key={index} className="lm-ground" d={polys([points])} />)}
+      {l.lines.map(({ kind, points, closed }, index) => <path key={index} className={`lm-${kind}`} d={`M${points.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}${closed ? "Z" : ""}`} />)}
+      {l.dots.map(({ kind, x, y, r }, index) => <circle key={index} className={`lm-${kind}`} cx={x} cy={y} r={r} />)}
+      {l.walls.map((points, index) => <g key={index}><path className="cwall" strokeWidth="5" d={polys([points])} /><path className="cwall2" strokeWidth="2" d={polys([points])} /></g>)}
+      {l.buildings.map(({ kind, points }, index) => <path key={index} className={`lm-b lm-${kind}`} d={polys([points])} />)}
+      {l.towers.map(({ x, y, r }, index) => <circle key={index} className="tower" cx={x} cy={y} r={r} />)}
+      <Glyphs glyphs={l.trees} />
+    </g>
+  );
+});
 
 const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
   const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
@@ -34,7 +49,7 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
         <path className="cwall" d={wall} />
         <path className="cwall2" d={wall} />
         {city.towers.map(([x, y], index) => <circle key={index} className="tower" cx={x} cy={y} r="7" />)}
-        {city.gates.map(({ x, y, angle }, index) => (
+        {city.gates.filter(({ landmark }) => !landmark).map(({ x, y, angle }, index) => (
           <g key={index} transform={`translate(${x} ${y}) rotate(${angle})`}>
             <rect className="gate" x="-7" y="-11" width="14" height="22" />
             <circle className="tower" cy="-13" r="6" />
@@ -42,6 +57,7 @@ const CityLayer = memo(function CityLayer({ city }: { city: CityMap }) {
           </g>
         ))}
       </>}
+      {city.landmarks.map((landmark) => <LandmarkShape key={landmark.id} landmark={landmark} />)}
       {city.innerWalls.map(({ points, closed, gates, towers }, line) => {
         const d = (closed ? curve.closed : curve.open)(points);
         return (

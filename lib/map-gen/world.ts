@@ -18,7 +18,7 @@ import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./ty
 export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   crossroads: "g-crossroads",
-  district: "g-district", inn: "g-inn", temple: "g-temple",
+  district: "g-district", inn: "g-inn", temple: "g-temple", market: "g-market", harbour: "g-harbour", park: "g-park", gate: "g-gate",
 };
 const waterPlace = (place: Placed) => place.type === "sea" || place.type === "lake";
 

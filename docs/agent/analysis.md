@@ -125,9 +125,9 @@ For each location in `context.json` `locations`, propose a `type` and a `parentI
 Types, by `id`:
 
 - `realm` (kingdom, empire) and `region` (duchy, province, county): territories. Realms hold regions, regions hold settlements.
-- `city`, `town`, `village`, `port`, `castle`: settlements.
+- `city`, `town`, `village`, `port`, `castle`: settlements. A `castle` may also lie inside a city (its parent), where the city view draws it as a keep with towers and a curtain wall.
 - `crossroads`: a road junction, used as a preferred routing point. It is not a bridge or ford and does not imply a settlement.
-- `district`, `inn`, `temple`, `building`, `room`: places inside another place (a quarter, a tavern, a chapel, a house, a chamber). Their parent is usually a settlement, or a district or building.
+- `district`, `inn`, `temple`, `market`, `harbour`, `park`, `gate`, `building`, `room`: places inside another place (a quarter, a tavern, a cathedral or chapel, a market square, a harbour, a park or garden, a city gate, a house, a chamber). Their parent is usually a settlement, or a district or building. In the city view the temple, market, harbour, park and gate (and a castle) are drawn as buildings or areas of their own.
 - `land`, `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
 
 `parentId` is the location this one lies inside: an inn in a district, a district in a city, a city in a region or realm. Use it only when the text says so. A parent must be another location in the list, never the place itself, and parents must not form a loop (A inside B inside A). The validator rejects unknown types, unknown parents, and loops.

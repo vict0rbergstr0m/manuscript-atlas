@@ -1,6 +1,7 @@
 export { buildWorld, canRouteRoad } from "./world";
 export { mapInput } from "./input";
 export { buildCity, toCity, toWorld, ZOOM } from "./city";
+export { landmarkRadius, landmarkSize, SIZE_UNIT, sizeRange } from "./landmark";
 export { iconScale, labelScale, opacityAt, rankOf, ranksOf, thresholds, type View } from "./detail";
 export { keepOnSheet, labelWidth } from "./labels";
 export { allowedArea, allowedZone, clampInto, conditionGaps, joinTarget } from "./containment";

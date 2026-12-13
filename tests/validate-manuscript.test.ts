@@ -19,6 +19,12 @@ const messages = (input: unknown) => (validateManuscript(input).issues ?? []).ma
 const beat = (sceneId: string, kind: string) => ({ sceneId, kind, summary: "Something happens." });
 
 describe("validateManuscript", () => {
+  it("accepts the landmark types of a city in a master", () => {
+    const map = { locations: [{ id: "vell", name: "Vell", type: "city" }, ...["castle", "temple", "market", "harbour", "park", "gate"].map((type) => ({ id: `in-${type}`, name: type, type, parentId: "vell", reach: 6 }))] };
+    expect(validateManuscript({ ...fixture(), map }).issues).toBeUndefined();
+    expect(validateManuscript({ ...fixture(), map: { locations: [{ id: "x", name: "X", type: "fort" }] } }).issues).toBeDefined();
+  });
+
   it("accepts a valid manuscript and the bundled demo", () => {
     expect(validateManuscript(fixture()).data?.plotlines).toEqual([]);
     expect(validateManuscript(demo).issues).toBeUndefined();

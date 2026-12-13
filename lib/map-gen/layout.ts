@@ -1,4 +1,4 @@
-import { leadsTo, type PlaceType } from "../schema/place-types";
+import { isLandmarkType, leadsTo, type PlaceType } from "../schema/place-types";
 import { isSizedSettlement, settlementSize } from "../schema/settlement";
 import { region, sheetHeight, toSheet, type Pt, type Region } from "./geometry";
 import { idNum, rng } from "./noise";
@@ -9,7 +9,7 @@ export const terrainTypes = ["land", "sea", "lake", "forest", "mountains", "hill
 export type TerrainType = typeof terrainTypes[number];
 export const settlementTypes: PlaceType[] = ["city", "town", "village", "port", "castle"];
 /** Drawn inside a settlement. Rooms are listed in the city view but have no map spot of their own. */
-export const innerTypes: PlaceType[] = ["district", "inn", "temple", "building", "room"];
+export const innerTypes: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room"];
 export const isTerrain = (t: PlaceType) => (terrainTypes as readonly string[]).includes(t);
 export const isSettlement = (t: PlaceType) => settlementTypes.includes(t);
 export const isInner = (t: PlaceType) => innerTypes.includes(t);
@@ -51,7 +51,7 @@ export type Tree = ReturnType<typeof buildTree>;
 export const reachPx = (p: MapPlace) => isTerrain(p.type) ? (p.reach && p.reach > 0 ? p.reach : defaultReach[p.type as TerrainType]) * 10 : 0;
 /** A place's own spot (at `at`, sheet px) and then its extra blobs, in sheet px. */
 export const blobsOf = (p: MapPlace, at: Pt, H: number): Circle[] => [
-  { x: at[0], y: at[1], r: isTerrain(p.type) ? reachPx(p) : p.reach && p.reach > 0 ? p.reach * 10 : 0 },
+  { x: at[0], y: at[1], r: isTerrain(p.type) ? reachPx(p) : p.reach && p.reach > 0 && !isLandmarkType(p.type) ? p.reach * 10 : 0 },
   ...(p.blobs ?? []).map((b): Circle => { const [x, y] = toSheet(b.x, b.y, H); return { x, y, r: b.reach * 10 }; }),
 ];
 /** How far a point is from a place's nearest blob, as a share of that blob's reach. */

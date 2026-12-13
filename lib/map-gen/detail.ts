@@ -13,13 +13,13 @@ export const iconScale = (zoom: number, percent: number) => labelScale(zoom) * p
 
 const worldBase: Record<PlaceType, number> = {
   realm: 0, sea: 1, region: 1, land: 2, city: 1, town: 2, port: 2, castle: 2, lake: 2, mountains: 2,
-  village: 3, forest: 3, hills: 3, marsh: 3, crossroads: 2, district: 4, inn: 5, temple: 5, building: 5, room: 5,
+  village: 3, forest: 3, hills: 3, marsh: 3, crossroads: 2, district: 4, inn: 5, temple: 5, market: 5, harbour: 5, park: 5, gate: 5, building: 5, room: 5,
 };
 /** In a city's own view the districts come first. */
-const cityBase: Partial<Record<PlaceType, number>> = { district: 0, inn: 1, temple: 1, building: 1, room: 2 };
+const cityBase: Partial<Record<PlaceType, number>> = { district: 0, inn: 1, temple: 1, market: 1, harbour: 1, park: 1, gate: 1, building: 1, room: 2 };
 /** Places that hold others, which stack their detail. */
-const holders = new Set<PlaceType>(["district", "building", "inn", "temple", "room"]);
-const inner = new Set<PlaceType>(["district", "inn", "temple", "building", "room"]);
+const holders = new Set<PlaceType>(["district", "building", "inn", "temple", "market", "harbour", "park", "gate", "room"]);
+const inner = new Set<PlaceType>(["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room"]);
 
 /** A place's rank from its type and how many holders (districts, buildings...) lie above it. Inside places gain one rank per level below the first; unnamed features rank one lower. */
 export function rankOf(type: PlaceType, holdersAbove = 0, unnamed = false, view: View = "world") {

@@ -23,7 +23,7 @@ export const typeIcons: Record<PlaceType, string> = {
   land: "g-land", sea: "g-sea", lake: "g-lake", forest: "g-tree", mountains: "g-peak", hills: "g-hill", marsh: "g-tuft",
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   crossroads: "g-crossroads",
-  district: "g-district", inn: "g-inn", temple: "g-temple", building: "g-house", room: "g-house",
+  district: "g-district", inn: "g-inn", temple: "g-temple", market: "g-market", harbour: "g-harbour", park: "g-park", gate: "g-gate", building: "g-house", room: "g-house",
 };
 
 export function TypeIcon({ type }: { type: PlaceType }) {
@@ -63,7 +63,8 @@ export function Glyphs({ glyphs }: { glyphs: Glyph[] }) {
 /** `ranks` says when each place's marker shows (see detail.ts); the canvas fades it by zoom with CSS, so this layer need not redraw. */
 export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<string, number> }) {
   return markers.map((marker) => <g key={marker.id} transform={place(marker)} data-id={marker.id} data-rank={ranks[marker.id] ?? 0}>
-    <use className="place-icon" href={`#${marker.icon}`} />
+    {marker.icon && <use className="place-icon" href={`#${marker.icon}`} />}
+    {marker.box && <rect className="lm-box" x={-marker.box} y={-marker.box} width={marker.box * 2} height={marker.box * 2} />}
   </g>);
 }
 

@@ -90,3 +90,19 @@ export function chain(segs: [Pt, Pt][]) {
 export function coastLines(lines: ReturnType<typeof chain>) {
   return lines.map((l) => ({ points: (l.closed ? l.pts.slice(0, -1) : l.pts).map(round1), closed: l.closed }));
 }
+
+/** Whether two simple polygons share ground: a corner of one lies in the other, or their edges cross. */
+export function overlaps(a: Pt[], b: Pt[]) {
+  const box = (list: Pt[]) => [Math.min(...list.map((p) => p[0])), Math.min(...list.map((p) => p[1])), Math.max(...list.map((p) => p[0])), Math.max(...list.map((p) => p[1]))];
+  const [ax0, ay0, ax1, ay1] = box(a), [bx0, by0, bx1, by1] = box(b);
+  if (ax1 < bx0 || bx1 < ax0 || ay1 < by0 || by1 < ay0) return false;
+  if (a.some((p) => polygonContains(b, p)) || b.some((p) => polygonContains(a, p))) return true;
+  for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) if (segX(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) return true;
+  return false;
+}
+
+/** A polygon scaled about its mean point. */
+export const grow = (poly: Pt[], k: number): Pt[] => {
+  const cx = mean(poly.map((p) => p[0])), cy = mean(poly.map((p) => p[1]));
+  return poly.map((p): Pt => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]);
+};
