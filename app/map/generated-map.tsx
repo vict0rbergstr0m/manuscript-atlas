@@ -8,7 +8,11 @@ const WorldLayer = memo(function WorldLayer({ world, borders }: { world: World; 
   return (
     <>
       {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
-      {[0.05, 0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={world.areas.hill[index]} />)}
+      <g filter="url(#map-soft)">
+        {world.areas.shade.dark.map((d, index) => <path key={index} className="sd" d={d} />)}
+        {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
+      </g>
+      {world.ridges.map((points, index) => <path key={index} className="rg" d={curve.basis(points)} />)}
       <path className="ft" d={world.areas.forest} />
       <path className="mt" d={world.areas.marsh} />
       <path className="water" d={world.areas.water} />

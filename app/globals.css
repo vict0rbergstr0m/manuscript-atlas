@@ -591,6 +591,9 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .ft { fill: #7c9a5a; opacity: .2; }
 .atlas-sheet .mt { fill: #7f9c78; opacity: .22; }
 .atlas-sheet .ht { fill: #5a4532; }
+.atlas-sheet .sd { fill: #5a4532; opacity: .08; }
+.atlas-sheet .sl { fill: #fbf3dc; opacity: .22; }
+.atlas-sheet .rg { fill: none; stroke: #5a4532; stroke-width: 5; opacity: .1; stroke-linecap: round; stroke-linejoin: round; }
 /* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
 .atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * 1px); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
 .atlas-sheet .city { --fs: 21; }

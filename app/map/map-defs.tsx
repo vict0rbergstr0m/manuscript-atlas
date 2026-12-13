@@ -8,7 +8,7 @@ const fields = [
 /** The glyphs, patterns and filters every sheet draws with. Render it once per page; sheets refer to it by ID.
  * Glyphs carry their colours as attributes: a stylesheet rule with an ancestor in its selector does not reach inside a <use>. */
 export function MapDefs() {
-  const ink = "#3b2f23";
+  const ink = "#3b2f23", parch = "#efe6d2", hatch = { stroke: ink, strokeWidth: 0.7, fill: "none", strokeLinecap: "round" as const };
   return (
     <svg width="0" height="0" className="atlas-sheet map-defs" aria-hidden="true">
       <defs>
@@ -24,10 +24,21 @@ export function MapDefs() {
           <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" />
           <feColorMatrix values="0 0 0 0 .23 0 0 0 0 .18 0 0 0 0 .13 0 0 0 .5 0" />
         </filter>
+        {/* Soft edge for the hillshade. */}
+        <filter id="map-soft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4" /></filter>
         <g id="g-tree"><path d="M0 5V8.5" stroke={ink} strokeWidth="1" /><path d="M0-10L5-1H2L5.5 5H-5.5L-2-1H-5Z" fill="#6f8b4c" stroke={ink} strokeWidth=".7" strokeLinejoin="round" /></g>
         <g id="g-tree2"><path d="M0 8V1" stroke={ink} strokeWidth="1" /><path d="M-5.5 2C-8.5-3-3.5-10 0-8.5C3.5-10 8.5-3 5.5 2Z" fill="#86a25e" stroke={ink} strokeWidth=".7" /></g>
-        <g id="g-peak"><path d="M-14 6L-2-13L4-4L7-8L15 6Z" fill="#efe6d2" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-2-13L4-4L7-8L15 6H2Z" fill={ink} opacity=".3" /></g>
-        <g id="g-hill"><path d="M-9 3Q0-8 9 3" fill="#efe6d2" stroke={ink} strokeWidth="1" /><path d="M1-2.5Q5-1 9 3H3Z" fill={ink} opacity=".22" /></g>
+        {/* Mountains: parchment, ink outline, hatching down the east flank (the shadow side), a snow line on the tall one. */}
+        <g id="g-peak1"><path d="M-13 6L-6-3L-4-2L-1-13L4-5L6-6L13 6Z" fill={parch} stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M1-7L3.5-3M2.5-4.5L6 1M4.5-2.5L8.5 4M7 0L10.5 5" {...hatch} /></g>
+        <g id="g-peak2"><path d="M-15 6L-8-7L-5-4L-1-12L2-6L5-11L9-4L10-5L15 6Z" fill={parch} stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-0.5-8L1.5-3M5-7L7-2M2.5-3.5L5.5 3M7.5-1L10.5 4M-2-5L0 0" {...hatch} /></g>
+        <g id="g-peak3"><path d="M-9 6L-5-2L-3-4L0-17L3.5-8L5-9L10 6Z" fill={parch} stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M-2.5-11L-1-9.3L0.3-11L1.8-9.3L3-10.8" stroke={ink} strokeWidth=".8" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M1.5-7L3-2M3-4.5L6 2M5-2L8 4.5M6.5 0L9 5" {...hatch} /></g>
+        <g id="g-peak4"><path d="M-17 6L-10-2L-7-3L-1-9L3-5L7-7L11-1L13-2L17 6Z" fill={parch} stroke={ink} strokeWidth="1.1" strokeLinejoin="round" /><path d="M1-4L3 0M4-2L6.5 3M7.5-5L9.5-1M9-1.5L12 4M-1-6L1 -1" {...hatch} /></g>
+        <g id="g-peak"><use href="#g-peak1" /></g>
+        {/* Hills: a soft bump with a few strokes on its right. */}
+        <g id="g-hill1"><path d="M-10 3Q-4-7 1-5.5Q6-6 10 3Z" fill={parch} stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M3-2.5L4.3 0M5.5-2L7 1" {...hatch} /></g>
+        <g id="g-hill2"><path d="M-11 3Q-8-3-5-3.5Q-3-4.5-1-3Q2-8 6-6Q9-4 11 3Z" fill={parch} stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M3.5-3L5 0M6-3L7.5 0.5M8-1.5L9 1" {...hatch} /></g>
+        <g id="g-hill3"><path d="M-12 3Q-6-4.5 0-4Q6-4.5 12 3Z" fill={parch} stroke={ink} strokeWidth="1" strokeLinejoin="round" /><path d="M2-2L3.3 0.8M4.5-2.2L6 0.8M7-1.2L8 1" {...hatch} /></g>
+        <g id="g-hill"><use href="#g-hill1" /></g>
         <g id="g-tuft"><path d="M-4 2L-5.5-3M0 2V-4M4 2L5.5-3M-6.5 2.5H6.5" stroke="#55734f" strokeWidth="1" fill="none" strokeLinecap="round" /></g>
         <g id="g-wave"><path d="M-7 0q3.5-3 7 0t7 0" fill="none" stroke="#5c878c" strokeWidth="1" strokeLinecap="round" /></g>
         <g id="g-sea"><use href="#g-wave" y="-3" /><use href="#g-wave" x="-3" y="4" /></g>

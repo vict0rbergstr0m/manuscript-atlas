@@ -1,7 +1,7 @@
 import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
-import { nearestOnOutline } from "../lib/map-gen/geometry";
+import { nearestOnOutline, segDist } from "../lib/map-gen/geometry";
 import { wallCrosses } from "../lib/map-gen/inner-wall";
 import { solveWorld } from "../lib/map-gen/world";
 import { settlementFootprint } from "../lib/map-gen/settlement";
@@ -231,7 +231,8 @@ describe("land features", () => {
     expect(wet(island, 500)).toBe(0);
     expect(wet(island, 380)).toBe(1);
     expect(island.e[island.mesh.del.find(380, 350)]).toBe(base.e[base.mesh.del.find(380, 350)]);
-    expect(island.world.areas.hill).toEqual(["", "", ""]);
+    expect(island.world.areas.shade).toEqual({ dark: ["", ""], light: ["", ""] });
+    expect(island.world.ridges).toEqual([]);
     expect(island.e).toEqual(solveWorld(input([land, sea])).e);
     expect(solveWorld(input([land])).e).toEqual(solveWorld(input([])).e);
   });
@@ -958,5 +959,65 @@ describe("map-gen detail", () => {
     expect(city.ranks.vell).toBe(0);
     expect(city.ranks["northern-slum"]).toBe(0);
     expect(city.ranks["the-lantern"]).toBe(1);
+  });
+});
+
+describe("map-gen relief", () => {
+  // A long range from five blobs, with hills either side of it and rivers running off it.
+  const range = (seed = 7): MapInput => ({ seed, widthKm: 400, places: [
+    { id: "spine", name: "The Spine", type: "mountains", x: 24, y: 64, reach: 11, blobs: [{ x: 33, y: 60, reach: 11 }, { x: 42, y: 56, reach: 11 }, { x: 51, y: 52, reach: 11 }, { x: 60, y: 48, reach: 11 }, { x: 69, y: 44, reach: 10 }] },
+    { id: "downs", name: "The Downs", type: "hills", x: 40, y: 80, reach: 10 },
+    { id: "wold", name: "Wold", type: "hills", x: 70, y: 70, reach: 9 },
+    { id: "vale", name: "Vale", type: "town", x: 50, y: 75 }, { id: "keep", name: "Keep", type: "castle", x: 20, y: 25 },
+  ] });
+  const peak = (icon: string) => /^g-peak\d$/.test(icon), hill = (icon: string) => /^g-hill\d$/.test(icon);
+  const ridgeDist = (ridges: Pt[][], x: number, y: number) => Math.min(...ridges.flatMap((line) => line.slice(1).map((p, i) => segDist(x, y, line[i][0], line[i][1], p[0], p[1]))));
+
+  it("runs a ridge along the high ground", () => {
+    const s = solveWorld(range()), { ridges } = s.world;
+    expect(ridges.length).toBeGreaterThan(0);
+    const [main] = ridges;
+    expect(Math.hypot(main[0][0] - main[main.length - 1][0], main[0][1] - main[main.length - 1][1])).toBeGreaterThan(200);
+    for (const line of ridges) for (const [x, y] of line) expect(s.e[s.mesh.del.find(x, y)]).toBeGreaterThan(0.5);
+  });
+
+  it("makes peaks bigger on the ridge than at the edge of the range", () => {
+    const { glyphs, ridges } = buildWorld(range()), peaks = glyphs.filter((g) => peak(g.icon)).map((g) => ({ scale: g.scale, d: ridgeDist(ridges, g.x, g.y) })).sort((a, b) => a.d - b.d);
+    expect(peaks.length).toBeGreaterThan(40);
+    const q = Math.floor(peaks.length / 4), mean = (l: typeof peaks) => l.reduce((t, p) => t + p.scale, 0) / l.length;
+    expect(mean(peaks.slice(0, q))).toBeGreaterThan(mean(peaks.slice(-q)) * 1.25);
+  });
+
+  it("leaves hills around the mountains' feet and over hill country", () => {
+    const { glyphs } = buildWorld(range()), peaks = glyphs.filter((g) => peak(g.icon)), hills = glyphs.filter((g) => hill(g.icon));
+    expect(hills.filter((h) => peaks.some((p) => Math.hypot(p.x - h.x, p.y - h.y) < 70)).length).toBeGreaterThan(10);
+    expect(hills.filter((h) => Math.hypot(h.x - 400, h.y - 560) < 100).length).toBeGreaterThan(5);
+    expect(new Set(hills.map((h) => h.icon)).size).toBe(3);
+    expect(new Set(peaks.map((p) => p.icon)).size).toBe(4);
+  });
+
+  it("keeps relief glyphs 5 px clear of rivers", () => {
+    for (const seed of [1, 7, 21]) {
+      const s = solveWorld(range(seed)), { glyphs, rivers } = s.world;
+      expect(rivers.length).toBeGreaterThan(0);
+      for (const g of glyphs.filter((g) => peak(g.icon) || hill(g.icon)))
+        for (const { points } of rivers) for (let i = 1; i < points.length; i++) expect(segDist(g.x, g.y, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1])).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("is the same for the same seed and keeps to a glyph budget", () => {
+    const a = buildWorld(range()), b = buildWorld(structuredClone(range()));
+    expect(a.glyphs).toEqual(b.glyphs);
+    expect(a.ridges).toEqual(b.ridges);
+    expect(a.areas.shade).toEqual(b.areas.shade);
+    expect(buildWorld(range(8)).glyphs).not.toEqual(a.glyphs);
+    // The cell-by-cell scheme drew 275 glyphs for this input.
+    expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(275 * 1.5));
+  });
+
+  it("shades the lit and the dark side of the high ground", () => {
+    const { areas } = buildWorld(range());
+    expect(areas.shade.dark.every(Boolean) && areas.shade.light.every(Boolean)).toBe(true);
+    expect(areas.shade.dark[0].length).toBeGreaterThan(areas.shade.dark[1].length);
   });
 });

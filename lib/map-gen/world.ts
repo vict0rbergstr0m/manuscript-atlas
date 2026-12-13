@@ -7,6 +7,7 @@ import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type P
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
+import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
 import { settlementFootprint, type SettlementFootprint } from "./settlement";
@@ -76,7 +77,7 @@ function solve(input: MapInput): Solved {
   for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
   for (const p of P) if (p.blobs.length > 1) rule(`${p.name} is shaped from ${p.blobs.length} blobs.`);
   // elevation, forest and marsh weight from terrain places
-  const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n);
+  const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n), mt = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
     let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16, land = 0, lake = 0;
@@ -96,7 +97,7 @@ function solve(input: MapInput): Solved {
       if (p.type === "land") land = Math.max(land, w);
       else if (p.type === "sea") v -= 1.15 * w;
       else if (p.type === "lake") lake += 0.7 * w;
-      else if (p.type === "mountains") v += 0.8 * w * (0.7 + 0.6 * fbm(x / 40, y / 40, S + 9));
+      else if (p.type === "mountains") { const m = 0.8 * w * (0.7 + 0.6 * fbm(x / 40, y / 40, S + 9)); v += m; mt[i] = Math.max(mt[i], m); }
       else if (p.type === "hills") v += 0.3 * w * (0.8 + 0.4 * fbm(x / 30, y / 30, S + 11));
       else if (p.type === "marsh") mw[i] = Math.max(mw[i], w);
       else fw[i] = Math.max(fw[i], w);
@@ -329,23 +330,23 @@ function solve(input: MapInput): Solved {
   const gl: [number, number, string, number][] = [];
   let treeline = 0;
   for (let i = 0; i < n; i++) {
-    const [x, y] = pts[i], h = hash2(i, 3, S), h2 = hash2(i, 5, S);
+    const [x, y] = pts[i], h = hash2(i, 3, S);
     if (water[i]) { if (e[i] < -0.4 && h < 0.05) gl.push([x, y, "g-wave", 1]); continue; }
     if (blocked[i]) continue;
-    if (e[i] > 0.68) {
-      if (fw[i] > 0.28) treeline++;
-      if (!onRoad[i] && h < 0.8) gl.push([x + (h2 - 0.5) * 6, y, "g-peak", Math.min(1.35, 0.7 + (e[i] - 0.68) * 1.1)]);
-      continue;
-    }
+    if (e[i] > 0.68 && fw[i] > 0.28) treeline++;
+    if (e[i] > 0.68) continue;
     if (fw[i] > 0.28) {
       if (!onRoad[i]) for (let t = 0; t < 2; t++) { const a = hash2(i, 10 + t, S), b = hash2(i, 20 + t, S); gl.push([x + (a - 0.5) * 12, y + (b - 0.5) * 10, a < 0.55 ? "g-tree" : "g-tree2", 0.75 + b * 0.3]); }
       continue;
     }
-    if (e[i] > 0.5) { if (h < 0.5) gl.push([x, y, "g-hill", 0.85]); continue; }
+    if (e[i] > 0.5) continue;
     if (mw[i] > 0.3 && h < 0.6) gl.push([x, y, "g-tuft", 1]);
   }
   const mountains = terr.filter((p) => p.type === "mountains");
   for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => p.blobs.some((a) => q.blobs.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)))) rule(`${p.name} thins out where the ground climbs past the tree line.`);
+  // Relief is laid on the ground's structure rather than cell by cell, once per world.
+  const relief = buildRelief({ mesh, seed: S, e, mt, fw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
+  gl.push(...relief.glyphs);
   gl.sort((a, b) => a[1] - b[1]);
 
   // houses fill walls and palisades, and cluster round open settlements
@@ -430,12 +431,13 @@ function solve(input: MapInput): Solved {
     width: W, height: H,
     settlements,
     areas: {
-      hill: [0.45, 0.62, 0.8].map((t) => idx((i) => !water[i] && e[i] > t)),
+      shade: relief.shade,
       forest: idx((i) => !water[i] && fw[i] > 0.28 && e[i] <= 0.68),
       marsh: idx((i) => !water[i] && mw[i] > 0.3),
       water: idx((i) => !!water[i]),
     },
     coast,
+    ridges: relief.spines,
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
     roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
