@@ -73,6 +73,13 @@ export async function answer(id: string, book: object, chapters: object[]) {
   for (const chapter of chapters) await writeFile(path.join(out, "chapters", `${(chapter as { id: string }).id}.json`), JSON.stringify(chapter));
 }
 
+/** Plays an agent on a places run. */
+export async function answerPlaces(id: string, output: object) {
+  const out = path.join(runDirectory(id), "out");
+  await writeFile(path.join(out, "places.json"), JSON.stringify(output));
+  await writeFile(path.join(out, "report.md"), "Read it all.");
+}
+
 export async function apply(id: string, options: { ownEdits?: boolean; useAi?: Set<string> } = {}) {
   const run = await loadRun(master, id);
   return applyRun(master, id, { revision: run.revision, now: at(), ...options });

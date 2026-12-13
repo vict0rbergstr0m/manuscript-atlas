@@ -87,7 +87,8 @@ export default async function EditsPage() {
   const pages = { character: "/characters/", location: "/places/", glossary: "/glossary/", plot: "/plots/",
     thread: "/story#thread-", fact: "/story#fact-", object: "/story#object-" };
   const merged = Object.entries(author.merged);
-  const nothing = ![conflicts, orphans, descriptions, added, merged, author.removed].some((list) => list.length);
+  const { aiPlaces } = layers;
+  const nothing = ![conflicts, orphans, descriptions, added, merged, author.removed, aiPlaces.merged, aiPlaces.removed].some((list) => list.length);
 
   return (
     <>
@@ -161,6 +162,28 @@ export default async function EditsPage() {
                   <span>{name(from)} is shown as part of {name(into)}</span>
                   <ActionButton editor={editor} action={{ type: "unmerge", key: from }} label="Undo merge"
                     describe={`Undo merging ${name(from)}`} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {(aiPlaces.merged.length > 0 || aiPlaces.removed.length > 0) && (
+          <section className="panel" aria-labelledby="ai-places-heading">
+            <h2 id="ai-places-heading">Places the AI merged or removed</h2>
+            <p className="muted">A places run decided these. They are not your edits; undo any you disagree with.</p>
+            <ul className="setup-state-list">
+              {aiPlaces.merged.map(({ id, name, intoName }) => (
+                <li key={`m-${id}`}>
+                  <span>{name} is shown as part of {intoName}</span>
+                  <ActionButton editor={editor} action={{ type: "unmerge", key: `location:${id}` }} label="Not the same place"
+                    describe={`${name} is not the same place as ${intoName}`} />
+                </li>
+              ))}
+              {aiPlaces.removed.map(({ id, name }) => (
+                <li key={`r-${id}`}>
+                  <span>{name} is hidden</span>
+                  <ActionButton editor={editor} action={{ type: "restore", key: `location:${id}` }} label="Bring back"
+                    describe={`Bring back ${name}`} />
                 </li>
               ))}
             </ul>

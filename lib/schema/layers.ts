@@ -44,6 +44,8 @@ export const authorSchema = z.object({
   removed: z.array(z.string()).default([]),
   /** "kind:from" to "kind:into". */
   merged: z.record(z.string(), z.string()).default({}),
+  /** "location:id" of a place the AI merged or removed that the author brought back. */
+  restored: z.array(z.string()).default([]),
   map: mapSchema.optional(),
   /** An empty description means the author removed it. */
   placeDetails: z.record(recordId, placeDescriptionSchema).default({}),

@@ -10,7 +10,7 @@ import { placeTypeGroups, placeTypeLabels } from "../../../lib/schema/place-type
 import { isSizedSettlement } from "../../../lib/schema/settlement";
 import { chapterOptions, textFields } from "../../editing/fields";
 import { Added, before, ManageRecord, ReadOnlyHint } from "../../editing/parts";
-import { RecordForm } from "../../editing/record-form";
+import { ActionButton, RecordForm } from "../../editing/record-form";
 import { PlaceConditions } from "./conditions";
 import { PlaceAppearances, placeDescription, type Appearance } from "../../place-details";
 
@@ -57,6 +57,8 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
   // Outside a reading position this is your own page, so a private description shows too.
   const description = released ?? (through === undefined && !originId ? details.note?.description : undefined);
   const editing = editingFor(manuscript);
+  const { editor } = editing;
+  const absorbed = (manuscript.layers?.aiPlaces.merged ?? []).filter(({ into }) => into === place.mapLocationId);
   const key = `place:${place.id}`;
   const record = `location:${place.mapLocationId}`;
   const mapChapter = throughId ?? place.mapChapterId;
@@ -146,6 +148,20 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
               <ManageRecord editing={editing} record={key} name={place.name} list="/places" page="/places/"
                 mergeOptions={[...places.values()].filter((other) => other.id !== place.id)
                   .sort((a, b) => a.name.localeCompare(b.name)).map((other) => ({ value: `place:${other.id}`, label: other.name }))} />
+              {editor && absorbed.length > 0 && (
+                <div>
+                  <h3>Merged here by the AI</h3>
+                  <ul className="setup-state-list">
+                    {absorbed.map(({ id, name }) => (
+                      <li key={id}>
+                        <span>{name}</span>
+                        <ActionButton editor={editor} action={{ type: "unmerge", key: `location:${id}` }} label="Not the same place"
+                          describe={`${name} is not the same place as ${place.name}`} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           ) : <ReadOnlyHint editing={editing} />}
         </aside>

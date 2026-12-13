@@ -146,14 +146,14 @@ describe("conditions from a run", () => {
   const places = [{ id: "vell", name: "Vell" }, { id: "collis", name: "Collis Regis" }, { id: "inn", name: "The Gull" }];
 
   /** An analysed project whose master has locations and a scene place no location has, with chapter 2 changed so an update can run. */
-  async function withPlaces(author: object = {}, options: { places?: boolean; change?: boolean } = {}) {
+  async function withPlaces(author: object = {}, options: { change?: boolean } = {}) {
     await firstRun();
     const raw = await read("manuscript.json");
     raw.scenes[0].place = "The old quay";
     await writeFile(path.join(folder, "manuscript.json"), JSON.stringify({ ...raw, map: { locations: places } }));
     if (Object.keys(author).length) await writeFile(path.join(folder, "manuscript.author.json"), JSON.stringify({ ...(await read("manuscript.author.json")), ...author }));
     if (options.change ?? true) await writeFile(path.join(temporary, "Chapters", "02 Tide.md"), "The tide rose.\n\nHe ran.");
-    return prepareRun(master, "update", at(), { places: options.places });
+    return prepareRun(master, "update", at());
   }
   const propose = (id: string, locations: object[]) => answer(id, bookOutput({ locations } as never), [tideOutput()]);
   const mediara = { to: "vell", distance: { min: 2, max: 4, unit: "days", mode: "horse" }, direction: "e", quote: "A few days' ride east" };
@@ -250,23 +250,4 @@ describe("conditions from a run", () => {
     expect((await problems(id)).join("\n")).toContain("is not a location in context.json");
   });
 
-  it("can be started for the places alone, and says so in the request and the prompt", async () => {
-    await firstRun();
-    const raw = await read("manuscript.json");
-    await writeFile(path.join(folder, "manuscript.json"), JSON.stringify({ ...raw, map: { locations: places } }));
-    await expect(prepareRun(master, "update", at())).rejects.toThrow("Nothing changed");
-    const id = await prepareRun(master, "update", at(), { places: true });
-    const run = await request(id);
-    expect(requestSchema.parse(run).places).toBe(true);
-    expect(run.chapters.every((chapter) => !chapter.required)).toBe(true);
-    expect(run.chapters.every((chapter) => chapter.snapshots.every((snapshot) => snapshot.read))).toBe(true);
-    const prompt = await readFile(path.join(folder, "runs", id, "prompt.md"), "utf8");
-    expect(prompt).toContain("This run covers the places too");
-    expect(prompt).toContain("No chapter text changed");
-    // The agent writes no chapter: only the book's own records and the proposals.
-    await answer(id, bookOutput({ locations: [{ id: "inn", conditions: [{ to: "vell", direction: "s", quote: "south of Vell" }] }] } as never), []);
-    expect(await problems(id)).toEqual([]);
-    await apply(id);
-    expect((await open()).data.map!.locations.find(({ id: place }) => place === "inn")!.conditions).toHaveLength(1);
-  });
 });

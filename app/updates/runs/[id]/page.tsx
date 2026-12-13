@@ -74,6 +74,51 @@ function Records({ section, names }: { section: Section; names: ValueNames }) {
   );
 }
 
+/** A places run's merges and removals, each ticked to apply, so one can be turned down without the rest. */
+function Decisions({ decisions }: { decisions: NonNullable<Awaited<ReturnType<typeof load>>["run"]["decisions"]> }) {
+  const { merges, removals } = decisions;
+  const box = (key: string, label: string) => (
+    <label className="upgrade-check">
+      <input type="hidden" name="decision-listed" value={key} />
+      <input type="checkbox" name="decision-apply" value={key} defaultChecked /> <span>{label}</span>
+    </label>
+  );
+  return (
+    <>
+      {merges.length > 0 && (
+        <section className="panel" aria-labelledby="merges-heading">
+          <h2 id="merges-heading">Merges ({merges.length})</h2>
+          <p className="muted">Each place is shown as part of the one it merges into. You can undo a merge later from the place it went into.</p>
+          <ul className="prose-items" role="list">
+            {merges.map(({ id, name, intoName, reason, quote, notes }) => (
+              <li key={id}>
+                {box(`merge:${id}`, `${name} into ${intoName}`)}
+                <p className="muted small">{reason}{quote && <> “{quote}”</>}</p>
+                {notes?.map((note) => <p key={note} className="muted small">{note.charAt(0).toUpperCase() + note.slice(1)}{note.endsWith(".") ? "" : "."}</p>)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {removals.length > 0 && (
+        <section className="panel" aria-labelledby="removals-heading">
+          <h2 id="removals-heading">Removals ({removals.length})</h2>
+          <p className="muted">Each is hidden, and what lay inside it moves up. You can bring it back under Your changes.</p>
+          <ul className="prose-items" role="list">
+            {removals.map(({ id, name, reason, notes }) => (
+              <li key={id}>
+                {box(`remove:${id}`, name)}
+                <p className="muted small">{reason}</p>
+                {notes?.map((note) => <p key={note} className="muted small">{note.charAt(0).toUpperCase() + note.slice(1)}{note.endsWith(".") ? "" : "."}</p>)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
 function Conflicts({ conflicts, names }: { conflicts: Conflict[]; names: ValueNames }) {
   return (
     <section className="panel" aria-labelledby="conflicts-heading">
@@ -102,7 +147,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
   });
   if (isProseKind(found.request.kind)) return <ProseRun masterPath={project.masterPath!} filename={project.filename!} id={id} />;
   const { run, names } = await load(project.masterPath!, id);
-  const { request, appliedAt, progress, problems, review, report, revision } = run;
+  const { request, appliedAt, progress, problems, review, report, revision, decisions } = run;
   const required = request.chapters.filter((chapter) => chapter.required);
   const blocking = problems.filter(({ own }) => !own);
 
@@ -126,7 +171,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
                 </li>
               ))}
             </ul>
-          ) : <p>{request.places ? "No chapter text changed; this run is for place types, parents, conditions and population estimates." : "No chapter text changed; this run refits the plots to your categories."}</p>}
+          ) : <p>{request.kind === "places" ? "This run reads the whole book for its places only, and changes no chapter." : "No chapter text changed; this run refits the plots to your categories."}</p>}
           <RunFolder id={request.id} location={run.location} />
         </section>
 
@@ -155,6 +200,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
                   {!review.sections.length && <p className="muted">No record changes.</p>}
                   {review.sections.map((section) => <Records key={section.title} section={section} names={names} />)}
                 </section>
+                {decisions && <Decisions decisions={decisions} />}
                 {review.kept.length > 0 && (
                   <section className="panel" aria-labelledby="kept-heading">
                     <h2 id="kept-heading">Kept as you set them ({review.kept.length})</h2>

@@ -61,6 +61,7 @@ function prepare(author: Author) {
   for (const list of Object.values(addedLists)) author.added[list] ??= [];
   author.removed ??= [];
   author.merged ??= {};
+  author.restored ??= [];
   author.placeDetails ??= {};
   author.timeline = authorTimelineSchema.parse(author.timeline ?? {});
 }
@@ -548,6 +549,17 @@ function movePeriod({ view, author }: Layers, name: string, earlier: boolean) {
   author.timeline.periodOrder = order;
 }
 
+/** Whether a places run merged or removed this place, which the author can undo. */
+function aiDecided(analysis: Manuscript, key: string, kind: "merges" | "removals") {
+  const id = key.startsWith("location:") ? key.slice("location:".length) : undefined;
+  return id !== undefined && (kind === "merges" ? Object.hasOwn(analysis.placeMerges ?? {}, id) : (analysis.placeRemovals ?? []).includes(id));
+}
+
+/** Undoes the AI's merge or removal of a place. The AI's record stays; the view skips it. */
+function bringBack(author: Author, key: string) {
+  if (!author.restored.includes(key)) author.restored.push(key);
+}
+
 /** Records one editing action in the author file. Returns the ID of the page to show, if it changed. */
 export function applyRecordEdit(layers: Layers, action: EditAction): string | undefined {
   prepare(layers.author);
@@ -567,8 +579,12 @@ export function applyRecordEdit(layers: Layers, action: EditAction): string | un
     if (!author.removed.includes(key)) author.removed.push(key);
   } else if (action.type === "restore") {
     author.removed = author.removed.filter((key) => key !== action.key);
+    if (aiDecided(analysis, action.key, "removals")) bringBack(author, action.key);
   } else if (action.type === "merge") return mergeRecords(layers, action.key, action.into);
-  else if (action.type === "unmerge") delete author.merged[action.key];
+  else if (action.type === "unmerge") {
+    delete author.merged[action.key];
+    if (aiDecided(analysis, action.key, "merges")) bringBack(author, action.key);
+  }
   else if (action.type === "useAi") {
     const target = parseKey(action.key);
     if (!target || !Object.hasOwn(addedLists, target.kind) || !findRecord(analysis, action.key)) {

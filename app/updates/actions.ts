@@ -6,7 +6,7 @@ import { hostAllowed } from "../../lib/local-host";
 import { activeManuscript } from "../../lib/manuscript";
 import { signedIn } from "../../lib/require-session";
 import { applyProseRun, prepareProseRun, type ProseRunInput } from "../../lib/prose-runs";
-import { applyRun, findRun, prepareRun, restoreBackup, RunError } from "../../lib/runs";
+import { applyRun, findRun, prepareRun, preparePlacesRun, restoreBackup, RunError } from "../../lib/runs";
 import { isProseKind } from "../../lib/schema/findings";
 
 /** Runs a change on the project the page was showing, and returns the message to show if it fails. */
@@ -28,7 +28,14 @@ async function attempt<T>(form: FormData, task: (masterPath: string) => Promise<
 
 export async function prepare(_previous: string, form: FormData): Promise<string> {
   const kind = form.get("kind") === "initial" ? "initial" : "update";
-  const result = await attempt(form, (master) => prepareRun(master, kind, new Date(), { backfill: form.get("backfill") === "on", places: form.get("places") === "on" }));
+  const result = await attempt(form, (master) => prepareRun(master, kind, new Date(), { backfill: form.get("backfill") === "on" }));
+  if ("error" in result) return result.error;
+  revalidatePath("/updates");
+  redirect(`/updates/runs/${result.value}`);
+}
+
+export async function preparePlaces(_previous: string, form: FormData): Promise<string> {
+  const result = await attempt(form, (master) => preparePlacesRun(master));
   if ("error" in result) return result.error;
   revalidatePath("/updates");
   redirect(`/updates/runs/${result.value}`);
@@ -54,9 +61,12 @@ export async function apply(_previous: string, form: FormData): Promise<string> 
   for (const [name, value] of form) {
     if (name.startsWith("conflict:") && value === "ai") useAi.add(name.slice("conflict:".length));
   }
+  // A places run lists each merge and removal with a box ticked to apply it; the ones left unticked are declined.
+  const ticked = new Set(form.getAll("decision-apply").map(String));
+  const declined = new Set(form.getAll("decision-listed").map(String).filter((key) => !ticked.has(key)).map((key) => key.slice(key.indexOf(":") + 1)));
   const options = { revision: String(form.get("revision")), ownEdits: form.get("ownEdits") === "on" };
   const result = await attempt<unknown>(form, async (master) => isProseKind((await findRun(master, id)).request.kind)
-    ? applyProseRun(master, id, options) : applyRun(master, id, { ...options, useAi }));
+    ? applyProseRun(master, id, options) : applyRun(master, id, { ...options, useAi, declined }));
   if ("error" in result) return result.error;
   revalidatePath("/", "layout");
   return "";

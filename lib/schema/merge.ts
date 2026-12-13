@@ -23,7 +23,9 @@ export type Provenance = {
   /** Edits whose record is gone. They stay in the author file. */
   orphans: { key: string; fields: string[] }[];
 };
-export type MergeResult = { data: Manuscript; provenance: Provenance; warnings: string[] };
+/** What a places run merged or removed that still stands, by place ID, with the names the places had. */
+export type AiPlaces = { merged: { id: string; name: string; into: string; intoName: string }[]; removed: { id: string; name: string }[] };
+export type MergeResult = { data: Manuscript; provenance: Provenance; warnings: string[]; aiPlaces: AiPlaces };
 
 type Entry = { id: string };
 export type Kind = "chapter" | "scene" | "character" | "location" | "glossary" | "plot" | "act" | "connection"
@@ -432,6 +434,18 @@ function repoint(data: Manuscript, kind: Kind, from: string, into: string) {
       else delete location.conditions;
     }
     moveDescription(data, mappedPlaceId(from), mappedPlaceId(into));
+    // A road to the place that went leads to the one that remains, unless that makes it a road to itself or a second one.
+    if (data.map!.features) {
+      const ends = (road: { fromId: string; toId: string }) => [road.fromId, road.toId].sort().join(">");
+      const seen = new Set<string>();
+      data.map!.features = data.map!.features.flatMap((feature): MapFeature[] => {
+        if (feature.type !== "road") return [feature];
+        const road = { ...feature, fromId: feature.fromId === from ? into : feature.fromId, toId: feature.toId === from ? into : feature.toId };
+        if (road.fromId === road.toId || seen.has(ends(road))) return [];
+        seen.add(ends(road));
+        return [road];
+      });
+    }
     for (const scene of data.scenes) if (scene.locationId === from) scene.locationId = into;
     for (const chapter of data.chapters) {
       if (chapter.primaryLocationId === from) chapter.primaryLocationId = into;
@@ -550,6 +564,46 @@ function applyMerges(data: Manuscript, author: Author, warnings: string[]) {
   }
 }
 
+/** The places run's merges and removals the author has not undone, with the places' names as they are before any of them applies. */
+function aiPlaceChanges(analysis: Manuscript, author: Author) {
+  const undone = new Set(author.restored);
+  const names = new Map((analysis.map?.locations ?? []).map(({ id, name }) => [id, name]));
+  const merges = new Map(Object.entries(analysis.placeMerges ?? {}).filter(([id]) => names.has(id) && !undone.has(`location:${id}`)));
+  const removals = new Set((analysis.placeRemovals ?? []).filter((id) => names.has(id) && !undone.has(`location:${id}`)));
+  return { merges, removals, names };
+}
+
+/**
+ * Applies the places run's records like the author's own merges and removals, but first, so the author's pins, edits and merges follow
+ * them. A place that cannot be merged (its target is gone, or itself merged away in a loop) stays as it is.
+ */
+function applyAiPlaces(data: Manuscript, { merges, removals, names }: ReturnType<typeof aiPlaceChanges>, warnings: string[]): AiPlaces {
+  const exists = (id: string) => data.map?.locations.some((location) => location.id === id);
+  const result: AiPlaces = { merged: [], removed: [] };
+  for (const [from, first] of merges) {
+    const seen = new Set([from]);
+    let into = first;
+    while (merges.has(into) && !seen.has(into)) {
+      seen.add(into);
+      into = merges.get(into)!;
+    }
+    if (!exists(from)) continue;
+    if (into === from || seen.has(into) || removals.has(into) || !exists(into)) {
+      warnings.push(`"${names.get(from)}" could not be merged into "${names.get(first) ?? first}" as the AI found, so both are shown as they are.`);
+      continue;
+    }
+    repoint(data, "location", from, into);
+    remove(data, "location", from);
+    result.merged.push({ id: from, name: names.get(from)!, into, intoName: names.get(into)! });
+  }
+  for (const id of removals) {
+    if (!exists(id)) continue;
+    remove(data, "location", id);
+    result.removed.push({ id, name: names.get(id)! });
+  }
+  return result;
+}
+
 /** Stored data with every character's title apart. `terms` are the book's own titles. */
 export function splitTitles<T extends Partial<Manuscript>>(data: T, terms = titleTerms(data.glossary)): T {
   return data.characters ? { ...data, characters: data.characters.map((record) => splitCharacter(record, terms)) } : data;
@@ -563,6 +617,9 @@ export function merge(setup: Setup, stored: Manuscript, author: Author): MergeRe
   // The master's own bookkeeping is not part of the view.
   delete (data as { schemaVersion?: unknown }).schemaVersion;
   delete (data as { analysis?: unknown }).analysis;
+  // What the places run decided is applied below, not shown.
+  delete data.placeMerges;
+  delete data.placeRemovals;
   const provenance: Provenance = { records: {}, orphans: [] };
   const warnings: string[] = [];
 
@@ -570,9 +627,13 @@ export function merge(setup: Setup, stored: Manuscript, author: Author): MergeRe
   applyChapters(data, setup, warnings);
   applyAuthorData(data, author, provenance, warnings, terms);
   // Edits of a merged record come before the merge; edits of what remains come after it, on top.
-  const merged = (key: string) => Object.hasOwn(author.merged, key);
+  // The AI's merges and removals of places come first, so what the author did to those places follows them.
+  const ai = aiPlaceChanges(analysis, author);
+  const merged = (key: string) => Object.hasOwn(author.merged, key)
+    || (key.startsWith("location:") && (ai.merges.has(key.slice(9)) || ai.removals.has(key.slice(9))));
   const shown = applyTimeline(data, analysis, author);
   applyOverrides(data, analysis, author, provenance, warnings, merged, terms, shown);
+  const aiPlaces = applyAiPlaces(data, ai, warnings);
   applyMerges(data, author, warnings);
   applyOverrides(data, analysis, author, provenance, warnings, (key) => !merged(key), terms, shown);
   oneOfDayOrPeriod(data, author);
@@ -595,5 +656,5 @@ export function merge(setup: Setup, stored: Manuscript, author: Author): MergeRe
 
   pruneReferences(data, warnings);
   for (const { key } of provenance.orphans) warnings.push(`Your edit of "${key}" has no matching record. It is kept in your author file.`);
-  return { data, provenance, warnings: [...new Set(warnings)] };
+  return { data, provenance, warnings: [...new Set(warnings)], aiPlaces };
 }

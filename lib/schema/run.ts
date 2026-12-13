@@ -9,7 +9,7 @@ import { populationSchema } from "./settlement";
 /** Files of an AI run, in `runs/<id>/` beside the master. */
 
 /** Run kinds and the guide in `docs/agent/` each one follows. Later kinds add a line here. */
-export const runGuides = { initial: "analysis", update: "analysis", coach: "prose", voice: "prose", triage: "prose", continuity: "continuity", "plot-logic": "plot-logic" } as const;
+export const runGuides = { initial: "analysis", update: "analysis", coach: "prose", voice: "prose", triage: "prose", continuity: "continuity", "plot-logic": "plot-logic", places: "places" } as const;
 export type RunKind = keyof typeof runGuides;
 
 export const runIdPattern = /^\d{4}-\d{2}-\d{2}_\d{4}-[a-z]+(-[a-z]+)*(-\d+)?$/;
@@ -20,8 +20,6 @@ export const requestSchema = z.object({
   id: z.string().regex(runIdPattern),
   kind: z.enum(Object.keys(runGuides) as [RunKind, ...RunKind[]]),
   createdAt: z.string(),
-  /** A run only for the places: types, parents and conditions, with no chapter to write. */
-  places: z.boolean().optional(),
   /** File name of the master, beside the runs folder. */
   master: z.string().regex(/^[^/\\]+\.json$/i),
   /** SHA-256 of each file the agent must leave alone; null when it did not exist. */
@@ -64,6 +62,15 @@ export const contextSchema = z.looseObject({
     population: populationSchema.nullable().optional(),
     authorSet: z.array(z.enum(["type", "parentId", "conditions", "population"])).optional(),
     label: z.boolean().optional(),
+    /** Places run: the names the place goes by, the chapters and scenes that use it, the labels those scenes give, and why the author's own edits cover it. */
+    aliases: z.array(z.string()).optional(),
+    chapters: z.array(z.string()).optional(),
+    scenes: z.array(z.string()).optional(),
+    labels: z.array(z.string()).optional(),
+    touched: z.string().optional(),
+    /** Places run: the author pinned it on the map, and what else they did around it. A merge moves these to the target. */
+    placed: z.boolean().optional(),
+    notes: z.array(z.string()).optional(),
   })),
   authorEdits: z.looseObject({
     added: z.looseObject({
@@ -100,6 +107,14 @@ export type ChapterOutput = z.infer<typeof chapterOutputSchema>;
 const placeTypeOutput = z.enum(placeTypes, { error: (issue) => `Unknown place type ${JSON.stringify(issue.input)}. Use one of: ${placeTypes.join(", ")}.` });
 export const placeProposalSchema = z.strictObject({ id: recordId, type: placeTypeOutput.optional(), parentId: recordId.optional(), conditions: z.array(conditionSchema).optional(), population: populationSchema.optional() });
 export type PlaceProposal = z.infer<typeof placeProposalSchema>;
+
+/** A places run's whole output: proposals as in an analysis, and which places are one, or none. */
+export const placesOutputSchema = z.strictObject({
+  locations: z.array(placeProposalSchema).default([]),
+  merges: z.array(z.strictObject({ id: recordId, into: recordId, reason: z.string().trim().min(1), quote: z.string().trim().min(1).optional() })).default([]),
+  removals: z.array(z.strictObject({ id: recordId, reason: z.string().trim().min(1) })).default([]),
+});
+export type PlacesOutput = z.infer<typeof placesOutputSchema>;
 
 export const bookOutputSchema = z.strictObject({
   ...bookFactsSchema.required().shape,

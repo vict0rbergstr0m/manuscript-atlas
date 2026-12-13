@@ -34,6 +34,10 @@ export const manuscriptSchema = z.object({
   map: mapSchema.optional(),
   /** Names of places the author removed, so scene labels do not bring them back. Set by the merge. */
   hiddenPlaces: z.array(z.string()).optional(),
+  /** Places a places run found to be one place: duplicate to the one that remains. Applied by the merge, so the author can undo each. */
+  placeMerges: z.record(recordId, recordId).optional(),
+  /** Places a places run found not to be places. Applied by the merge, so the author can bring each back. */
+  placeRemovals: z.array(recordId).optional(),
   placeAliases: z.record(z.string().trim().min(1), z.array(z.string().trim().min(1))).optional(),
   placeDetails: z.record(recordId, placeDescriptionSchema.extend({ description: z.string().trim().min(1) })).optional(),
   glossary: z.array(z.object({

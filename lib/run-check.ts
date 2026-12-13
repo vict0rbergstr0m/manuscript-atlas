@@ -14,8 +14,8 @@ import { isSizedSettlement } from "./schema/settlement";
 import { checkActs, scenesInChapter } from "./schema/manuscript";
 import { checkPlotlines, plotlineSchema } from "./schema/plotlines";
 import {
-  bookOutputSchema, chapterOutputSchema, contextSchema, requestSchema,
-  type BookOutput, type ChapterOutput, type RunContext, type RunRequest,
+  bookOutputSchema, chapterOutputSchema, contextSchema, placesOutputSchema, requestSchema,
+  type BookOutput, type ChapterOutput, type PlaceProposal, type PlacesOutput, type RunContext, type RunRequest,
 } from "./schema/run";
 
 export type Problem = {
@@ -32,6 +32,8 @@ export type RunCheck = {
   context?: RunContext;
   /** Set when every output file could be read and has the right shape. */
   output?: { book: BookOutput; chapters: Map<string, ChapterOutput> };
+  /** Places runs: set when places.json has the right shape. */
+  places?: PlacesOutput;
   /** Prose runs: set when findings.json has the right shape. */
   prose?: { context: ProseContext; findings: FindingOutput[]; texts: Map<string, string> };
 };
@@ -222,6 +224,7 @@ export async function checkRun(runDirectory: string, files: PathStorage = localF
   const request = await readJson(files, runDirectory, "request.json", requestSchema, problems);
   if (!request) return { problems };
   if (isProseKind(request.kind)) return checkProseRun(files, runDirectory, request, request.kind, problems);
+  if (request.kind === "places") return checkPlacesRun(files, runDirectory, request, problems);
   const context = await readJson(files, runDirectory, "context.json", contextSchema, problems);
   await checkProtected(files, runDirectory, request, problems);
   const texts = await snapshotTexts(files, runDirectory, request, problems);
@@ -471,7 +474,7 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
     });
   }
 
-  checkPlaces(book, context, inBook);
+  checkPlaces(book.locations ?? [], context, inBook);
 
   book.acts.forEach((act, index) => {
     for (const field of ["startChapterId", "endChapterId"] as const) {
@@ -489,12 +492,13 @@ function checkRecords(request: RunRequest, context: RunContext, book: BookOutput
   });
 }
 
+type Report = (at: (string | number)[], message: string) => void;
+
 /** Proposed types, parents and conditions: known places only, a parent that exists, no place inside itself, conditions that name a quote and another place. */
-function checkPlaces(book: BookOutput, context: RunContext, report: (at: (string | number)[], message: string) => void) {
+function checkPlaces(proposals: PlaceProposal[], context: RunContext, report: Report) {
   const known = new Map(context.locations.map((location) => [location.id, location]));
   const parents = new Map(context.locations.map(({ id, parentId }) => [id, parentId]));
   const seen = new Set<string>();
-  const proposals = book.locations ?? [];
   proposals.forEach(({ id, type, parentId, conditions, population }, index) => {
     const at = ["locations", index];
     if (!known.has(id)) return report([...at, "id"], `"${id}" is not a location or place in context.json. You cannot add places; leave it out.`);
@@ -525,6 +529,95 @@ function checkPlaces(book: BookOutput, context: RunContext, report: (at: (string
     else if (leadsTo(parents, parentId, id)) {
       report(["locations", index, "parentId"], `"${id}" inside "${parentId}" makes a loop: "${parentId}" already lies inside "${id}", directly or through other places.`);
     }
+  });
+}
+
+async function checkPlacesRun(files: PathStorage, runDirectory: string, request: RunRequest, problems: Problem[]): Promise<RunCheck> {
+  const context = await readJson(files, runDirectory, "context.json", contextSchema, problems);
+  await checkProtected(files, runDirectory, request, problems);
+  const texts = await snapshotTexts(files, runDirectory, request, problems);
+  const output = await readJson(files, runDirectory, "out/places.json", placesOutputSchema, problems);
+  await checkReport(files, runDirectory, problems);
+  if (!context || !output) return { problems, request, context };
+  checkPlaceDecisions(output, context, [...texts.values()].join(" "), (at, message) => problems.push({ file: "out/places.json", path: at.join("."), message }));
+  return { problems, request, context, places: output };
+}
+
+/** A places run's output: the proposals as in an analysis, and merges and removals only of the AI's own places, in plain, loop-free steps. */
+function checkPlaceDecisions({ locations, merges, removals }: PlacesOutput, context: RunContext, text: string, report: Report) {
+  const known = new Map(context.locations.map((location) => [location.id, location]));
+  const notThere = "These words are not in the chapters' copies. Copy them exactly from the files named under \"read\".";
+  checkPlaces(locations, context, report);
+  locations.forEach(({ conditions }, index) => conditions?.forEach(({ quote }, position) => {
+    if (quote && !containsQuote(text, quote)) report(["locations", index, "conditions", position, "quote"], notThere);
+  }));
+
+  const sources = new Map<string, number>();
+  const gone = new Map<string, string>();
+  // The place has to be the AI's own, and one that is a location rather than a scene label.
+  const mayChange = (at: (string | number)[], id: string) => {
+    const place = known.get(id);
+    if (!place) report(at, `"${id}" is not a location in context.json. Leave it out.`);
+    else if (place.label) report(at, `"${id}" is only a scene's place name, not a location. Leave it out.`);
+    else if (place.touched || id.startsWith("a-")) report(at, `"${id}" is the author's own (${place.touched ?? "added by the author"}). Leave it alone.`);
+    else return true;
+  };
+  merges.forEach(({ id, into, quote }, index) => {
+    const at = ["merges", index];
+    if (sources.has(id)) report([...at, "id"], `"${id}" is merged twice. Give it one target.`);
+    sources.set(id, index);
+    gone.set(id, into);
+    mayChange([...at, "id"], id);
+    if (id === into) report([...at, "into"], `"${id}" cannot be merged into itself.`);
+    else if (!known.get(into) || known.get(into)!.label) report([...at, "into"], `"${into}" is not a location in context.json. Merge into one that is.`);
+    if (quote && !containsQuote(text, quote)) report([...at, "quote"], notThere);
+  });
+  removals.forEach(({ id }, index) => {
+    const at = ["removals", index, "id"];
+    if (gone.has(id) && sources.has(id)) report(at, `"${id}" is also merged. Merge it or remove it, not both.`);
+    else if (removals.findIndex((other) => other.id === id) !== index) report(at, `"${id}" is removed twice.`);
+    gone.set(id, "");
+    mayChange(at, id);
+  });
+  const removed = new Set(removals.map(({ id }) => id));
+  merges.forEach(({ id, into }, index) => {
+    if (removed.has(into)) report(["merges", index, "into"], `"${into}" is removed, so nothing can be merged into it.`);
+    else if (sources.has(into)) report(["merges", index, "into"], `"${into}" is itself merged away. Merge "${id}" into the place that remains, and keep each merge one step.`);
+  });
+  locations.forEach(({ id, parentId, conditions }, index) => {
+    if (gone.has(id)) report(["locations", index, "id"], `"${id}" is ${gone.get(id) ? "merged" : "removed"}, so it cannot also be given a type, parent or conditions. Give them to ${gone.get(id) ? `"${gone.get(id)}"` : "the place it lies in"} if they apply.`);
+    if (parentId && gone.has(parentId)) report(["locations", index, "parentId"], `"${parentId}" is ${gone.get(parentId) ? `merged into "${gone.get(parentId)}"` : "removed"}. Use ${gone.get(parentId) ? "that place" : "another"}.`);
+    conditions?.forEach(({ to }, position) => {
+      if (gone.has(to)) report(["locations", index, "conditions", position, "to"], `"${to}" is ${gone.get(to) ? `merged into "${gone.get(to)}"` : "removed"}. Measure from ${gone.get(to) ? "that place" : "another"}.`);
+    });
+  });
+
+  // The nesting as it will be: inside what a removed place lay in, and a merged place as the one that remains.
+  const proposed = new Map(locations.map(({ id, parentId }) => [id, parentId]));
+  const parents = new Map(context.locations.map(({ id, parentId, authorSet }) =>
+    [id, authorSet?.includes("parentId") ? parentId : proposed.get(id) ?? parentId]));
+  const target = new Map(merges.map(({ id, into }) => [id, into]));
+  const after = new Map<string, string>();
+  const up = (id: string) => {
+    let parent = parents.get(id);
+    const seen = new Set<string>();
+    while (parent !== undefined && removed.has(parent) && !seen.has(parent)) {
+      seen.add(parent);
+      parent = parents.get(parent);
+    }
+    return parent === undefined ? undefined : target.get(parent) ?? parent;
+  };
+  const ids = context.locations.map(({ id }) => id).filter((id) => !removed.has(id));
+  for (const adopt of [false, true]) {
+    for (const id of ids) {
+      const node = target.get(id) ?? id, parent = up(id);
+      if (target.has(id) === adopt && parent !== undefined && parent !== node && !after.has(node)) after.set(node, parent);
+    }
+  }
+  merges.forEach(({ id, into }, index) => {
+    const first = after.get(into);
+    if (first === undefined || !leadsTo(after, first, into)) return;
+    report(["merges", index, "into"], `Merging "${id}" into "${into}" makes a loop: "${into}" would lie inside itself, directly or through other places.`);
   });
 }
 

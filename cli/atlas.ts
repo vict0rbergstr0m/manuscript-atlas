@@ -79,9 +79,10 @@ async function main([command, ...rest]: string[]) {
     console.error(`There is no run folder at ${target}.`);
     return 2;
   }
-  const { problems, output, prose } = await checkRun(directory);
+  const { problems, output, prose, places } = await checkRun(directory);
   if (!problems.length) {
     console.log(prose ? `OK. findings.json with ${prose.findings.length} finding(s) is valid.`
+      : places ? `OK. places.json with ${places.locations.length} place proposal(s), ${places.merges.length} merge(s) and ${places.removals.length} removal(s) is valid.`
       : `OK. ${output!.chapters.size} chapter file(s) and book.json are valid.`);
     return 0;
   }

@@ -3,7 +3,7 @@ import type { RunSummary } from "../../lib/runs";
 export const kindLabels = {
   initial: "Full analysis", update: "Update",
   coach: "Prose coaching", voice: "Voice check", triage: "Verdicts on statistics", continuity: "Continuity check",
-  "plot-logic": "Plot logic check",
+  "plot-logic": "Plot logic check", places: "Places check",
 };
 
 export function runDate(createdAt: string) {

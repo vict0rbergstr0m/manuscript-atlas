@@ -3,9 +3,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { saveManuscriptEdit } from "../lib/manuscript-edits";
 import { loadProjectSettings, saveProjectSettings } from "../lib/project-setup";
-import { applyRun, chapterLines, comparableChapters, listBackups, listRuns, loadRun, prepareRun, restoreBackup, updateStatus } from "../lib/runs";
+import { applyRun, chapterLines, comparableChapters, listBackups, listRuns, loadRun, preparePlacesRun, prepareRun, restoreBackup, updateStatus } from "../lib/runs";
 import {
-  answer, apply, arrival, arrivalOutput, at, bookOutput, character, firstRun, folder, master, open, problems, read, request,
+  answer, answerPlaces, apply, arrival, arrivalOutput, at, bookOutput, character, firstRun, folder, master, open, problems, read, request,
   runDirectory, scene, temporary, tide, tideOutput, useRunProject,
 } from "./run-project";
 
@@ -251,10 +251,10 @@ describe("place types and parents", () => {
     const manual = await open();
     expect(manual.data.map!.locations.find(({ id }) => id === "vell")).toMatchObject({ population: 12000, density: 6000 });
     expect(manual.layers?.provenance.records["location:vell"].fields.population.conflict).toBe(false);
-    const next = await prepareRun(master, "update", at(), { places: true });
+    const next = await preparePlacesRun(master, at());
     expect((await read(`runs/${next}/context.json`)).locations.find(({ id }: { id: string }) => id === "vell"))
       .toMatchObject({ population: 12000, authorSet: expect.arrayContaining(["population"]) });
-    await answer(next, bookOutput({ locations: [{ id: "vell", population: 9000 }] }), []);
+    await answerPlaces(next, { locations: [{ id: "vell", population: 9000 }] });
     expect(await problems(next)).toEqual([]);
     expect((await loadRun(master, next)).review!.kept).toContainEqual({
       id: "vell", label: "Vell", fields: [{ field: "population", mine: 12000, proposed: 9000 }],

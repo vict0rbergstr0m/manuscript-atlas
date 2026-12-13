@@ -120,7 +120,7 @@ Three whole-book lists in `out/book.json`:
 
 ## Place types and parents
 
-For each location in `context.json` `locations`, propose a `type` and a `parentId` where the text says what the place is and what it lies inside ("the tavern in the northern slum"). Skip a field listed in the location's `authorSet`, and skip anything the text does not show. A location with no type may stay without one. Never add, rename, or merge locations for this: use only IDs from `locations`.
+For each location in `context.json` `locations`, propose a `type` and a `parentId` where the text says what the place is and what it lies inside ("the tavern in the northern slum"). Skip a field listed in the location's `authorSet`, and skip anything the text does not show. A location with no type may stay without one. Never add, rename, or merge locations for this (a separate places run finds duplicates): use only IDs from `locations`.
 
 Types, by `id`:
 
