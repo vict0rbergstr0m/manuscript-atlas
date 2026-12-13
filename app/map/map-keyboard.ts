@@ -6,10 +6,10 @@ export function selectionForDelete(event: DeleteKey, typing: boolean, enabled: b
   return ids.size ? ids : undefined;
 }
 
-export type Shortcut = "select" | "box" | "road" | "search" | "zoom-in" | "zoom-out" | "reset" | "pan-left" | "pan-right" | "pan-up" | "pan-down" | "undo" | "redo" | "back" | "help";
+export type Shortcut = "select" | "box" | "road" | "search" | "zoom-in" | "zoom-out" | "reset" | "pan-left" | "pan-right" | "pan-up" | "pan-down" | "undo" | "redo" | "back" | "open" | "help";
 type ShortcutKey = Pick<KeyboardEvent, "key" | "defaultPrevented" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
 
-const letters: Record<string, Shortcut> = { v: "select", b: "box", r: "road" };
+const letters: Record<string, Shortcut> = { v: "select", b: "box", r: "road", o: "open" };
 const arrows: Record<string, Shortcut> = { ArrowLeft: "pan-left", ArrowRight: "pan-right", ArrowUp: "pan-up", ArrowDown: "pan-down" };
 
 const textFields = "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type]), input:is([type=text], [type=search], [type=number], [type=email], [type=url], [type=tel], [type=password])";

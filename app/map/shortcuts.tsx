@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 const keys: { title: string; rows: [string, string][]; editing?: boolean }[] = [
   { title: "Tools", editing: true, rows: [["V", "Select"], ["B", "Box select"], ["R", "Road"], ["Esc", "Cancel placing or the road, then clear the selection"], ["Delete", "Remove the selected"]] },
   { title: "Undo", editing: true, rows: [["Ctrl/⌘ Z", "Undo"], ["Ctrl/⌘ Shift Z, Ctrl Y", "Redo"]] },
-  { title: "View", rows: [["+ / −", "Zoom"], ["0", "Reset the view"], ["← ↑ ↓ →", "Pan"], ["/", "Search the places"], ["Backspace", "From a city to the world map"]] },
+  { title: "View", rows: [["+ / −", "Zoom"], ["0", "Reset the view"], ["← ↑ ↓ →", "Pan"], ["/", "Search the places"], ["O", "Open the city around the selection"], ["Backspace", "From a city to the world map"]] },
 ];
 
 /** A "?" button with the keys of the map, which work wherever the focus is except in a text field. */

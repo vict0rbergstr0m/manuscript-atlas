@@ -104,7 +104,7 @@ function RoadControls({ autoRoads, wall, crossroads, disabled }: RoadProps) {
  * The card of a selected place or unnamed feature. They share their sections: Basics, Shape & size, Settlement, Roads & walls, Conditions and Appearances;
  * a section that has nothing to show is left out, and the ones the author closed stay closed.
  */
-export function DetailCard({ selectionKey, label, title, basics, reach, blobs, settlement, roads, conditions, appearances, openCityHref, actions, children }: {
+export function DetailCard({ selectionKey, label, title, basics, reach, blobs, settlement, roads, conditions, appearances, actions, children }: {
   /** Changes when something else is selected, and the card goes back to its top. */
   selectionKey: string;
   label: string;
@@ -117,7 +117,6 @@ export function DetailCard({ selectionKey, label, title, basics, reach, blobs, s
   conditions?: ReactNode;
   appearances?: ReactNode;
   /** The map of the city, for a city, town or port. */
-  openCityHref?: string;
   actions?: ReactNode;
   children?: ReactNode;
 }) {
@@ -140,7 +139,6 @@ export function DetailCard({ selectionKey, label, title, basics, reach, blobs, s
     <section className="panel map-place-card" id="map-place-card" aria-label={label} ref={card}>
       <header>
         <h3>{title}</h3>
-        {openCityHref && <Link className="map-control" data-primary href={openCityHref}>Open city map</Link>}
       </header>
       {basics && part("basics", "Basics", basics)}
       {shape && part("shape", "Shape & size", <>{reach && <ReachControl {...reach} />}{blobs && <BlobControls {...blobs} />}</>)}

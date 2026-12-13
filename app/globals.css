@@ -390,6 +390,7 @@ body:has(.map-page) .site-footer { display: none; }
 .map-chapter-strip { display: flex; flex-wrap: nowrap; gap: .25rem; padding: 2px; max-width: min(36rem, 52vw); overflow-x: auto; scrollbar-width: thin; }
 .map-chapter-strip button { flex: 0 0 2.1rem; padding-inline: 0; }
 .map-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: var(--muted); font-size: .88rem; }
+.map-open-city { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-crumbs b { font: 1rem/1.2 var(--serif); color: var(--ink); }
 .map-topbar-end { display: flex; align-items: center; gap: .5rem; margin-left: auto; min-width: 0; }
 .map-save { min-width: 0; }

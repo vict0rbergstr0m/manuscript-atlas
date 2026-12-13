@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { cityOf } from "../../lib/city-of";
 import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
@@ -218,6 +219,13 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   }, [shown, city, world, cityId, featureById]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const selectedSpot = spots.find(({ id }) => id === placeId);
+  // A city opened with something selected centres on it, once.
+  const centred = useRef(false);
+  useEffect(() => {
+    if (centred.current || !city || !highlightedPlace || !selectedSpot || selectedSpot.id === cityId) return;
+    centred.current = true;
+    setFocus({ x: selectedSpot.x, y: selectedSpot.y, at: Date.now() });
+  }, [city, highlightedPlace, selectedSpot, cityId]);
   const selectedFeature = placeId ? featureById.get(placeId) : undefined;
   const nameOf = (id: string) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : "a place");
   const road = roadId ? world.roads.find((entry) => entry.roadId === roadId) : undefined;
@@ -771,7 +779,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       const shortcut = shortcutFor(event, typing, Boolean(target?.closest(".map-panel, input, select")));
       if (!shortcut || (event.repeat && !/^(zoom|pan)/.test(shortcut))) return;
       const view = canvasApi.current, editing = Boolean(editor);
-      if (shortcut === "back") {
+      if (shortcut === "open") {
+        if (openHref && !target?.closest("button, a")) router.push(openHref);
+      } else if (shortcut === "back") {
         if (!cityId || target?.closest("button, a")) return;
         router.push(worldHref);
       } else if (shortcut === "undo" || shortcut === "redo") {
@@ -826,7 +836,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     onSave: () => blobDraft && sizeBlob(blobDraft.index, blobDraft.value), onRemove: removeBlob,
   } : undefined;
 
-  const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
+  // On the world map, the city the selection lies in (or is) has a button in the top bar; it opens with the selection kept.
+  const cityOfSelection = !city && selectedPlace ? cityOf(byId, selectedPlace.id, (place) => Boolean(place.type && openable.includes(place.type) && position(place))) : undefined;
+  const openHref = cityOfSelection && selectedPlace ? cityHref(cityOfSelection.id, selectedPlace.id) : undefined;
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
@@ -896,7 +908,6 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       </section>
     ) : selectedPlace ? (
       <DetailCard selectionKey={selectedPlace.id} label="Selected location" title={<Link href={selectedPlace.href}>{selectedPlace.name}</Link>}
-        openCityHref={canOpen ? cityHref(selectedPlace.id) : undefined}
         basics={<>
           <p className="muted">
             {selectedPlace.type ? placeTypeLabels[selectedPlace.type] : "Needs a type"}
@@ -1034,7 +1045,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     <div className="map-view">
       <MapDefs />
       {listDrag.carry && <div className="map-drag-chip" style={{ left: listDrag.carry.x, top: listDrag.carry.y }} aria-hidden="true">{listDrag.carry.source.label}</div>}
-      <TopBar frames={model.frames} index={index} onChapter={setChapter} city={city && cityPlace ? cityPlace.name : undefined} worldHref={worldHref}
+      <TopBar frames={model.frames} index={index} onChapter={setChapter} city={city && cityPlace ? cityPlace.name : undefined} worldHref={worldHref} openCity={cityOfSelection && openHref ? { name: cityOfSelection.name, href: openHref } : undefined}
         panelOpen={panelOpen} onPanel={() => togglePanel(!panelOpen)} editing={Boolean(editor)} busy={edit.busy}
         undo={nextUndo?.label} redo={nextRedo?.label} onUndo={() => void step("undo")} onRedo={() => void step("redo")} helpOpen={helpOpen} onHelp={setHelpOpen}>
         <SavePill busy={edit.busy} notice={edit.notice} onReload={edit.reload} />

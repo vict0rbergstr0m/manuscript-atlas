@@ -7,10 +7,12 @@ import { PanelIcon, RedoIcon, UndoIcon } from "./icons";
 import { Shortcuts } from "./shortcuts";
 
 /** One slim row above the map: the chapter, the chapters to go to, the level of the map and how saving goes. */
-export function TopBar({ frames, index, onChapter, city, worldHref, panelOpen, onPanel, editing, undo, redo, onUndo, onRedo, busy, helpOpen, onHelp, children }: {
+export function TopBar({ frames, index, onChapter, city, worldHref, openCity, panelOpen, onPanel, editing, undo, redo, onUndo, onRedo, busy, helpOpen, onHelp, children }: {
   frames: MapModel["frames"]; index: number; onChapter: (id: string) => void;
   /** The city being shown, with the address of the world map to go back to. */
   city?: string; worldHref: string;
+  /** On the world map: the city around the selection, with the address that opens it. */
+  openCity?: { name: string; href: string };
   panelOpen: boolean; onPanel: () => void;
   /** The map can be edited: undo and redo, naming what they would take back or do again. */
   editing: boolean; undo?: string; redo?: string; onUndo: () => void; onRedo: () => void; busy: boolean;
@@ -46,7 +48,12 @@ export function TopBar({ frames, index, onChapter, city, worldHref, panelOpen, o
       </>}
       {city && (
         <nav className="map-crumbs" aria-label="Map level">
-          <Link href={worldHref}>World map</Link> <span aria-hidden="true">›</span> <b>{city}</b>
+          <Link className="map-control" href={worldHref}>← World map</Link> <b>{city}</b>
+        </nav>
+      )}
+      {!city && openCity && (
+        <nav className="map-crumbs" aria-label="Map level">
+          <Link className="map-control map-open-city" href={openCity.href} title={`Open the map of ${openCity.name} (O)`}>Open {openCity.name} ›</Link>
         </nav>
       )}
       <div className="map-topbar-end">

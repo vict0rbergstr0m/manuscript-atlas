@@ -64,3 +64,9 @@ describe("map shortcuts", () => {
     expect(inTextField({} as EventTarget)).toBe(false);
   });
 });
+
+describe("open city", () => {
+  it("is the O key", () => {
+    expect(shortcutFor({ key: "o", defaultPrevented: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }, false)).toBe("open");
+  });
+});
