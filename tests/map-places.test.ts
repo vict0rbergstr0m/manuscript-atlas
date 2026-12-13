@@ -84,3 +84,29 @@ describe("map batch requests", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 });
+
+describe("edits that put the map back", () => {
+  it("accepts an unplace that is not marked removed, a parent change, blob lists and a restore", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    const road = { id: "r-1", type: "road", fromId: "a", toId: "b" };
+    const cases: [object, object][] = [
+      [{ placeId: "map-a", unplace: true, hidden: false }, { kind: "unplace", id: "map-a", hidden: false }],
+      [{ placeId: "map-a", parent: null }, { kind: "parent", id: "map-a", parentId: null }],
+      [{ placeId: "map-a", blobs: [{ x: 1, y: 2, reach: 3 }] }, { kind: "blobs", id: "map-a", blobs: [{ x: 1, y: 2, reach: 3 }] }],
+      [{ settings: { seed: null, heightKm: null } }, { kind: "map-settings", seed: null, heightKm: null }],
+      [{ feature: { action: "restore", feature: road } }, { kind: "feature", edit: { action: "restore", feature: road } }],
+    ];
+    for (const [body, change] of cases) {
+      expect((await PATCH(request({ ...selection, ...body }))).status).toBe(200);
+      expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), change);
+    }
+  });
+
+  it("takes any kind of edit inside a batch", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await PATCH(request({ ...selection, batch: [{ placeId: "map-a", reach: 4 }, { placeId: "map-a", walled: false }, { settings: { seed: 2 } }] }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "batch", changes: [
+      { kind: "reach", id: "map-a", reach: 4 }, { kind: "district-wall", id: "map-a", walled: false }, { kind: "map-settings", seed: 2 },
+    ] });
+  });
+});

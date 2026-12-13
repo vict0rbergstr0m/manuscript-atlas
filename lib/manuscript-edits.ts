@@ -4,7 +4,8 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { editBlobs, editFeatures, setAutomaticRoads, setDistrictWall, setSettlementSettings, type BlobEdit, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictWall, setSettlementSettings, type BlobEdit, type FeatureEdit } from "./map-features";
+import type { MapBlob } from "./schema/map";
 import type { SettlementSettings } from "./schema/settlement";
 import { canRouteRoad, mapInput } from "./map-gen";
 import { buildMapPlaces } from "./map-list";
@@ -38,8 +39,10 @@ export type ManuscriptChange =
   /** A position on the map. `parentId` (a place page ID) also puts the place inside another, in the same save. */
   | { kind: "location"; id: string; x: number; y: number; parentId?: string }
   | { kind: "place"; id: string; x: number; y: number; parentId?: string }
-  /** Takes a place off the map. */
-  | { kind: "unplace"; id: string }
+  /** Takes a place off the map, marked as removed unless `hidden` is false, which puts it back to never having been placed. */
+  | { kind: "unplace"; id: string; hidden?: boolean }
+  /** Puts a place inside another, or inside none (null), without moving it. */
+  | { kind: "parent"; id: string; parentId: string | null }
   /** How far a terrain place reaches, in percent of the map's width; null goes back to the default. */
   | { kind: "reach"; id: string; reach: number | null }
   | { kind: "settlement"; id: string; settings: SettlementSettings }
@@ -47,7 +50,10 @@ export type ManuscriptChange =
   | { kind: "district-wall"; id: string; walled: boolean }
   /** Extra blobs of a terrain place, realm, region or settlement. */
   | { kind: "blob"; id: string; edit: BlobEdit }
-  | { kind: "map-settings"; seed?: number; widthKm?: number; heightKm?: number }
+  /** All the extra blobs of a place at once, which replace the ones it has. */
+  | { kind: "blobs"; id: string; blobs: MapBlob[] }
+  /** A null goes back to the default. */
+  | { kind: "map-settings"; seed?: number | null; widthKm?: number | null; heightKm?: number | null }
   /** Unnamed places and roads on the map. Returns the ID of what was added. */
   | { kind: "feature"; edit: FeatureEdit }
   | { kind: "place-description"; id: string; description: string; visibleFromChapterId?: string }
@@ -98,9 +104,10 @@ function mappedLocation(master: Manuscript, placeId: string) {
 
 function mapSettings(master: Manuscript, { seed, widthKm, heightKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
   master.map = { ...(master.map ?? { locations: [] }) };
-  if (seed !== undefined) master.map.seed = seed;
-  if (widthKm !== undefined) master.map.widthKm = widthKm;
-  if (heightKm !== undefined) master.map.heightKm = heightKm;
+  for (const [key, value] of Object.entries({ seed, widthKm, heightKm }) as ["seed" | "widthKm" | "heightKm", number | null | undefined][]) {
+    if (value === null) delete master.map[key];
+    else if (value !== undefined) master.map[key] = value;
+  }
 }
 
 function organizePlot(master: Manuscript, change: Extract<ManuscriptChange, { kind: "plot" }>) {
@@ -165,19 +172,30 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         const location = mappedLocation(master, item.id);
         delete location.x;
         delete location.y;
-        location.hidden = true;
+        if (item.hidden === false) delete location.hidden;
+        else location.hidden = true;
+      } else if (item.kind === "parent") {
+        throw new ManuscriptEditError("Upgrade the project to edit it.");
       } else if (item.kind === "reach") {
         const location = mappedLocation(master, item.id);
         if (item.reach === null) delete location.reach;
         else location.reach = item.reach;
       } else if (item.kind === "settlement") {
-        setSettlementSettings(mappedLocation(master, item.id), item.settings);
+        const location = mappedLocation(master, item.id);
+        setSettlementSettings(location, item.settings);
+        // Nothing stored is the default, so a null leaves nothing behind.
+        if (location.population === null) delete location.population;
+        if (location.density === null) delete location.density;
       } else if (item.kind === "auto-roads") {
         setAutomaticRoads(mappedLocation(master, item.id), item.autoRoads);
       } else if (item.kind === "district-wall") {
         setDistrictWall(mappedLocation(master, item.id), item.walled);
       } else if (item.kind === "blob") {
         const location = mappedLocation(master, item.id), blobs = editBlobs(location.blobs, item.edit);
+        if (blobs.length) location.blobs = blobs;
+        else delete location.blobs;
+      } else if (item.kind === "blobs") {
+        const location = mappedLocation(master, item.id), blobs = replaceBlobs(item.blobs);
         if (blobs.length) location.blobs = blobs;
         else delete location.blobs;
       } else if (item.kind === "map-settings") {

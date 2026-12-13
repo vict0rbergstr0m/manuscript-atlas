@@ -1,7 +1,9 @@
-import type { DragEvent, FormEvent, RefObject } from "react";
+import type { FormEvent, PointerEvent, RefObject } from "react";
 import { featureTypes, placeTypeGroups, placeTypeLabels, type FeatureType, type PlaceType } from "../../../lib/schema/place-types";
 import type { MapListPlace } from "../../map-data";
+import { PlaceIcon } from "../icons";
 import { TypeIcon } from "../sheet";
+import type { Carried } from "../use-list-drag";
 
 export const statusChips = ["Not placed", "Needs a type", "Placed"];
 export const kindChips = placeTypeGroups.map(([group]) => group);
@@ -18,7 +20,7 @@ type Status = "needs-type" | "placed" | "auto" | "unplaced";
 
 /** The locations: pin the suggested spots, search and filter, drag onto the map, and add one. */
 export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy, suggested, onPinAll, search, query, onQuery, chips, onChips, filtering, shown, listed, matched, onSearchEnter, selectedId,
-  status, statusText, locked, onPick, onDragStart, onDragEnd, onType, form, onForm, onAdd, formTypes, formParent, trayTypes, featureName, onFeatureDrag }: {
+  status, statusText, locked, onPick, onGrab, armed, onArm, onType, form, onForm, onAdd, formTypes, formParent, trayTypes, featureName }: {
   inCity: boolean;
   cityName?: string;
   /** The depth of the open city, which the list is indented from. */
@@ -41,8 +43,11 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
   statusText: Record<Status, string>;
   locked: (place: MapListPlace) => boolean;
   onPick: (place: MapListPlace) => void;
-  onDragStart: (event: DragEvent, id: string) => void;
-  onDragEnd: () => void;
+  /** A press on a row or tile that may become a drag to the map. */
+  onGrab: (event: PointerEvent, source: Carried) => void;
+  /** What waits for a click on the map, and the click that makes a place or tile wait (or stop waiting). */
+  armed?: Carried;
+  onArm: (source: Carried) => void;
   onType: (place: MapListPlace, type: PlaceType) => void;
   form: { name: string; type: string; parentId: string };
   onForm: (form: { name: string; type: string; parentId: string }) => void;
@@ -54,13 +59,17 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
   /** The unnamed features to drag onto the map, on the world map only. */
   trayTypes: boolean;
   featureName: (type: FeatureType) => string;
-  onFeatureDrag: (event: DragEvent, type: FeatureType) => void;
 }) {
+  /** A finger scrolls the list, so it drags from the grip only; a mouse or pen drags from anywhere on the row. */
+  const grab = (event: PointerEvent, source: Carried, grip = true) => {
+    if (event.pointerType === "touch" && grip && !(event.target as Element).closest(".map-grip")) return;
+    onGrab(event, source);
+  };
   return (
     <div className="map-places">
       <div className="map-places-head">
-        <p className="muted">{inCity ? (editing ? "Drag a district, inn or temple onto the city, or move one that is already there." : `${cityName} and what lies inside it.`)
-          : editing ? "Drag a location onto the map, or move a place that is already there." : "Everything on the map, nested like the Locations page."}</p>
+        <p className="muted">{inCity ? (editing ? "Drag a district, inn or temple onto the city, or press Place and click the city." : `${cityName} and what lies inside it.`)
+          : editing ? "Drag a location onto the map, or press Place and click the map." : "Everything on the map, nested like the Locations page."}</p>
         {editing && suggested > 0 && <button type="button" className="map-control" disabled={busy} onClick={onPinAll}>Pin all suggested spots</button>}
         <div className="map-search" role="search">
           <input ref={search} type="search" placeholder="Search names and aliases (/)" aria-label="Search locations" value={query}
@@ -83,11 +92,16 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
         </div>
         {editing && trayTypes && (
           <details className="map-tray-box" open>
-            <summary id="map-features-heading" title="Drag a tile onto the map, as often as you like. Land creates islands and crossroads guide road routes. They shape the map but are not locations; use Road to join two places.">Unnamed features</summary>
+            <summary id="map-features-heading" title="Drag a tile onto the map, or click one and then the map, as often as you like. Land creates islands and crossroads guide road routes. They shape the map but are not locations; use Road to join two places.">Unnamed features</summary>
             <ul className="map-tray" role="list">
               {featureTypes.map((type) => (
-                <li key={type} draggable={!busy} onDragStart={(event) => onFeatureDrag(event, type)} title={`Drag ${featureName(type).toLowerCase()} onto the map`}>
-                  <TypeIcon type={type} /><span>{placeTypeLabels[type]}</span>
+                <li key={type}>
+                  <button type="button" className="map-tile" disabled={busy} aria-pressed={armed?.kind === "feature" && armed.type === type}
+                    title={`Drag ${featureName(type).toLowerCase()} onto the map, or click it and then the map`}
+                    onPointerDown={(event) => grab(event, { kind: "feature", type, label: featureName(type) }, false)}
+                    onClick={() => onArm({ kind: "feature", type, label: featureName(type) })}>
+                    <TypeIcon type={type} /><span>{placeTypeLabels[type]}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -99,11 +113,12 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
         {listed.map((place) => {
           const state = status(place), lock = locked(place);
           const draggable = editing && !busy && state !== "needs-type" && !lock;
+          const source: Carried = { kind: "place", id: place.id, label: place.name };
           return (
             <li key={place.id} data-status={state} data-locked={lock || undefined} data-context={(filtering && !matched.has(place.id)) || undefined} aria-current={place.id === selectedId}
               style={{ paddingInlineStart: `${0.3 + (place.depth - depthBase) * 1.1}rem` }}
-              draggable={draggable} onDragStart={draggable ? (event) => onDragStart(event, place.id) : undefined}
-              onDragEnd={draggable ? onDragEnd : undefined}>
+              data-draggable={draggable || undefined} onPointerDown={draggable ? (event) => grab(event, source) : undefined}>
+              {draggable && <span className="map-grip" aria-hidden="true">⋮⋮</span>}
               {place.type && <TypeIcon type={place.type} />}
               <button type="button" onClick={() => onPick(place)}>{place.name}</button>
               {state === "needs-type" && records ? (
@@ -112,6 +127,12 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
                   <TypeOptions />
                 </select>
               ) : <small>{lock && state === "unplaced" ? "Not for a city" : statusText[state]}</small>}
+              {draggable && state === "unplaced" && (
+                <button type="button" className="map-place-button" aria-pressed={armed?.kind === "place" && armed.id === place.id} aria-label={`Place ${place.name}`}
+                  title={armed?.kind === "place" && armed.id === place.id ? "Click the map, or here again to cancel" : "Place: then click the map"} onClick={() => onArm(source)}>
+                  <PlaceIcon />
+                </button>
+              )}
             </li>
           );
         })}

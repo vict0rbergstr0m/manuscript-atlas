@@ -1,8 +1,8 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
-import type { FeatureType, PlaceType } from "../../lib/schema/place-types";
+import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
@@ -11,9 +11,6 @@ import { Compass, curve } from "./sheet";
 import { ViewControls } from "./view-controls";
 
 export type Point = { x: number; y: number };
-export const placeDragType = "application/x-atlas-place";
-/** A tile of the "Unnamed features" tray: the type to add. */
-export const featureDragType = "application/x-atlas-feature";
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
 const noBlobs: { x: number; y: number; r: number }[] = [];
 type Camera = { zoom: number; x: number; y: number };
@@ -29,15 +26,17 @@ export function loadIconSize(storage: Pick<Storage, "getItem" | "removeItem">) {
   return 100;
 }
 
-export function startPlaceDrag(event: DragEvent, id: string) {
-  event.dataTransfer.setData(placeDragType, id);
-  event.dataTransfer.effectAllowed = "move";
-}
-
-export function startFeatureDrag(event: DragEvent, type: FeatureType) {
-  event.dataTransfer.setData(featureDragType, type);
-  event.dataTransfer.effectAllowed = "copy";
-}
+/** What the page can ask of the map's view and the ghost of what is carried to it from the panel. */
+export type CanvasApi = {
+  zoomBy: (factor: number) => void;
+  pan: (dx: number, dy: number) => void;
+  reset: () => void;
+  /** Shows the ghost of `id` under the pointer while that is over the map; hides it otherwise. */
+  carryTo: (id: string, clientX: number, clientY: number) => void;
+  endCarry: () => void;
+  /** The point of the sheet under the pointer, when the pointer is over the map and not over something laid on it. */
+  pointAt: (clientX: number, clientY: number) => Point | undefined;
+};
 
 /** A place that has a spot on the map, in percent of the sheet shown. A fixed one can be selected but not moved. */
 export type Spot = { id: string; name: string; type: PlaceType; x: number; y: number; fixed?: boolean; /** An unnamed feature. */ unnamed?: boolean; /** A deterministic suggested position, not pinned yet. */ auto?: boolean };
@@ -123,7 +122,7 @@ const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharac
   </>;
 });
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, onDropFeature }: {
+export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -164,7 +163,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   onOpenPlace?: (id: string) => void;
   onReset?: () => void;
   onDropPlace: (id: string, point: Point) => void;
-  onDropFeature?: (type: FeatureType, point: Point) => void;
+  api?: RefObject<CanvasApi | null>;
+  /** Something waits to be placed: a click on the map says where (percent of the sheet shown). */
+  placing?: boolean;
+  onPlaceAt?: (point: Point) => void;
 }) {
   const [camera, setCamera] = useState(homeCamera);
   /** Where the view is heading. While it is wheeled, pinched or dragged only a CSS transform follows it; the size and position are committed to `camera` once it settles. */
@@ -298,8 +300,28 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     return { x: +(x * 100).toFixed(8), y: +(y * 100).toFixed(8) };
   }
 
+  /** The sheet's point under the pointer, unless a control laid on the map is there. */
+  function pointOnMap(clientX: number, clientY: number) {
+    const over = document.elementFromPoint(clientX, clientY);
+    if (!over || !viewport.current?.contains(over) || over.closest(".map-overlay")) return;
+    return pointAt(clientX, clientY);
+  }
+  const resetView = () => { aim(homeCamera, true); onReset?.(); };
+  // The page drives the view and the ghost from the keyboard and from the panel.
+  useEffect(() => {
+    if (!api) return;
+    api.current = {
+      zoomBy, pan: move, reset: resetView, pointAt: pointOnMap, endCarry: () => setGhost(undefined),
+      carryTo: (id, clientX, clientY) => { const point = pointOnMap(clientX, clientY); setGhost(point && { id, ...point }); },
+    };
+    return () => { api.current = null; };
+  });
+
+  /** Where a press began while something waits to be placed, so a click can be told from a pan. */
+  const aimed = useRef<{ pointer: number; x: number; y: number } | null>(null);
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    aimed.current = editable && placing && !selectionMode && !event.shiftKey ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : null;
     if (openCluster) onOpenCluster?.(undefined);
     if (editable && (selectionMode || event.shiftKey)) {
       const point = pointAt(event.clientX, event.clientY);
@@ -342,6 +364,14 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     if (!dx && !dy) return;
     move(dx, dy);
     pan.current = { id: previous.id, x: event.clientX, y: event.clientY };
+  }
+
+  function placeHere(event: PointerEvent<HTMLDivElement>) {
+    const start = aimed.current;
+    aimed.current = null;
+    if (!start || start.pointer !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 5) return;
+    const point = pointOnMap(event.clientX, event.clientY);
+    if (point) onPlaceAt?.(point);
   }
 
   function letGo(event: PointerEvent<HTMLDivElement>) {
@@ -520,38 +550,13 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const kx = sheet.width / 100, ky = sheet.height / 100;
   const bar = width > 0 ? scaleBar(widthKm / (city?.zoom ?? 1) / sheet.width / scale) : undefined;
   const startOf = roadFrom ? spots.find(({ id }) => id === roadFrom) : undefined;
-  const canDropFeatures = editable && !city && Boolean(onDropFeature);
 
   return (
     <div className="map-board">
       <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
-        data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined}
-        onDragOver={(event) => {
-          const types = event.dataTransfer.types;
-          if (!editable || !(types.includes(placeDragType) || (canDropFeatures && types.includes(featureDragType)))) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = types.includes(featureDragType) ? "copy" : "move";
-        }}
-        onDrop={(event) => {
-          if (!editable) return;
-          const feature = event.dataTransfer.getData(featureDragType) as FeatureType, id = event.dataTransfer.getData(placeDragType);
-          if (!feature && !id) return;
-          event.preventDefault();
-          const point = pointAt(event.clientX, event.clientY);
-          if (!point) return;
-          if (feature) { if (canDropFeatures) onDropFeature?.(feature, point); } else onDropPlace(id, point);
-        }}
-        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={letGo} onPointerCancel={letGo}
-        onLostPointerCapture={letGo}
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return;
-          const movement = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[event.key];
-          if (movement) {
-            event.preventDefault();
-            move(movement[0], movement[1]);
-          } else if (event.key === "+" || event.key === "=") zoomBy(1.5);
-          else if (event.key === "-") zoomBy(1 / 1.5);
-        }}>
+        data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined} data-placing={(editable && placing) || undefined}
+        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={(event) => { placeHere(event); letGo(event); }} onPointerCancel={letGo}
+        onLostPointerCapture={letGo}>
         <div className="map-terrain" ref={terrain} data-editing={editable} 
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
@@ -587,7 +592,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
-          onReset={() => { aim(homeCamera, true); onReset?.(); }}
+          onReset={resetView}
           borders={!city && world.territories.length > 0 ? borders : undefined} onBorders={setBorders}
           people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} />
         {bar && (

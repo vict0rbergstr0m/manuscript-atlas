@@ -1,10 +1,11 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, setAutomaticRoads, setDistrictWall, setSettlementSettings, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, replaceBlobs, setAutomaticRoads, setDistrictWall, setSettlementSettings, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
 import { mappedPlaceId } from "./schema/place-names";
+import type { MapBlob } from "./schema/map";
 import { sameValue } from "./schema/merge";
 
 export { ManuscriptEditError };
@@ -61,16 +62,23 @@ function ownLocation(layers: Layers, placeId: string) {
   return pin as Record<string, unknown>;
 }
 
-function unplace(layers: Layers, id: string) {
+function unplace(layers: Layers, id: string, hidden = true) {
   const own = ownLocation(layers, id);
   delete own.x;
   delete own.y;
-  own.hidden = true;
+  if (hidden) own.hidden = true;
+  // Not marked as removed: it goes back to what the analysis says, which may itself be hidden.
+  else if (layers.analysis.map?.locations.find((entry) => entry.id === own.id)?.hidden) own.hidden = false;
+  else delete own.hidden;
   const edits = layers.author.overrides?.[`location:${own.id}`];
   if (edits) {
     delete edits.x;
     delete edits.y;
   }
+  // A pin that says nothing more than its name only came of placing the place, so it goes with the placing.
+  const pins = layers.author.map?.locations;
+  const at = pins?.findIndex((pin) => pin.id === own.id) ?? -1;
+  if (!hidden && pins && at >= 0 && Object.entries(pins[at]).every(([key, value]) => key === "id" || key === "name" || value === undefined)) pins.splice(at, 1);
 }
 
 function setReach(layers: Layers, id: string, reach: number | null) {
@@ -82,16 +90,22 @@ function setReach(layers: Layers, id: string, reach: number | null) {
 /** The author's list replaces the whole list below it, so a list the author emptied stays as [] while the analysis has blobs of its own. */
 function setBlobs(layers: Layers, id: string, edit: Extract<ManuscriptChange, { kind: "blob" }>["edit"]) {
   const own = ownLocation(layers, id), current = layers.view.map?.locations.find((entry) => entry.id === own.id)?.blobs;
-  const blobs = editBlobs(current, edit);
+  setBlobList(layers, id, editBlobs(current, edit));
+}
+
+function setBlobList(layers: Layers, id: string, list: MapBlob[]) {
+  const own = ownLocation(layers, id), blobs = replaceBlobs(list);
   if (blobs.length || layers.analysis.map?.locations.find((entry) => entry.id === own.id)?.blobs?.length) own.blobs = blobs;
   else delete own.blobs;
 }
 
 function setMapSettings({ author }: Layers, { seed, widthKm, heightKm }: Extract<ManuscriptChange, { kind: "map-settings" }>) {
   author.map ??= { locations: [] };
-  if (seed !== undefined) author.map.seed = seed;
-  if (widthKm !== undefined) author.map.widthKm = widthKm;
-  if (heightKm !== undefined) author.map.heightKm = heightKm;
+  const map = author.map;
+  for (const [key, value] of Object.entries({ seed, widthKm, heightKm }) as ["seed" | "widthKm" | "heightKm", number | null | undefined][]) {
+    if (value === null) delete map[key];
+    else if (value !== undefined) map[key] = value;
+  }
 }
 
 /** Unnamed features and roads live in the author's map. Returns the ID of what was added, or of the new location's page. */
@@ -194,7 +208,10 @@ export function applyAuthorEdit(layers: Layers, change:
   else if (change.kind === "place-description") {
     setPlaceDescription(layers, change.id, change.description, change.visibleFromChapterId);
   } else if (change.kind === "record") return applyRecordEdit(layers, change.action);
-  else if (change.kind === "unplace") unplace(layers, change.id);
+  else if (change.kind === "unplace") unplace(layers, change.id, change.hidden);
+  else if (change.kind === "parent") {
+    applyRecordEdit(layers, { type: "set", key: `place:${change.id}`, values: { parentId: change.parentId } });
+  }
   else if (change.kind === "reach") setReach(layers, change.id, change.reach);
   else if (change.kind === "auto-roads") {
     const own = ownLocation(layers, change.id);
@@ -221,6 +238,7 @@ export function applyAuthorEdit(layers: Layers, change:
     own.density = change.settings.density;
   }
   else if (change.kind === "blob") setBlobs(layers, change.id, change.edit);
+  else if (change.kind === "blobs") setBlobList(layers, change.id, change.blobs);
   else if (change.kind === "map-settings") setMapSettings(layers, change);
   else if (change.kind === "feature") return editMapFeatures(layers, change.edit);
   else placeLocation(layers, change);

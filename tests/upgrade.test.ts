@@ -570,3 +570,113 @@ describe("feature edits", () => {
     expect((await json("book.json")).map.features).toEqual([]);
   });
 });
+
+describe("edits that put the map back", () => {
+  const saved = async (change: Parameters<typeof saveManuscriptEdit>[2]) => saveManuscriptEdit(master, (await open()).revision!, change);
+  const feature = async (edit: Parameters<typeof saveManuscriptEdit>[2] extends infer C ? C extends { kind: "feature"; edit: infer E } ? E : never : never) => (await saved({ kind: "feature", edit }))!;
+  const features = async () => (await open()).data.map?.features ?? [];
+  const location = async (id: string) => (await open()).data.map?.locations.find((entry) => entry.id === id);
+  const counting = async () => [...(await import("../lib/places")).buildPlaces((await open()).data).places.values()].find(({ name }) => name === "Counting house")!;
+
+  it.each([false, true])("unplace a place that was never placed without marking it removed (layered: %s)", async (layered) => {
+    const book = { ...bookV1(), map: { locations: [{ id: "quay", name: "The Quay", type: "city", x: 50, y: 50 }, { id: "town", name: "Town", type: "town" }] } };
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(path.join(temporary, "Atlas", layered ? "book.author.json" : "book.json"), "utf8");
+    await saved({ kind: "place", id: "map-town", x: 20, y: 30 });
+    expect(await location("town")).toMatchObject({ x: 20, y: 30 });
+    await saved({ kind: "unplace", id: "map-town", hidden: false });
+    const town = await location("town");
+    expect(town).toMatchObject({ id: "town" });
+    expect(town).not.toHaveProperty("x");
+    expect(town).not.toHaveProperty("hidden");
+    // The place is suggested again, as before; the author's file has no pin left over.
+    if (layered) expect(await readFile(path.join(temporary, "Atlas", "book.author.json"), "utf8")).toBe(original);
+    await saved({ kind: "unplace", id: "map-quay" });
+    expect(await location("quay")).toMatchObject({ hidden: true });
+    await saved({ kind: "unplace", id: "map-quay", hidden: false });
+    expect(await location("quay")).not.toHaveProperty("hidden");
+  });
+
+  it("puts a place back outside its parent, and leaves the author's overrides as they were", async () => {
+    await upgrade();
+    const original = await json("book.author.json");
+    const place = await counting();
+    await saved({ kind: "place", id: place.id, x: 51, y: 61, parentId: "map-quay" });
+    expect(await location(place.id)).toMatchObject({ parentId: "quay" });
+    await saved({ kind: "parent", id: place.id, parentId: null });
+    expect(await location(place.id)).not.toHaveProperty("parentId");
+    await saved({ kind: "unplace", id: place.id, hidden: false });
+    const author = await json("book.author.json");
+    // Only the scene's label is left, which the placing wrote and which says the same as before.
+    expect(Object.keys(author.overrides ?? {}).filter((key) => key.startsWith("location:"))).toEqual(Object.keys(original.overrides ?? {}).filter((key) => key.startsWith("location:")));
+    expect(author.map?.locations ?? []).toEqual(original.map?.locations ?? []);
+    await saved({ kind: "parent", id: place.id, parentId: "map-quay" });
+    expect(await location(place.id)).toMatchObject({ parentId: "quay" });
+  });
+
+  it("do not set parents in a master that is not upgraded", async () => {
+    await expect(saved({ kind: "parent", id: "map-quay", parentId: null })).rejects.toThrow("Upgrade");
+  });
+
+  it.each([false, true])("replace all the blobs of a place and of a feature (layered: %s)", async (layered) => {
+    if (layered) await upgrade();
+    const first = [{ x: 10, y: 20, reach: 5 }, { x: 30, y: 40, reach: 6 }];
+    await saved({ kind: "blobs", id: "map-quay", blobs: first });
+    expect((await location("quay"))?.blobs).toEqual(first);
+    await saved({ kind: "blobs", id: "map-quay", blobs: [] });
+    expect(await location("quay")).not.toHaveProperty("blobs");
+    await expect(saved({ kind: "blobs", id: "map-quay", blobs: Array.from({ length: 17 }, () => ({ x: 1, y: 1, reach: 1 })) })).rejects.toThrow("at most");
+    const id = await feature({ action: "add", type: "sea", x: 20, y: 30 });
+    await feature({ action: "blobs", id, blobs: first });
+    expect((await features()).find((entry) => entry.id === id)).toEqual({ id, type: "sea", x: 20, y: 30, blobs: first });
+    await feature({ action: "blobs", id, blobs: [] });
+    expect((await features()).find((entry) => entry.id === id)).toEqual({ id, type: "sea", x: 20, y: 30 });
+  });
+
+  it.each([false, true])("restore a removed feature and its roads under their own IDs (layered: %s)", async (layered) => {
+    const book = { ...bookV1(), map: { ...bookV1().map, features: [{ id: "f-old", type: "village", x: 35, y: 50 }, { id: "r-old", type: "road", fromId: "f-old", toId: "quay" }] } };
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const id = await feature({ action: "add", type: "village", x: 60, y: 50 });
+    const road = await feature({ action: "road", fromId: id, toId: "f-old" });
+    const before = await features();
+    const stored = before.filter((entry) => entry.id === id || entry.id === road);
+    await saved({ kind: "batch", changes: [{ kind: "feature", edit: { action: "remove", id } }, { kind: "feature", edit: { action: "remove", id: "f-old" } }] });
+    expect(await features()).toEqual([]);
+    // The feature first, then the roads that end at it, in one save.
+    await saved({ kind: "batch", changes: [
+      ...before.filter(({ type }) => type !== "road").map((entry) => ({ kind: "feature" as const, edit: { action: "restore" as const, feature: entry } })),
+      ...before.filter(({ type }) => type === "road").map((entry) => ({ kind: "feature" as const, edit: { action: "restore" as const, feature: entry } })),
+    ] });
+    expect(await features()).toEqual(expect.arrayContaining(before));
+    expect(await features()).toHaveLength(before.length);
+    expect((await features()).filter((entry) => stored.some(({ id: other }) => other === entry.id))).toEqual(stored);
+    await expect(feature({ action: "restore", feature: stored[0] })).rejects.toThrow("already");
+    await feature({ action: "remove", id });
+    await expect(feature({ action: "restore", feature: { id: "r-gone", type: "road", fromId: id, toId: "f-old" } })).rejects.toThrow("no longer");
+  });
+
+  it("brings back an unnamed feature of the analysis that was removed, without leaving it noted as removed", async () => {
+    await upgrade();
+    const book = await json("book.json");
+    book.map = { locations: [], features: [{ id: "f-old", type: "village", x: 35, y: 50 }] };
+    await writeFile(master, JSON.stringify(book));
+    await feature({ action: "move", id: "f-old", x: 36, y: 51 });
+    await feature({ action: "remove", id: "f-old" });
+    expect(await features()).toEqual([]);
+    expect((await json("book.author.json")).removed).toContain("feature:f-old");
+    await feature({ action: "restore", feature: { id: "f-old", type: "village", x: 36, y: 51 } });
+    expect(await features()).toEqual([{ id: "f-old", type: "village", x: 36, y: 51 }]);
+    expect((await json("book.author.json")).removed).not.toContain("feature:f-old");
+  });
+
+  it.each([false, true])("go back to the default map settings with null (layered: %s)", async (layered) => {
+    if (layered) await upgrade();
+    await saved({ kind: "map-settings", seed: 9, widthKm: 120, heightKm: 80 });
+    expect((await open()).data.map).toMatchObject({ seed: 9, widthKm: 120, heightKm: 80 });
+    await saved({ kind: "map-settings", seed: null, widthKm: null, heightKm: null });
+    const map = (await open()).data.map!;
+    for (const key of ["seed", "widthKm", "heightKm"]) expect(map).not.toHaveProperty(key);
+  });
+});

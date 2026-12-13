@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
+import { MAX_BLOBS } from "../../lib/map-features";
 import { featureTypes } from "../../lib/schema/place-types";
 import { settlementSettingsSchema } from "../../lib/schema/settlement";
+import { blobSchema, mapFeatureSchema } from "../../lib/schema/map";
 import { requireSession } from "../../lib/require-session";
 
 const coordinate = z.number().min(0).max(100);
-const pointSchema = selectionSchema.extend({ x: coordinate, y: coordinate, parentId: z.string().min(1).optional() });
 const id = z.string().min(1);
 const blobEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), x: coordinate, y: coordinate, reach: z.number().min(0.000001).max(24) }),
@@ -14,6 +15,7 @@ const blobEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reach"), index: z.number().int().min(0), reach: z.number().min(0.000001).max(24) }),
   z.object({ action: z.literal("remove"), index: z.number().int().min(0) }),
 ]);
+const blobList = z.array(blobSchema).max(MAX_BLOBS);
 const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), type: z.enum(featureTypes), x: coordinate, y: coordinate }),
   z.object({ action: z.literal("move"), id, x: coordinate, y: coordinate }),
@@ -22,58 +24,59 @@ const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("auto-roads"), id, autoRoads: z.boolean() }),
   z.object({ action: z.literal("remove"), id }),
   z.object({ action: z.literal("blob"), id, blob: blobEdit }),
+  z.object({ action: z.literal("blobs"), id, blobs: blobList }),
   z.object({ action: z.literal("road"), fromId: id, toId: id }),
   z.object({ action: z.literal("unroad"), id }),
   z.object({ action: z.literal("promote"), id, name: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal("restore"), feature: mapFeatureSchema }),
 ]);
 const size = z.number().positive().max(100000);
-const batchItem = z.union([
-  z.object({ placeId: id, x: coordinate, y: coordinate, parentId: id.optional() }),
-  z.object({ placeId: id, unplace: z.literal(true) }),
+/** One edit, as a request makes it or as a batch holds it. */
+const item = z.union([
   z.object({ feature: featureEdit }),
-]);
-const edits = z.union([
-  selectionSchema.extend({ feature: featureEdit }),
-  pointSchema.extend({ placeId: z.string().min(1) }),
-  pointSchema.extend({ locationId: z.string().min(1) }),
-  selectionSchema.extend({ placeId: z.string().min(1), reach: coordinate.nullable() }),
-  selectionSchema.extend({ placeId: id, settlement: settlementSettingsSchema }),
-  selectionSchema.extend({ placeId: id, autoRoads: z.boolean() }),
-  selectionSchema.extend({ placeId: id, walled: z.boolean() }),
-  selectionSchema.extend({ placeId: z.string().min(1), blob: blobEdit }),
-  selectionSchema.extend({ placeId: z.string().min(1), unplace: z.literal(true) }),
-  selectionSchema.extend({
-    settings: z.object({ seed: z.number().int().optional(), widthKm: size.optional(), heightKm: size.optional() })
+  z.object({ placeId: id, x: coordinate, y: coordinate, parentId: id.optional() }),
+  z.object({ placeId: id, reach: coordinate.nullable() }),
+  z.object({ placeId: id, settlement: settlementSettingsSchema }),
+  z.object({ placeId: id, autoRoads: z.boolean() }),
+  z.object({ placeId: id, walled: z.boolean() }),
+  z.object({ placeId: id, blob: blobEdit }),
+  z.object({ placeId: id, blobs: blobList }),
+  z.object({ placeId: id, unplace: z.literal(true), hidden: z.boolean().optional() }),
+  z.object({ placeId: id, parent: id.nullable() }),
+  z.object({
+    settings: z.object({ seed: z.number().int().nullable().optional(), widthKm: size.nullable().optional(), heightKm: size.nullable().optional() })
       .refine(({ seed, widthKm, heightKm }) => seed !== undefined || widthKm !== undefined || heightKm !== undefined),
   }),
-  selectionSchema.extend({ batch: z.array(batchItem).min(1).max(500) }),
 ]);
+type Item = z.infer<typeof item>;
+const edits = z.union([
+  z.object({ locationId: id, x: coordinate, y: coordinate, parentId: id.optional() }),
+  z.object({ batch: z.array(item).min(1).max(500) }),
+  item,
+]);
+
+function toChange(data: Item | { locationId: string; x: number; y: number; parentId?: string }): ManuscriptChange {
+  if ("feature" in data) return { kind: "feature", edit: data.feature };
+  if ("settings" in data) return { kind: "map-settings", ...data.settings };
+  if ("locationId" in data) return { kind: "location", id: data.locationId, x: data.x, y: data.y, parentId: data.parentId };
+  if ("settlement" in data) return { kind: "settlement", id: data.placeId, settings: data.settlement };
+  if ("autoRoads" in data) return { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
+  if ("walled" in data) return { kind: "district-wall", id: data.placeId, walled: data.walled };
+  if ("blobs" in data) return { kind: "blobs", id: data.placeId, blobs: data.blobs };
+  if ("blob" in data) return { kind: "blob", id: data.placeId, edit: data.blob };
+  if ("reach" in data) return { kind: "reach", id: data.placeId, reach: data.reach };
+  if ("unplace" in data) return { kind: "unplace", id: data.placeId, ...(data.hidden === undefined ? {} : { hidden: data.hidden }) };
+  if ("parent" in data) return { kind: "parent", id: data.placeId, parentId: data.parent };
+  return { kind: "place", id: data.placeId, x: data.x, y: data.y, parentId: data.parentId };
+}
 
 export async function PATCH(request: Request) {
   const denied = await requireSession();
   if (denied) return denied;
   if (!isSameOrigin(request)) return editError("Open the atlas on this computer to edit the map.", 403);
-  const edit = edits.safeParse(await request.json().catch(() => null));
-  if (!edit.success) return editError("Choose valid map coordinates, terrain reach, population (50–1,000,000), density (250–50,000 people/km²), or map settings.");
+  const body = await request.json().catch(() => null);
+  const selection = selectionSchema.safeParse(body), edit = edits.safeParse(body);
+  if (!selection.success || !edit.success) return editError("Choose valid map coordinates, terrain reach, population (50–1,000,000), density (250–50,000 people/km²), or map settings.");
   const data = edit.data;
-  let change: ManuscriptChange;
-  if ("batch" in data) {
-    change = { kind: "batch", changes: data.batch.map((item): ManuscriptChange => {
-      if ("feature" in item) return { kind: "feature", edit: item.feature };
-      if ("unplace" in item) return { kind: "unplace", id: item.placeId };
-      return { kind: "place", id: item.placeId, x: item.x, y: item.y, parentId: item.parentId };
-    }) };
-  } else if ("feature" in data) change = { kind: "feature", edit: data.feature };
-  else if ("settings" in data) change = { kind: "map-settings", ...data.settings };
-  else if ("settlement" in data) change = { kind: "settlement", id: data.placeId, settings: data.settlement };
-  else if ("autoRoads" in data) change = { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
-  else if ("walled" in data) change = { kind: "district-wall", id: data.placeId, walled: data.walled };
-  else if ("blob" in data) change = { kind: "blob", id: data.placeId, edit: data.blob };
-  else if ("reach" in data) change = { kind: "reach", id: data.placeId, reach: data.reach };
-  else if ("unplace" in data) change = { kind: "unplace", id: data.placeId };
-  else {
-    const { x, y, parentId } = data;
-    change = "placeId" in data ? { kind: "place", id: data.placeId, x, y, parentId } : { kind: "location", id: data.locationId, x, y, parentId };
-  }
-  return applyEdit(data, change);
+  return applyEdit(selection.data, "batch" in data ? { kind: "batch", changes: data.batch.map(toChange) } : toChange(data));
 }

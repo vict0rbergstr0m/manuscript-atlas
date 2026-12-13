@@ -14,10 +14,13 @@ import type { CharacterPosition, MapEditor, MapListPlace, MapModel } from "../ma
 import { PlaceAppearances, placeDescription } from "../place-details";
 import { useManuscriptEdit } from "../use-manuscript-edit";
 import { clusterKey } from "./character-clusters";
-import { MapCanvas, startFeatureDrag, startPlaceDrag, statusLabel, type Point, type Spot, type Standing } from "./map-canvas";
+import { MapCanvas, statusLabel, type CanvasApi, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
-import { selectionForDelete } from "./map-keyboard";
+import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry,
+  settingsEntry, settlementEntry, useMapHistory, wallEntry, type Entry } from "./history";
+import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
 import { SettlementControls } from "./settlement-controls";
+import { DetailCard, type BlobProps, type ReachProps, type RoadProps } from "./panel/detail-card";
 import { Panel, type PanelTab } from "./panel/panel";
 import { MapTab } from "./panel/map-tab";
 import { PlacesTab, kindChips, statusChips } from "./panel/places-tab";
@@ -25,6 +28,7 @@ import { SelectedTab } from "./panel/selected-tab";
 import { HintChip, SavePill } from "./status";
 import { ToolRail, type Tool } from "./tool-rail";
 import { TopBar } from "./top-bar";
+import { useListDrag, type Carried } from "./use-list-drag";
 
 export const defaultSeed = 1;
 export const defaultWidthKm = 400;
@@ -116,6 +120,18 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const cameFrom = useRef<PanelTab>(undefined);
   const wantSearch = useRef(false);
   const edit = useManuscriptEdit();
+  const canvasApi = useRef<CanvasApi>(null);
+  /** A place or feature waiting for a click on the map to say where it goes. */
+  const [placing, setPlacing] = useState<Carried>();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const mapHistory = useMapHistory(editor?.manuscript ?? "");
+  const nextUndo = mapHistory.history.past.at(-1), nextRedo = mapHistory.history.future.at(-1);
+  // A drag from the panel is the same as one on the map: the canvas shows the ghost, and the drop goes where it would from there.
+  const listDrag = useListDrag({
+    move: (source, x, y) => canvasApi.current?.carryTo(source.kind === "place" ? source.id : "feature:new", x, y),
+    drop: (source, x, y) => dropCarried(source, canvasApi.current?.pointAt(x, y)),
+    end: () => canvasApi.current?.endCarry(),
+  });
 
   const list = useMemo(() => {
     const at = pending?.base === places ? pending.at : undefined;
@@ -128,7 +144,8 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const input = useMemo(() => mapInput(list, featureList, seed, widthKm, heightKm), [list, seed, widthKm, heightKm, featureList]);
   const world = useMemo(() => buildWorld(input), [input]);
   // While a place with conditions is dragged, the ground that meets them is shaded.
-  const zone = useMemo(() => carrying ? allowedZone(input, carrying) : null, [input, carrying]);
+  const holding = carrying ?? (listDrag.carry?.source.kind === "place" ? listDrag.carry.source.id : placing?.kind === "place" ? placing.id : undefined);
+  const zone = useMemo(() => holding && byId.has(holding) ? allowedZone(input, holding) : null, [input, holding, byId]);
   // A place that is not a placed city, town or port has no map of its own, and the world shows instead.
   const city = useMemo(() => cityId ? buildCity(input, cityId, cityFit?.id === cityId ? cityFit.zoom : undefined) : null, [input, cityId, cityFit]);
   useEffect(() => {
@@ -247,6 +264,12 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   }, message);
   const record = (action: EditAction, message: string) => send("/edit", { action }, message);
 
+  /** What an edit that was saved is undone and redone with. */
+  const remember = (entry: Entry) => mapHistory.push(entry);
+  const stoodAt = (place: MapListPlace) => ({ x: place.x, y: place.y, hidden: place.hidden, parentId: place.parentId });
+  const ownerOf = (id: string) => ({ id, feature: featureById.has(id) });
+  const nameOfOwner = (id: string) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : "this place");
+
   /** Saves a change to the features, showing `next` until the saved project arrives. */
   async function editFeature(change: object, message: string, next?: MapFeature[]): Promise<false | { saved: true; id?: string }> {
     if (!editor || edit.busy) return false;
@@ -258,7 +281,18 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
 
   async function addFeature(type: FeatureType, point: Point) {
     const saved = await editFeature({ action: "add", type, ...point }, `Added ${featureName(type).toLowerCase()}.`);
-    if (saved && saved.id) choosePlace(saved.id);
+    if (saved && saved.id) {
+      remember(featureAddEntry({ id: saved.id, type, ...point }, featureName(type).toLowerCase()));
+      choosePlace(saved.id);
+    }
+  }
+
+  /** What was carried from the panel, or waited for a click, goes where the pointer or the click is. */
+  function dropCarried(source: Carried, point?: Point) {
+    setPlacing(undefined);
+    if (!point) return;
+    if (source.kind === "place") void dropPlace(source.id, point);
+    else if (!city && editor && !edit.busy) void addFeature(source.type as FeatureType, point);
   }
 
   async function dropPlace(id: string, point: Point) {
@@ -273,22 +307,34 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       const origin = originFeature ? { x: originFeature.x, y: originFeature.y } : originPlace ? position(originPlace) : undefined;
       if (!origin) return;
       const dx = target.x - origin.x, dy = target.y - origin.y;
-      const batch: object[] = [];
+      const batch: object[] = [], entries: Entry[] = [];
       for (const selectedId of selectedIds) {
         const place = byId.get(selectedId);
         if (place) {
           const at = position(place);
-          if (at) batch.push({ placeId: selectedId, x: Math.max(0, Math.min(100, at.x + dx)), y: Math.max(0, Math.min(100, at.y + dy)), parentId: place.parentId });
+          if (at) {
+            const x = Math.max(0, Math.min(100, at.x + dx)), y = Math.max(0, Math.min(100, at.y + dy));
+            batch.push({ placeId: selectedId, x, y });
+            entries.push(placeEntry(selectedId, place.name, stoodAt(place), { x, y }));
+          }
         }
         const feature = featureById.get(selectedId);
-        if (feature) batch.push({ feature: { action: "move", id: selectedId, x: Math.max(0, Math.min(100, feature.x + dx)), y: Math.max(0, Math.min(100, feature.y + dy)) } });
+        if (feature) {
+          const x = Math.max(0, Math.min(100, feature.x + dx)), y = Math.max(0, Math.min(100, feature.y + dy));
+          batch.push({ feature: { action: "move", id: selectedId, x, y } });
+          entries.push(moveFeatureEntry(selectedId, featureName(feature.type), { x: feature.x, y: feature.y }, { x, y }));
+        }
       }
-      if (batch.length) await send("/map-places", { batch }, `Moved ${batch.length} selected item${batch.length === 1 ? "" : "s"} together.`);
+      if (batch.length && await send("/map-places", { batch }, `Moved ${batch.length} selected item${batch.length === 1 ? "" : "s"} together.`)) {
+        remember(combine(`move of ${batch.length} selected item${batch.length === 1 ? "" : "s"}`, entries));
+      }
       return;
     }
     const feature = featureById.get(id);
     if (feature) {
-      if (!city) await editFeature({ action: "move", id, ...point }, "Feature moved.", featureList.map((entry) => entry.id === id ? { ...feature, ...point } : entry));
+      if (!city && await editFeature({ action: "move", id, ...point }, "Feature moved.", featureList.map((entry) => entry.id === id ? { ...feature, ...point } : entry))) {
+        remember(moveFeatureEntry(id, featureName(feature.type), { x: feature.x, y: feature.y }, point));
+      }
       return;
     }
     const place = byId.get(id);
@@ -324,22 +370,28 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     // Dropping outside what the text says is allowed, and says so.
     const gaps = conditionGaps(input, id, x, y);
     if (gaps.length) message += ` ${gaps.join(" ")}`;
+    const before = stoodAt(place);
     setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x, y, hidden: false } } });
     selectPlace(id);
     const saved = await send("/map-places", { placeId: id, x, y, parentId }, message);
     if (!saved) setPending(undefined);
+    else remember(placeEntry(id, place.name, before, { x, y, parentId }));
   }
 
   async function removeFromMap(id: string) {
+    const place = byId.get(id);
     setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x: undefined, y: undefined, hidden: true } } });
     if (!await send("/map-places", { placeId: id, unplace: true }, "Removed from the map.")) setPending(undefined);
+    else if (place?.x !== undefined && place.y !== undefined) remember(removalEntry(id, place.name, { x: place.x, y: place.y }));
   }
 
   async function pinPlace(id: string) {
     const place = byId.get(id), at = position(place);
     if (!editor || edit.busy || !place || !at) return;
+    const before = stoodAt(place);
     setPending({ base: places, at: { ...(pending?.base === places ? pending.at : {}), [id]: { x: at.x, y: at.y } } });
-    if (!await send("/map-places", { placeId: id, x: at.x, y: at.y, parentId: place.parentId }, "Pinned suggested spot.")) setPending(undefined);
+    if (!await send("/map-places", { placeId: id, x: at.x, y: at.y }, "Pinned suggested spot.")) setPending(undefined);
+    else remember(placeEntry(id, place.name, before, at, `pin of ${place.name}`));
   }
 
   async function pinSuggested(only?: Set<string>) {
@@ -348,9 +400,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!editor || edit.busy || !ids.length) return;
     const at = pending?.base === places ? pending.at : {};
     const overrides = Object.fromEntries(ids.map((id) => [id, spots[id]]));
+    const entries = ids.map((id) => placeEntry(id, byId.get(id)!.name, stoodAt(byId.get(id)!), spots[id]));
     setPending({ base: places, at: { ...at, ...overrides } });
-    const batch = ids.map((id) => ({ placeId: id, ...spots[id], parentId: byId.get(id)?.parentId }));
+    const batch = ids.map((id) => ({ placeId: id, ...spots[id] }));
     if (!await send("/map-places", { batch }, `Pinned ${ids.length} suggested spot${ids.length === 1 ? "" : "s"}.`)) setPending(undefined);
+    else remember(combine(`pin of ${ids.length} suggested spot${ids.length === 1 ? "" : "s"}`, entries));
   }
 
   async function removeSelected(ids: Set<string> = selectedIds) {
@@ -374,13 +428,21 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       `${featureIds.length} unnamed feature${featureIds.length === 1 ? "" : "s"}`,
       `${roadIds.length} road${roadIds.length === 1 ? "" : "s"}`,
     ].join(", ");
-    if (!window.confirm(`Remove ${counts} from the map?`)) return;
+    // A few can be put back with Undo; a lot deserves a question first.
+    if (ids.size > 5 && !window.confirm(`Remove ${counts} from the map? You can undo it.`)) return;
     const batch = [
       ...roadIds.map((id) => ({ feature: { action: "unroad" as const, id } })),
       ...placeIds.map((placeId) => ({ placeId, unplace: true as const })),
       ...featureIds.map((id) => ({ feature: { action: "remove" as const, id } })),
     ];
+    const stored = (id: string) => featureList.find((entry) => entry.id === id)!;
+    const removing = {
+      roads: roadIds.map(stored), features: featureIds.map(stored),
+      places: placeIds.map((id) => ({ id, ...stoodAt(byId.get(id)!) })),
+      attached: featureList.filter((entry) => entry.type === "road" && (featureIds.includes(entry.fromId) || featureIds.includes(entry.toId))),
+    };
     if (await send("/map-places", { batch }, `Removed ${counts}.`)) {
+      remember(removeManyEntry(`removal of ${ids.size} item${ids.size === 1 ? "" : "s"}`, removing));
       setSelectedIds(new Set());
       if (placeId && ids.has(placeId)) selectPlace(undefined);
       if (roadId && ids.has(roadId)) selectRoad(undefined);
@@ -388,61 +450,72 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   }
 
   async function saveReach(id: string, reach: number | null) {
-    const feature = featureById.get(id);
+    const feature = featureById.get(id), place = byId.get(id), before = (feature ?? place)?.reach;
+    if (reach === before || (reach === null && before === undefined)) return setReachDraft(undefined);
+    let saved: unknown;
     if (feature) {
       const { reach: _, ...rest } = feature;
-      await editFeature({ action: "reach", id, reach }, "Reach saved.", featureList.map((entry) => entry.id === id ? { ...rest, ...(reach === null ? {} : { reach }) } : entry));
+      saved = await editFeature({ action: "reach", id, reach }, "Reach saved.", featureList.map((entry) => entry.id === id ? { ...rest, ...(reach === null ? {} : { reach }) } : entry));
       setReachDraft(undefined);
-      return;
+    } else {
+      const at = pending?.base === places ? pending.at : {};
+      setPending({ base: places, at: { ...at, [id]: { ...at[id], reach: reach ?? undefined } } });
+      saved = await send("/map-places", { placeId: id, reach }, "Reach saved.");
+      setReachDraft(undefined);
+      if (!saved) setPending(undefined);
     }
-
-    const at = pending?.base === places ? pending.at : {};
-    setPending({ base: places, at: { ...at, [id]: { ...at[id], reach: reach ?? undefined } } });
-    const saved = await send("/map-places", { placeId: id, reach }, "Reach saved.");
-    setReachDraft(undefined);
-    if (!saved) setPending(undefined);
+    if (saved) remember(reachEntry(ownerOf(id), nameOfOwner(id), before, reach));
   }
 
   async function saveSettlement(id: string, settings: SettlementSettings) {
     if (!editor || edit.busy) return false;
-    const feature = featureById.get(id);
-    if (feature) return Boolean(await editFeature({ action: "settlement", id, settings }, "Population and density saved.",
-      featureList.map((entry) => entry.id === id ? { ...feature, ...settings } : entry)));
-    return Boolean(await send("/map-places", { placeId: id, settlement: settings }, "Population and density saved."));
+    const feature = featureById.get(id), owner = feature ?? byId.get(id), before = { population: owner?.population, density: owner?.density };
+    const saved = feature ? await editFeature({ action: "settlement", id, settings }, "Population and density saved.",
+      featureList.map((entry) => entry.id === id ? { ...feature, ...settings } : entry))
+      : await send("/map-places", { placeId: id, settlement: settings }, "Population and density saved.");
+    if (saved) remember(settlementEntry(ownerOf(id), nameOfOwner(id), before, settings));
+    return Boolean(saved);
   }
 
   async function saveAutomaticRoads(id: string, autoRoads: boolean) {
     if (!editor || edit.busy) return;
     const message = autoRoads ? "Automatic roads enabled." : "Automatic roads disabled. You can still draw roads here.";
-    const feature = featureById.get(id);
+    const feature = featureById.get(id), before = (feature ?? byId.get(id))?.autoRoads;
+    let saved: unknown;
     if (feature) {
-      await editFeature({ action: "auto-roads", id, autoRoads }, message, featureList.map((entry) => entry.id === id ? { ...feature, autoRoads } : entry));
+      saved = await editFeature({ action: "auto-roads", id, autoRoads }, message, featureList.map((entry) => entry.id === id ? { ...feature, autoRoads } : entry));
     } else {
       const at = pending?.base === places ? pending.at : {};
       setPending({ base: places, at: { ...at, [id]: { ...at[id], autoRoads } } });
-      if (!await send("/map-places", { placeId: id, autoRoads }, message)) setPending(undefined);
+      saved = await send("/map-places", { placeId: id, autoRoads }, message);
+      if (!saved) setPending(undefined);
     }
+    if (saved) remember(autoRoadsEntry(ownerOf(id), nameOfOwner(id), before, autoRoads));
   }
 
   async function saveDistrictWall(id: string, walled: boolean) {
     if (!editor || edit.busy) return;
-    const at = pending?.base === places ? pending.at : {};
+    const before = byId.get(id)?.walled, at = pending?.base === places ? pending.at : {};
     setPending({ base: places, at: { ...at, [id]: { ...at[id], walled } } });
     if (!await send("/map-places", { placeId: id, walled }, walled ? "District wall added." : "District wall removed.")) setPending(undefined);
+    else remember(wallEntry(id, nameOfOwner(id), before, walled));
   }
 
   /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
-  async function editBlob(id: string, change: object, next: MapBlob[], message: string) {
+  async function editBlob(id: string, change: object, next: MapBlob[], message: string, label: string) {
     if (!editor || edit.busy) return;
-    const feature = featureById.get(id);
+    const feature = featureById.get(id), before = (feature ?? byId.get(id))?.blobs ?? [];
+    let saved: unknown;
     if (feature) {
       const { blobs: _, ...rest } = feature;
-      await editFeature({ action: "blob", id, blob: change }, message, featureList.map((entry) => entry.id === id ? { ...rest, ...(next.length ? { blobs: next } : {}) } : entry));
+      saved = await editFeature({ action: "blob", id, blob: change }, message, featureList.map((entry) => entry.id === id ? { ...rest, ...(next.length ? { blobs: next } : {}) } : entry));
     } else {
       const at = pending?.base === places ? pending.at : {};
       setPending({ base: places, at: { ...at, [id]: { ...at[id], blobs: next } } });
-      if (!await send("/map-places", { placeId: id, blob: change }, message)) setPending(undefined);
+      saved = await send("/map-places", { placeId: id, blob: change }, message);
+      if (!saved) setPending(undefined);
     }
+    if (saved) remember(blobsEntry(ownerOf(id), nameOfOwner(id), label, before, next));
     setBlobDraft(undefined);
   }
 
@@ -455,47 +528,71 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const reach = Math.min(24, last?.reach ?? settlementReach ?? (terrainType ? owner.reach ?? defaultReach[owner.type as keyof typeof defaultReach] : territoryTypes.includes(owner.type) ? 6 : 3));
     const from = last ?? { x: owner.x, y: owner.y }, round = (value: number) => +Math.max(0, Math.min(100, value)).toFixed(8);
     const x = round(from.x + reach * 1.2 > 100 ? from.x - reach * 1.2 : from.x + reach * 1.2), y = round(from.y);
-    void editBlob(owner.id, { action: "add", x, y, reach }, [...blobs, { x, y, reach }], "Blob added.");
+    void editBlob(owner.id, { action: "add", x, y, reach }, [...blobs, { x, y, reach }], "Blob added.", "adding a blob");
   }
 
   function moveBlob(index: number, point: Point) {
     const owner = selectedFeature ?? selectedPlace, blobs = owner?.blobs;
     if (!owner || !blobs?.[index]) return;
     const [x, y] = (city ? toWorld(city, point.x, point.y) : [point.x, point.y]).map((value) => +Math.max(0, Math.min(100, value)).toFixed(8));
-    void editBlob(owner.id, { action: "move", index, x, y }, blobs.map((blob, at) => at === index ? { ...blob, x, y } : blob), "Blob moved.");
+    void editBlob(owner.id, { action: "move", index, x, y }, blobs.map((blob, at) => at === index ? { ...blob, x, y } : blob), "Blob moved.", "moving a blob");
   }
 
   function sizeBlob(index: number, reach: number) {
     const owner = selectedFeature ?? selectedPlace, blobs = owner?.blobs;
     if (!owner || !blobs?.[index]) return;
-    void editBlob(owner.id, { action: "reach", index, reach }, blobs.map((blob, at) => at === index ? { ...blob, reach } : blob), "Blob size saved.");
+    if (blobs[index].reach === reach) return setBlobDraft(undefined);
+    void editBlob(owner.id, { action: "reach", index, reach }, blobs.map((blob, at) => at === index ? { ...blob, reach } : blob), "Blob size saved.", "resizing a blob");
   }
 
   function removeBlob(index: number) {
     const owner = selectedFeature ?? selectedPlace;
-    if (owner?.blobs?.[index]) void editBlob(owner.id, { action: "remove", index }, owner.blobs.filter((_, at) => at !== index), "Blob removed.");
+    if (owner?.blobs?.[index]) void editBlob(owner.id, { action: "remove", index }, owner.blobs.filter((_, at) => at !== index), "Blob removed.", "removing a blob");
   }
 
   async function removeFeature(id: string) {
+    const feature = featureList.find((entry) => entry.id === id);
+    const attached = featureList.filter((entry) => entry.type === "road" && (entry.fromId === id || entry.toId === id));
     const saved = await editFeature({ action: "remove", id }, "Feature removed.",
       featureList.filter((entry) => entry.id !== id && (entry.type !== "road" || (entry.fromId !== id && entry.toId !== id))));
-    if (saved) selectPlace(undefined);
+    if (saved) {
+      if (feature) remember(featureRemoveEntry(feature, featureName((feature as Exclude<MapFeature, { type: "road" }>).type), attached));
+      selectPlace(undefined);
+    }
   }
 
   async function removeRoad(id: string) {
+    const road = featureList.find((entry) => entry.id === id);
     const saved = await editFeature({ action: "unroad", id }, "Road removed.", featureList.filter((entry) => entry.id !== id));
-    if (saved) selectRoad(undefined);
+    if (saved) {
+      if (road) remember(roadRemoveEntry(road));
+      selectRoad(undefined);
+    }
   }
 
   async function makeLocation(event: FormEvent) {
     event.preventDefault();
     const name = promoting?.name.trim();
     if (!promoting || !name) return;
-    const saved = await editFeature({ action: "promote", id: promoting.id, name }, `${name} is now a location.`);
+    const saved = await editFeature({ action: "promote", id: promoting.id, name }, `${name} is now a location. Undo and redo start over.`);
     if (saved) {
+      // The feature is gone and a location has taken its place under a new ID, which what came before cannot find.
+      mapHistory.clear();
       setPromoting(undefined);
       if (saved.id) selectPlace(saved.id);
     }
+  }
+
+  /** Undo and redo send what the edit stored, as one save. If that fails, the project changed in the meantime, and the history cannot be trusted. */
+  async function step(direction: "undo" | "redo") {
+    if (!editor || edit.busy) return;
+    const entry = direction === "undo" ? nextUndo : nextRedo;
+    if (!entry) return;
+    setPlacing(undefined);
+    if (await send("/map-places", asRequest(direction === "undo" ? entry.undo : entry.redo), `${direction === "undo" ? "Undid" : "Redid"} ${entry.label}.`)) {
+      if (direction === "undo") mapHistory.undone(); else mapHistory.redone();
+      setSelectedIds(new Set());
+    } else mapHistory.clear();
   }
 
   function toggleRoadMode(on: boolean) {
@@ -522,8 +619,12 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (!canRouteRoad(input, from, id)) {
       return edit.setNotice({ text: `No land route between ${nameOf(from)} and ${nameOf(id)}. Choose two places connected by land.`, error: true });
     }
-    const saved = await editFeature({ action: "road", fromId: roadEnd(from), toId: roadEnd(id) }, `Road added from ${nameOf(from)} to ${nameOf(id)}.`);
-    if (saved && saved.id) selectRoad(saved.id);
+    const fromId = roadEnd(from)!, toId = roadEnd(id)!;
+    const saved = await editFeature({ action: "road", fromId, toId }, `Road added from ${nameOf(from)} to ${nameOf(id)}.`);
+    if (saved && saved.id) {
+      remember(roadAddEntry({ id: saved.id, type: "road", fromId, toId }));
+      selectRoad(saved.id);
+    }
   }
 
   async function addLocation(event: FormEvent) {
@@ -545,7 +646,17 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (height !== undefined) settings.heightKm = Number(height);
     const sizes = Object.values(settings);
     if (!editor || edit.busy || !sizes.length || !sizes.every((km) => Number.isFinite(km) && km > 0 && km <= 100000)) return;
-    if (await send("/map-places", { settings }, "Map size saved.")) { setWidth(undefined); setHeight(undefined); }
+    if (await send("/map-places", { settings }, "Map size saved.")) {
+      // A size that was never stored goes back to not being stored.
+      remember(settingsEntry("map size", { widthKm: widthKm === defaultWidthKm ? null : widthKm, heightKm: heightKm ?? null }, settings));
+      setWidth(undefined);
+      setHeight(undefined);
+    }
+  }
+  async function newNoise() {
+    if (!editor || edit.busy || !window.confirm("Make new terrain noise? The coastlines and land shapes change. You can undo it.")) return;
+    const settings = { seed: Math.floor(Math.random() * 1_000_000) + 1 };
+    if (await send("/map-places", { settings }, "New terrain noise saved.")) remember(settingsEntry("new terrain noise", { seed: seed === defaultSeed ? null : seed }, settings));
   }
   const heightNow = heightKm ?? Math.round(widthKm * defaultHeightRatio * 100) / 100;
   const sizeValid = [width, height].every((km) => km === undefined || (Number(km) > 0 && Number(km) <= 100000)) && (width !== undefined || height !== undefined);
@@ -628,32 +739,68 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (at) setFocus({ ...at, at: Date.now() });
   }
 
-  // "/" jumps to the search; Esc leaves road mode, then clears the search.
+  // The keys of the map work wherever the focus is, except in a text field; Esc cancels what waits for a click, leaves road mode, then clears the search.
   useEffect(() => {
     function keys(event: KeyboardEvent) {
-      const target = event.target instanceof Element ? event.target : null, typing = target?.closest("input, textarea, select, [contenteditable]");
-      if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        event.preventDefault();
-        focusSearch();
-      } else if (event.key === "Backspace" && cityId && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !target?.closest("button, a")) {
-        event.preventDefault();
-        router.push(worldHref);
-      } else if (event.key === "Delete") {
-        const ids = selectionForDelete(event, Boolean(typing), Boolean(editor) && !edit.busy && !roadMode, selectedIds, selectedSpot?.id, roadId);
+      const target = event.target instanceof Element ? event.target : null, typing = inTextField(target);
+      if (event.key === "Delete") {
+        const ids = selectionForDelete(event, typing, Boolean(editor) && !edit.busy && !roadMode, selectedIds, selectedSpot?.id, roadId);
         if (!ids) return;
         event.preventDefault();
         void removeSelected(ids);
-      } else if (event.key === "Escape") {
-        if (selectedIds.size) { setSelectedIds(new Set()); setSelectionMode(false); }
+        return;
+      }
+      if (event.key === "Escape") {
+        if (placing) setPlacing(undefined);
+        else if (selectedIds.size) { setSelectedIds(new Set()); setSelectionMode(false); }
         else if (roadMode) { setRoadMode(false); setRoadFrom(undefined); edit.setNotice(undefined); }
         else if (query || chips.length) { setQuery(""); setChips([]); }
         else return;
         if (target === search.current) search.current?.blur();
+        return;
       }
+      // The panel and the sliders keep the arrow keys to scroll and to slide.
+      const shortcut = shortcutFor(event, typing, Boolean(target?.closest(".map-panel, input, select")));
+      if (!shortcut || (event.repeat && !/^(zoom|pan)/.test(shortcut))) return;
+      const view = canvasApi.current, editing = Boolean(editor);
+      if (shortcut === "back") {
+        if (!cityId || target?.closest("button, a")) return;
+        router.push(worldHref);
+      } else if (shortcut === "undo" || shortcut === "redo") {
+        if (!editing) return;
+        void step(shortcut);
+      } else if (shortcut === "select" || shortcut === "box" || shortcut === "road") {
+        if (!editing || edit.busy || (shortcut === "road" && city)) return;
+        chooseTool(shortcut);
+      } else if (shortcut === "search") focusSearch();
+      else if (shortcut === "help") setHelpOpen((open) => !open);
+      else if (!view) return;
+      else if (shortcut === "zoom-in") view.zoomBy(1.5);
+      else if (shortcut === "zoom-out") view.zoomBy(1 / 1.5);
+      else if (shortcut === "reset") view.reset();
+      else if (shortcut === "pan-left") view.pan(40, 0);
+      else if (shortcut === "pan-right") view.pan(-40, 0);
+      else if (shortcut === "pan-up") view.pan(0, 40);
+      else view.pan(0, -40);
+      event.preventDefault();
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
+  // What an undo, a redo or another tab took off the map cannot stay selected.
+  useEffect(() => {
+    if (placeId && !byId.has(placeId) && !featureById.has(placeId)) selectPlace(undefined);
+    if (roadId && !world.roads.some((entry) => entry.roadId === roadId)) selectRoad(undefined);
+  }, [placeId, roadId, byId, featureById, world]);
+  /** A click on a Place button or a tile of the tray: the next click on the map puts it there. A second click cancels. */
+  function armPlacing(source: Carried) {
+    if (!editor || edit.busy) return;
+    if (JSON.stringify(placing) === JSON.stringify(source)) return setPlacing(undefined);
+    if (roadMode) toggleRoadMode(false);
+    setSelectionMode(false);
+    setPlacing(source);
+    edit.setNotice(undefined);
+  }
 
   // Terrain, territories and settlements can carry extra blobs: on the world map, or in the city's own view for that city.
   const ownerType = selectedPlace?.type ?? selectedFeature?.type, owner = selectedFeature ?? selectedPlace;
@@ -665,42 +812,23 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     const [x, y] = city ? toCity(city, blob.x, blob.y) : [blob.x, blob.y];
     return { x, y, r: blobNow(index) * 10 * (city?.zoom ?? 1) };
   });
-  const blobControls = blobbable && (
-    <div className="map-blobs">
-      {isSizedSettlement(ownerType) && <p className="muted small">Blobs guide the shape; population and density set the total area.</p>}
-      <div className="map-edit-buttons">
-        <button type="button" className="map-control" disabled={edit.busy || blobs.length >= 16} onClick={addBlob}>Add blob</button>
-      </div>
-      {blobs.length > 0 && (
-        <ul className="map-blob-list" role="list">
-          {blobs.map((_, index) => (
-            <li key={index}>
-              <label>Blob {index + 2}: {Number(blobNow(index).toPrecision(3))}% of the width
-                <input type="range" min={guideReach ? Math.min(blobNow(index), Math.max(0.000001, guideReach / 10)) : Math.min(0.5, blobNow(index))}
-                  max={guideReach ? Math.min(24, Math.max(blobNow(index), guideReach * 4)) : 24} step={guideReach ? "any" : "0.5"} value={blobNow(index)} disabled={edit.busy}
-                  onChange={(event) => setBlobDraft({ id: owner!.id, index, value: Number(event.currentTarget.value) })}
-                  onPointerUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)}
-                  onKeyUp={() => blobDraft && sizeBlob(blobDraft.index, blobDraft.value)} />
-              </label>
-              <button type="button" className="map-control" disabled={edit.busy} onClick={() => removeBlob(index)}>Remove</button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
+  const blobProps: BlobProps | undefined = blobbable && owner && ownerType ? {
+    sizes: blobs.map((_, index) => blobNow(index)), disabled: edit.busy, max: 16, guide: guideReach, settlement: isSizedSettlement(ownerType),
+    onAdd: addBlob, onDraft: (index, value) => setBlobDraft({ id: owner.id, index, value }),
+    onSave: () => blobDraft && sizeBlob(blobDraft.index, blobDraft.value), onRemove: removeBlob,
+  } : undefined;
 
   const canOpen = Boolean(selectedSpot && selectedPlace?.type && openable.includes(selectedPlace.type) && selectedPlace.id !== cityId);
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
-    reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={setCarrying}
+    reachDraft={reachDraft?.id === placeId ? reachDraft?.value : undefined} zone={zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     selectedIds={selectedIds} selectionMode={selectionMode}
     onToggleSelection={toggleSelection} onSelectionBox={selectBox}
     onSelectCharacter={chooseCharacter} onSelectPlace={choosePlace} onSelectRoad={chooseRoad} onPickRoadEnd={pickRoadEnd}
     blobs={blobSpots} onMoveBlob={moveBlob}
-    onOpenPlace={openCity} onDropPlace={dropPlace} onDropFeature={addFeature} />;
+    onOpenPlace={openCity} onDropPlace={dropPlace} api={canvasApi} placing={Boolean(placing)} onPlaceAt={(point) => placing && dropCarried(placing, point)} />;
 
   const details = selectedPlace && model.placeDetails[selectedPlace.id];
   const parent = selectedPlace?.parentId ? byId.get(selectedPlace.parentId) : undefined;
@@ -711,64 +839,43 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const log = city ? city.log : world.log;
   const reachOwner = selectedPlace ?? selectedFeature, reachType = selectedPlace?.type ?? selectedFeature?.type;
   const reachNow = reachOwner && (reachDraft?.id === reachOwner.id ? reachDraft.value : reachOwner.reach ?? defaultReach[reachType as keyof typeof defaultReach]);
+  const reachProps: ReachProps | undefined = editor && terrain && reachOwner && reachNow !== undefined && reachOwner.x !== undefined ? {
+    value: reachNow, disabled: edit.busy, onDraft: (value) => setReachDraft({ id: reachOwner.id, value }),
+    onSave: () => reachDraft && void saveReach(reachDraft.id, reachDraft.value),
+    onDefault: reachOwner.reach !== undefined ? () => void saveReach(reachOwner.id, null) : undefined,
+  } : undefined;
   const settlementControls = owner && isSizedSettlement(owner.type) && <SettlementControls
     key={`${owner.id}:${owner.type}:${owner.population}:${owner.density}`} type={owner.type} values={owner} stats={world.settlements[owner.id]}
     unnamed={featureById.has(owner.id)}
     disabled={edit.busy} onSave={editor ? (settings) => saveSettlement(owner.id, settings) : undefined} />;
-  const roadControls = owner && isRoadEndpoint(owner.type) && <div className="map-road-control">
-    <label><input type="checkbox" checked={owner.autoRoads !== false} disabled={!editor || edit.busy}
-      onChange={(event) => void saveAutomaticRoads(owner.id, event.currentTarget.checked)} />Automatic roads</label>
-    <p className="muted small">Switch off to leave this place out of generated world-map connections. Manual roads and roads passing nearby are still allowed.</p>
-  </div>;
-  const wallControls = owner?.type === "district" && !featureById.has(owner.id) && <div className="map-road-control">
-    <label><input type="checkbox" checked={owner.walled === true} disabled={!editor || edit.busy}
-      onChange={(event) => void saveDistrictWall(owner.id, event.currentTarget.checked)} />Has its own wall</label>
-    <p className="muted small">Draws a wall around this district inside the city wall, with gates where main streets cross it. Visible in the city view.</p>
-  </div>;
-  const crossroadsHelp = owner?.type === "crossroads" && <p className="muted small">Roads prefer to pass through this junction when the terrain-cost detour is at most 35%. Drag it to guide nearby routes, or connect it manually. It does not create land or force a road.</p>;
+  const roadProps: RoadProps | undefined = owner ? {
+    disabled: !editor || edit.busy,
+    autoRoads: isRoadEndpoint(owner.type) ? { checked: owner.autoRoads !== false, onChange: (on) => void saveAutomaticRoads(owner.id, on) } : undefined,
+    wall: owner.type === "district" && !featureById.has(owner.id) ? { checked: owner.walled === true, onChange: (on) => void saveDistrictWall(owner.id, on) } : undefined,
+    crossroads: owner.type === "crossroads",
+  } : undefined;
 
   const selectedCard = (
     <>
     {selectedFeature ? (
-      <section className="panel map-place-card" id="map-place-card" aria-label="Selected unnamed feature">
-        <header>
-          <h3>{featureName(selectedFeature.type)}</h3>
+      <DetailCard selectionKey={selectedFeature.id} label="Selected unnamed feature" title={featureName(selectedFeature.type)}
+        basics={<>
           <p className="muted">Not part of the story: it shapes the map, has no label and is not in the Locations list.</p>
-        </header>
-        {editor && terrain && reachNow !== undefined && (
-          <label className="map-card-fields">Reach: {reachNow}% of the width
-            <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}
-              onChange={(event) => setReachDraft({ id: selectedFeature.id, value: Number(event.currentTarget.value) })}
-              onPointerUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)}
-              onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
-          </label>
-        )}
-        {blobControls}
-        {settlementControls}
-        {roadControls}
-        {wallControls}
-        {crossroadsHelp}
-        {editor && (
-          <div className="map-edit-buttons">
-            <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button>
-            {editor.records && <button type="button" className="map-control" disabled={edit.busy} onClick={() => setPromoting({ id: selectedFeature.id, name: "" })}>Make it a location</button>}
-            {terrain && selectedFeature.reach !== undefined && (
-              <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedFeature.id, null)}>Default reach</button>
-            )}
-          </div>
-        )}
-        {editor?.records && promoting?.id === selectedFeature.id && (
-          <form className="map-form" onSubmit={makeLocation}>
-            <label>Name of the new location
-              <input value={promoting.name} required autoFocus disabled={edit.busy} onChange={(event) => setPromoting({ id: promoting.id, name: event.currentTarget.value })} />
-            </label>
-            <div className="map-edit-buttons">
-              <button type="submit" disabled={edit.busy || !promoting.name.trim()}>Create location</button>
-              <button type="button" className="map-control" onClick={() => setPromoting(undefined)}>Cancel</button>
-            </div>
-          </form>
-        )}
-      </section>
+          {editor?.records && <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => setPromoting({ id: selectedFeature.id, name: "" })}>Make it a location</button></div>}
+          {editor?.records && promoting?.id === selectedFeature.id && (
+            <form className="map-form" onSubmit={makeLocation}>
+              <label>Name of the new location
+                <input value={promoting.name} required autoFocus disabled={edit.busy} onChange={(event) => setPromoting({ id: promoting.id, name: event.currentTarget.value })} />
+              </label>
+              <div className="map-edit-buttons">
+                <button type="submit" disabled={edit.busy || !promoting.name.trim()}>Create location</button>
+                <button type="button" className="map-control" onClick={() => setPromoting(undefined)}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </>}
+        reach={reachProps} blobs={blobProps} settlement={settlementControls || undefined} roads={roadProps}
+        actions={editor && <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFeature(selectedFeature.id)}>Remove</button></div>} />
     ) : road ? (
       <section className="panel map-place-card" id="map-place-card" aria-label="Selected road">
         <header>
@@ -778,63 +885,45 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
         {editor && <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeRoad(roadId!)}>Remove</button></div>}
       </section>
     ) : selectedPlace ? (
-      <section className="panel map-place-card" id="map-place-card" aria-label="Selected location">
-        <>
-          <header>
-            <h3><Link href={selectedPlace.href}>{selectedPlace.name}</Link></h3>
-            <p className="muted">
-              {selectedPlace.type ? placeTypeLabels[selectedPlace.type] : "Needs a type"}
-              {parent && <> · Inside <Link href={parent.href}>{parent.name}</Link></>}
-              {selectedPlace.type && <> · {statusText[status(selectedPlace)]}</>}
-            </p>
-            {description && <p className="place-description">{description}</p>}
-          </header>
+      <DetailCard selectionKey={selectedPlace.id} label="Selected location" title={<Link href={selectedPlace.href}>{selectedPlace.name}</Link>}
+        openCityHref={canOpen ? cityHref(selectedPlace.id) : undefined}
+        basics={<>
+          <p className="muted">
+            {selectedPlace.type ? placeTypeLabels[selectedPlace.type] : "Needs a type"}
+            {parent && <> · Inside <Link href={parent.href}>{parent.name}</Link></>}
+            {selectedPlace.type && <> · {statusText[status(selectedPlace)]}</>}
+          </p>
+          {description && <p className="place-description">{description}</p>}
           {selectedPlace.type && territoryTypes.includes(selectedPlace.type) && !city && (
             <p className="muted">{territory
               ? `${Math.round(territory.area * (widthKm / 1000) ** 2).toLocaleString("en-US")} km² · ${territory.members} ${territory.members === 1 ? "settlement" : "settlements"}`
               : "No land yet. Place a city, town, village, port or castle inside it."}</p>
           )}
-          {editor && terrain && selectedPlace.x !== undefined && (
-            <label className="map-card-fields">Reach: {reachNow}% of the width
-              <input type="range" min="1" max="50" step="0.5" value={reachNow} disabled={edit.busy}
-                onChange={(event) => setReachDraft({ id: selectedPlace.id, value: Number(event.currentTarget.value) })}
-                onPointerUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)}
-                onKeyUp={() => reachDraft && void saveReach(reachDraft.id, reachDraft.value)} />
-            </label>
-          )}
-          {blobControls}
-          {settlementControls}
-          {roadControls}
-          {wallControls}
-          {crossroadsHelp}
-          {selectedPlace.conditions && selectedPlace.conditions.length > 0 && (
-            <ul className="map-conditions" role="list" aria-label="Conditions from the text">
-              {selectedPlace.conditions.map((condition, index) => {
-                const check = world.conditionChecks.find((entry) => entry.placeId === selectedPlace.id && entry.index === index);
-                return (
-                  <li key={index} data-ok={check?.ok ?? undefined}>
-                    <span aria-label={check?.ok ? "Met" : check?.ok === false ? "Not met" : "Not measured"}>{check?.ok ? "✓" : check?.ok === false ? "⚠" : "–"}</span>
-                    <span>{describeCondition(condition, nameOf(condition.to))}</span>
-                    {check?.ok !== true && check && <small className="muted">{check.text}</small>}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {chapters && <PlaceAppearances chapters={chapters} />}
+        </>}
+        reach={reachProps} blobs={blobProps} settlement={settlementControls || undefined} roads={roadProps}
+        conditions={selectedPlace.conditions && selectedPlace.conditions.length > 0 ? (
+          <ul className="map-conditions" role="list" aria-label="Conditions from the text">
+            {selectedPlace.conditions.map((condition, index) => {
+              const check = world.conditionChecks.find((entry) => entry.placeId === selectedPlace.id && entry.index === index);
+              return (
+                <li key={index} data-ok={check?.ok ?? undefined}>
+                  <span aria-label={check?.ok ? "Met" : check?.ok === false ? "Not met" : "Not measured"}>{check?.ok ? "✓" : check?.ok === false ? "⚠" : "–"}</span>
+                  <span>{describeCondition(condition, nameOf(condition.to))}</span>
+                  {check?.ok !== true && check && <small className="muted">{check.text}</small>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : undefined}
+        appearances={chapters && chapters.length > 0 ? <PlaceAppearances chapters={chapters} /> : undefined}
+        actions={<>
           {editor && status(selectedPlace) === "auto" && (
             <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void pinPlace(selectedPlace.id)}>Pin here</button></div>
           )}
           {editor && selectedPlace.x !== undefined && selectedPlace.id !== cityId && (
-            <div className="map-edit-buttons">
-              <button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFromMap(selectedPlace.id)}>Remove from map</button>
-              {editor && terrain && selectedPlace.reach !== undefined && (
-                <button type="button" className="map-control" disabled={edit.busy} onClick={() => void saveReach(selectedPlace.id, null)}>Default reach</button>
-              )}
-            </div>
+            <div className="map-edit-buttons"><button type="button" className="map-control" disabled={edit.busy} onClick={() => void removeFromMap(selectedPlace.id)}>Remove from map</button></div>
           )}
-        </>
-      </section>
+        </>} />
     ) : (
       <section className="panel map-character-card" id="map-character-card" aria-label="Selected character" aria-live="polite">
         {selectedCharacter ? <CharacterDetail character={selectedCharacter} placeName={selectedCharacter.placeName} />
@@ -926,22 +1015,25 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     </>
   );
 
-  const carryHint = carrying && zone && !city
-    ? `${byId.get(carrying)?.name}: the shaded ground meets what the text says about it.${zone.cells === 0 ? " No ground meets all of it." : ""} You can still drop it elsewhere.` : undefined;
-  const hint = carryHint ?? (edit.notice && !edit.notice.error ? edit.notice.text : undefined);
+  const carryHint = holding && zone && !city
+    ? `${byId.get(holding)?.name}: the shaded ground meets what the text says about it.${zone.cells === 0 ? " No ground meets all of it." : ""} You can still drop it elsewhere.` : undefined;
+  const placingHint = placing ? `Click the map to place ${placing.label} · Esc to cancel${zone && !city ? ". The shaded ground meets what the text says about it." : ""}` : undefined;
+  const hint = placingHint ?? carryHint ?? (edit.notice && !edit.notice.error ? edit.notice.text : undefined);
 
   return (
     <div className="map-view">
       <MapDefs />
+      {listDrag.carry && <div className="map-drag-chip" style={{ left: listDrag.carry.x, top: listDrag.carry.y }} aria-hidden="true">{listDrag.carry.source.label}</div>}
       <TopBar frames={model.frames} index={index} onChapter={setChapter} city={city && cityPlace ? cityPlace.name : undefined} worldHref={worldHref}
-        openCityHref={canOpen && selectedPlace ? cityHref(selectedPlace.id) : undefined} panelOpen={panelOpen} onPanel={() => togglePanel(!panelOpen)}>
+        panelOpen={panelOpen} onPanel={() => togglePanel(!panelOpen)} editing={Boolean(editor)} busy={edit.busy}
+        undo={nextUndo?.label} redo={nextRedo?.label} onUndo={() => void step("undo")} onRedo={() => void step("redo")} helpOpen={helpOpen} onHelp={setHelpOpen}>
         <SavePill busy={edit.busy} notice={edit.notice} onReload={edit.reload} />
       </TopBar>
       <div className="map-body" data-panel={panelOpen ? "open" : "closed"}>
         <div className="map-stage">
           {canvas}
           {editor && <ToolRail tool={roadMode ? "road" : selectionMode ? "box" : "select"} onTool={chooseTool} road={!city} disabled={edit.busy} />}
-          <HintChip text={hint} temporary={!carryHint && edit.notice?.saved} />
+          <HintChip text={hint} temporary={!placingHint && !carryHint && edit.notice?.saved} />
         </div>
         <Panel tab={tab} onTab={chooseTab} open={panelOpen} onOpen={togglePanel} slides={slides} selected={Boolean(picked)}>{{
           places: <PlacesTab inCity={Boolean(city)} cityName={cityPlace?.name} depthBase={cityPlace?.depth ?? 0} editing={Boolean(editor)} records={Boolean(editor?.records)} busy={edit.busy}
@@ -953,14 +1045,14 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
             }}
             selectedId={placeId} status={status} statusText={statusText}
             locked={(place) => Boolean(city && place.type && !joiners.includes(place.type))}
-            onPick={pickFromList} onDragStart={(event, id) => { startPlaceDrag(event, id); setCarrying(id); }} onDragEnd={() => setCarrying(undefined)}
+            onPick={pickFromList} onGrab={listDrag.start} armed={placing} onArm={armPlacing}
             onType={(place, type) => void record({ type: "set", key: `place:${place.id}`, values: { type } }, `${place.name} is now ${placeTypeLabels[type].toLowerCase()}.`)}
             form={form} onForm={setForm} onAdd={addLocation} formTypes={city ? joiners : undefined} formParent={cityId}
-            trayTypes={!city} featureName={featureName} onFeatureDrag={startFeatureDrag} />,
+            trayTypes={!city} featureName={featureName} />,
           selected: <SelectedTab card={selectedCard} cluster={clusterList} multi={multiCard} />,
           map: <MapTab characters={characters} log={log}
             settings={editor && !city ? { width: width ?? String(widthKm), height: height ?? String(heightNow), busy: edit.busy, valid: sizeValid, onWidth: setWidth, onHeight: setHeight, onSubmit: saveSize,
-              onNoise: () => void send("/map-places", { settings: { seed: Math.floor(Math.random() * 1_000_000) + 1 } }, "New terrain noise saved.") } : undefined} />,
+              onNoise: () => void newNoise() } : undefined} />,
         }}</Panel>
       </div>
     </div>

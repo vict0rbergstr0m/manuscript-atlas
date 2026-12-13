@@ -33,6 +33,12 @@ export type BlobEdit =
 
 export const MAX_BLOBS = 16;
 
+/** A whole list of blobs, which replaces the one there is. */
+export function replaceBlobs(blobs: MapBlob[]): MapBlob[] {
+  if (blobs.length > MAX_BLOBS) throw new ManuscriptEditError(`A place can have ${MAX_BLOBS} extra blobs at most.`);
+  return blobs.map((blob) => ({ ...blob }));
+}
+
 /** The blob list after an edit; the list given is left as it was. */
 export function editBlobs(list: MapBlob[] = [], edit: BlobEdit): MapBlob[] {
   const next = list.map((blob) => ({ ...blob }));
@@ -63,7 +69,11 @@ export type FeatureEdit =
   | { action: "road"; fromId: string; toId: string }
   | { action: "unroad"; id: string }
   /** Turns a feature into a location with this name, in the same save. */
-  | { action: "promote"; id: string; name: string };
+  | { action: "promote"; id: string; name: string }
+  /** Replaces all the extra blobs of a terrain or settlement feature. */
+  | { action: "blobs"; id: string; blobs: MapBlob[] }
+  /** Puts a stored feature or road back, with its ID, as an undo does. */
+  | { action: "restore"; feature: MapFeature };
 
 type Place = Exclude<MapFeature, { type: "road" }>;
 const gone = "That is no longer on the map.";
@@ -94,6 +104,20 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
     drop(own, id);
     if (master.has(id) && !removed.includes(`feature:${id}`)) removed.push(`feature:${id}`);
   };
+  if (edit.action === "restore") {
+    const item = edit.feature;
+    if (known.some(({ id }) => id === item.id) || own.some(({ id }) => id === item.id) || new Set(places).has(item.id)) throw new ManuscriptEditError("That is already on the map.");
+    if (item.type === "road") {
+      const ends = new Set([...known, ...own].filter(({ type }) => type !== "road").map(({ id }) => id));
+      for (const place of places) ends.add(place);
+      if (!ends.has(item.fromId) || !ends.has(item.toId)) throw new ManuscriptEditError(gone);
+    }
+    // Something of the analysis that was taken off is no longer noted as removed.
+    const at = removed.indexOf(`feature:${item.id}`);
+    if (at >= 0) removed.splice(at, 1);
+    own.push(structuredClone(item));
+    return item.id;
+  }
   if (edit.action === "add") {
     const id = fresh(known, places, "f");
     own.push({ id, type: edit.type, x: edit.x, y: edit.y });
@@ -102,6 +126,11 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
   if (edit.action === "move") Object.assign(point(edit.id), { x: edit.x, y: edit.y });
   else if (edit.action === "settlement") setSettlementSettings(point(edit.id), edit.settings);
   else if (edit.action === "auto-roads") setAutomaticRoads(point(edit.id), edit.autoRoads);
+  else if (edit.action === "blobs") {
+    const feature = point(edit.id), blobs = replaceBlobs(edit.blobs);
+    if (blobs.length) feature.blobs = blobs;
+    else delete feature.blobs;
+  }
   else if (edit.action === "blob") {
     const feature = point(edit.id), blobs = editBlobs(feature.blobs, edit.blob);
     if (blobs.length) feature.blobs = blobs;
@@ -117,7 +146,7 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
     // Its roads go with it.
     for (const road of known.filter((entry) => entry.type === "road" && (entry.fromId === edit.id || entry.toId === edit.id))) take(road.id);
   } else if (edit.action === "road") {
-    const ends = new Set([...known.filter(({ type }) => type !== "road").map(({ id }) => id), ...places]);
+    const ends = new Set([...known, ...own].filter(({ type }) => type !== "road").map(({ id }) => id).concat([...places]));
     if (edit.fromId === edit.toId || !ends.has(edit.fromId) || !ends.has(edit.toId)) throw new ManuscriptEditError("Choose two different places for the road.");
     if (known.some((entry) => entry.type === "road" && [entry.fromId, entry.toId].sort().join() === [edit.fromId, edit.toId].sort().join())) {
       throw new ManuscriptEditError("Those two are already joined by a road.");

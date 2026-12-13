@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as editRequest from "../lib/edit-request";
+import { PATCH } from "../app/map-places/route";
+import {
+  asRequest, autoRoadsEntry, blobsEntry, combine, emptyHistory, featureAddEntry, featureRemoveEntry, historyLimit, moveFeatureEntry, placeEntry, reachEntry,
+  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, type Entry,
+} from "../app/map/history";
+
+const entry = (label: string): Entry => ({ label, undo: [{ placeId: label, unplace: true }], redo: [{ placeId: label, x: 1, y: 2 }] });
+const village = { id: "f-1", type: "village" as const, x: 10, y: 20, population: 800 };
+const road = { id: "r-1", type: "road" as const, fromId: "f-1", toId: "quay" };
+const other = { id: "r-2", type: "road" as const, fromId: "f-1", toId: "f-2" };
+
+describe("map history", () => {
+  it("makes the newest edit the one to undo, and an undone edit the one to redo", () => {
+    let history = record(record(emptyHistory, entry("a")), entry("b"));
+    expect(history.past.map(({ label }) => label)).toEqual(["a", "b"]);
+    history = undone(history);
+    expect([history.past.at(-1)?.label, history.future.at(-1)?.label]).toEqual(["a", "b"]);
+    history = redone(history);
+    expect([history.past.at(-1)?.label, history.future.length]).toEqual(["b", 0]);
+    expect(undone(emptyHistory)).toBe(emptyHistory);
+    expect(redone(emptyHistory)).toBe(emptyHistory);
+  });
+
+  it("forgets what could be redone when something new is done", () => {
+    const history = record(undone(record(record(emptyHistory, entry("a")), entry("b"))), entry("c"));
+    expect(history.past.map(({ label }) => label)).toEqual(["a", "c"]);
+    expect(history.future).toEqual([]);
+  });
+
+  it("keeps the newest hundred", () => {
+    let history = emptyHistory;
+    for (let at = 0; at < historyLimit + 20; at++) history = record(history, entry(`e${at}`));
+    expect(history.past).toHaveLength(historyLimit);
+    expect(history.past[0].label).toBe("e20");
+    expect(history.past.at(-1)?.label).toBe(`e${historyLimit + 19}`);
+  });
+
+  it("sends one change as itself and several as a batch", () => {
+    expect(asRequest([{ placeId: "a", reach: 1 }])).toEqual({ placeId: "a", reach: 1 });
+    expect(asRequest([{ placeId: "a", reach: 1 }, { placeId: "b", reach: 2 }])).toEqual({ batch: [{ placeId: "a", reach: 1 }, { placeId: "b", reach: 2 }] });
+  });
+});
+
+describe("what takes an edit back", () => {
+  it("moves a place back to where it was", () => {
+    const moved = placeEntry("map-a", "Cindir", { x: 10, y: 20 }, { x: 30, y: 40 });
+    expect(moved.label).toBe("move of Cindir");
+    expect(moved.undo).toEqual([{ placeId: "map-a", x: 10, y: 20 }]);
+    expect(moved.redo).toEqual([{ placeId: "map-a", x: 30, y: 40 }]);
+  });
+
+  it("takes a suggested place off the map again without marking it removed, and a removed one with the mark", () => {
+    const placed = placeEntry("map-a", "Cindir", {}, { x: 30, y: 40 });
+    expect(placed.label).toBe("placing of Cindir");
+    expect(placed.undo).toEqual([{ placeId: "map-a", unplace: true, hidden: false }]);
+    expect(placeEntry("map-a", "Cindir", { hidden: true }, { x: 30, y: 40 }).undo).toEqual([{ placeId: "map-a", unplace: true }]);
+    expect(placeEntry("map-a", "Cindir", {}, { x: 1, y: 1 }, "pin of Cindir").label).toBe("pin of Cindir");
+  });
+
+  it("puts a place back outside the place it joined, or inside the one it left", () => {
+    expect(placeEntry("map-a", "Inn", {}, { x: 5, y: 5, parentId: "map-city" }).undo).toEqual([
+      { placeId: "map-a", parent: null }, { placeId: "map-a", unplace: true, hidden: false },
+    ]);
+    expect(placeEntry("map-a", "Inn", { x: 1, y: 1, parentId: "map-old" }, { x: 5, y: 5, parentId: "map-city" }).undo).toEqual([
+      { placeId: "map-a", parent: "map-old" }, { placeId: "map-a", x: 1, y: 1 },
+    ]);
+    // Not moved to another parent: nothing to put back but the spot.
+    expect(placeEntry("map-a", "Inn", { x: 1, y: 1, parentId: "map-city" }, { x: 5, y: 5, parentId: "map-city" }).undo).toEqual([{ placeId: "map-a", x: 1, y: 1 }]);
+    expect(placeEntry("map-a", "Inn", {}, { x: 5, y: 5, parentId: "map-city" }).redo).toEqual([{ placeId: "map-a", x: 5, y: 5, parentId: "map-city" }]);
+  });
+
+  it("puts a removed place back where it stood", () => {
+    const removed = removalEntry("map-a", "Cindir", { x: 3, y: 4 });
+    expect(removed.undo).toEqual([{ placeId: "map-a", x: 3, y: 4 }]);
+    expect(removed.redo).toEqual([{ placeId: "map-a", unplace: true }]);
+  });
+
+  it("moves an unnamed feature back", () => {
+    const moved = moveFeatureEntry("f-1", "Village", { x: 1, y: 2 }, { x: 3, y: 4 });
+    expect(moved.undo).toEqual([{ feature: { action: "move", id: "f-1", x: 1, y: 2 } }]);
+    expect(moved.redo).toEqual([{ feature: { action: "move", id: "f-1", x: 3, y: 4 } }]);
+  });
+
+  it("restores the reach, or the default when there was none", () => {
+    expect(reachEntry({ id: "map-a" }, "Cindir", 12, 20).undo).toEqual([{ placeId: "map-a", reach: 12 }]);
+    expect(reachEntry({ id: "map-a" }, "Cindir", undefined, 20).undo).toEqual([{ placeId: "map-a", reach: null }]);
+    expect(reachEntry({ id: "f-1", feature: true }, "Forest", undefined, null).redo).toEqual([{ feature: { action: "reach", id: "f-1", reach: null } }]);
+  });
+
+  it("restores population and density, with none stored as null", () => {
+    expect(settlementEntry({ id: "map-a" }, "Cindir", { population: 900, density: 4000 }, { population: 5000, density: 4000 }).undo)
+      .toEqual([{ placeId: "map-a", settlement: { population: 900, density: 4000 } }]);
+    expect(settlementEntry({ id: "f-1", feature: true }, "Village", {}, { density: 3000 }).undo)
+      .toEqual([{ feature: { action: "settlement", id: "f-1", settings: { population: null, density: null } } }]);
+  });
+
+  it("restores automatic roads and a district wall", () => {
+    expect(autoRoadsEntry({ id: "map-a" }, "Cindir", undefined, false).undo).toEqual([{ placeId: "map-a", autoRoads: true }]);
+    expect(autoRoadsEntry({ id: "f-1", feature: true }, "Village", false, true).undo).toEqual([{ feature: { action: "auto-roads", id: "f-1", autoRoads: false } }]);
+    expect(wallEntry("map-ward", "Ward", undefined, true).undo).toEqual([{ placeId: "map-ward", walled: false }]);
+    expect(wallEntry("map-ward", "Ward", true, false).undo).toEqual([{ placeId: "map-ward", walled: true }]);
+  });
+
+  it("puts the whole list of blobs back, whatever was done to it", () => {
+    const before = [{ x: 1, y: 2, reach: 3 }], after = [...before, { x: 4, y: 5, reach: 3 }];
+    const added = blobsEntry({ id: "map-a" }, "Cindir", "adding a blob", before, after);
+    expect(added.label).toBe("adding a blob of Cindir");
+    expect(added.undo).toEqual([{ placeId: "map-a", blobs: before }]);
+    expect(added.redo).toEqual([{ placeId: "map-a", blobs: after }]);
+    expect(blobsEntry({ id: "f-1", feature: true }, "Sea", "removing a blob", after, []).redo).toEqual([{ feature: { action: "blobs", id: "f-1", blobs: [] } }]);
+  });
+
+  it("removes an added feature, and adds it back under the same ID", () => {
+    const added = featureAddEntry({ id: "f-9", type: "forest", x: 5, y: 6 }, "Forest");
+    expect(added.undo).toEqual([{ feature: { action: "remove", id: "f-9" } }]);
+    expect(added.redo).toEqual([{ feature: { action: "restore", feature: { id: "f-9", type: "forest", x: 5, y: 6 } } }]);
+  });
+
+  it("restores a removed feature with every stored field, then its roads", () => {
+    const removed = featureRemoveEntry(village, "Village", [road, other]);
+    expect(removed.undo).toEqual([village, road, other].map((feature) => ({ feature: { action: "restore", feature } })));
+    expect(removed.redo).toEqual([{ feature: { action: "remove", id: "f-1" } }]);
+  });
+
+  it("adds and removes roads both ways", () => {
+    expect(roadAddEntry(road).undo).toEqual([{ feature: { action: "unroad", id: "r-1" } }]);
+    expect(roadAddEntry(road).redo).toEqual([{ feature: { action: "restore", feature: road } }]);
+    expect(roadRemoveEntry(road).undo).toEqual([{ feature: { action: "restore", feature: road } }]);
+    expect(roadRemoveEntry(road).redo).toEqual([{ feature: { action: "unroad", id: "r-1" } }]);
+  });
+
+  it("brings back a removed selection in the order that works, each road once", () => {
+    const removed = removeManyEntry("removal of 4 items", { roads: [road], features: [village], places: [{ id: "map-a", x: 1, y: 2 }], attached: [road, other] });
+    expect(removed.undo).toEqual([
+      { feature: { action: "restore", feature: village } },
+      { feature: { action: "restore", feature: road } },
+      { feature: { action: "restore", feature: other } },
+      { placeId: "map-a", x: 1, y: 2 },
+    ]);
+    expect(removed.redo).toEqual([
+      { feature: { action: "unroad", id: "r-1" } }, { placeId: "map-a", unplace: true }, { feature: { action: "remove", id: "f-1" } },
+    ]);
+  });
+
+  it("undoes a move of several in reverse order", () => {
+    const both = combine("move of 2 items", [placeEntry("map-a", "A", { x: 1, y: 1 }, { x: 2, y: 2 }), moveFeatureEntry("f-1", "Village", { x: 3, y: 3 }, { x: 4, y: 4 })]);
+    expect(both.undo).toEqual([{ feature: { action: "move", id: "f-1", x: 3, y: 3 } }, { placeId: "map-a", x: 1, y: 1 }]);
+    expect(both.redo).toEqual([{ placeId: "map-a", x: 2, y: 2 }, { feature: { action: "move", id: "f-1", x: 4, y: 4 } }]);
+  });
+
+  it("puts the map's settings back, and what was never stored back to nothing", () => {
+    const entry = settingsEntry("map size", { widthKm: 400, heightKm: null }, { widthKm: 500, heightKm: 300 });
+    expect(entry.undo).toEqual([{ settings: { widthKm: 400, heightKm: null } }]);
+    expect(entry.redo).toEqual([{ settings: { widthKm: 500, heightKm: 300 } }]);
+    expect(settingsEntry("noise", {}, { seed: 7 }).undo).toEqual([{ settings: { seed: null } }]);
+  });
+});
+
+describe("what a save accepts", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const selection = { manuscript: "book", revision: "a".repeat(64) };
+  const send = (body: object) => PATCH(new Request("http://localhost/map-places", {
+    method: "PATCH", headers: { host: "localhost", origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify({ ...selection, ...body }),
+  }));
+
+  it("takes every undo and redo the map editor makes, alone or as a batch", async () => {
+    vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    const entries = [
+      placeEntry("map-a", "A", {}, { x: 1, y: 2, parentId: "map-c" }), placeEntry("map-a", "A", { x: 1, y: 1, parentId: "map-o" }, { x: 5, y: 5, parentId: "map-c" }),
+      removalEntry("map-a", "A", { x: 1, y: 2 }), moveFeatureEntry("f-1", "V", { x: 1, y: 1 }, { x: 2, y: 2 }),
+      reachEntry({ id: "map-a" }, "A", undefined, 3), reachEntry({ id: "f-1", feature: true }, "F", 3, null),
+      settlementEntry({ id: "map-a" }, "A", { population: 100 }, { density: 900 }), settlementEntry({ id: "f-1", feature: true }, "V", {}, { population: 100, density: 900 }),
+      autoRoadsEntry({ id: "map-a" }, "A", undefined, false), autoRoadsEntry({ id: "f-1", feature: true }, "V", true, false), wallEntry("map-w", "W", undefined, true),
+      blobsEntry({ id: "map-a" }, "A", "adding a blob", [], [{ x: 1, y: 2, reach: 3 }]), blobsEntry({ id: "f-1", feature: true }, "F", "removing a blob", [{ x: 1, y: 2, reach: 3 }], []),
+      featureAddEntry({ id: "f-9", type: "forest", x: 5, y: 6 }, "Forest"), featureRemoveEntry(village, "Village", [road, other]),
+      roadAddEntry(road), roadRemoveEntry(road),
+      removeManyEntry("removal of 4 items", { roads: [road], features: [village], places: [{ id: "map-a", x: 1, y: 2 }], attached: [road, other] }),
+      settingsEntry("map size", { widthKm: 400 }, { widthKm: 500, heightKm: 300 }), settingsEntry("noise", { seed: 3 }, { seed: 7 }),
+    ];
+    for (const { undo, redo } of entries) for (const changes of [undo, redo]) {
+      expect((await send(asRequest(changes))).status, JSON.stringify(changes)).toBe(200);
+    }
+  });
+
+  it("refuses a restore that is not a stored feature, and more blobs than a place can have", async () => {
+    vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await send({ feature: { action: "restore", feature: { id: "f-1", type: "dragon", x: 1, y: 1 } } })).status).toBe(400);
+    expect((await send({ feature: { action: "restore", feature: { id: "f-1", type: "village", x: 101, y: 1 } } })).status).toBe(400);
+    expect((await send({ placeId: "map-a", blobs: Array.from({ length: 17 }, () => ({ x: 1, y: 1, reach: 1 })) })).status).toBe(400);
+    expect((await send({ placeId: "map-a", parent: "" })).status).toBe(400);
+  });
+});
