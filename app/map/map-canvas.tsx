@@ -1,9 +1,10 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
-import { cull, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type Candidate, type CityMap, type World } from "../../lib/map-gen";
+import { defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
+import { CITY_SLOTS, placeLabels, type LabelSpec, type Rect } from "./label-layout";
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
@@ -11,6 +12,8 @@ import { Compass, curve } from "./sheet";
 import { ViewControls } from "./view-controls";
 
 export type Point = { x: number; y: number };
+/** Which label wins a tie of rank: realms first, then cities, down to buildings. */
+const weights: Record<string, number> = { realm: 0, region: 1, sea: 1, city: 2, terrain: 3, settlement: 4, district: 5, inner: 6, gate: 7 };
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
 const noBlobs: { x: number; y: number; r: number }[] = [];
 type Camera = { zoom: number; x: number; y: number };
@@ -85,7 +88,7 @@ const SpotHandles = memo(function SpotHandles({ spots, visible, city, editable, 
         </g>
       )}
       {selectedIds?.has(id) && <circle className="multi-selected" cx={x * kx} cy={y * ky} r={handleOf(type, handle, symbolScale) * 1.45} />}
-      {visible.has(id) && <circle className={`handle${auto ? " auto" : ""}`} cx={x * kx} cy={y * ky} r={handleOf(type, handle, symbolScale)} onPointerDown={(event) => on.pick(event, id, fixed)}
+      {visible.has(id) && <circle className={`handle${auto ? " auto" : ""}`} data-id={id} cx={x * kx} cy={y * ky} r={handleOf(type, handle, symbolScale)} onPointerDown={(event) => on.pick(event, id, fixed)}
         onPointerMove={on.carry} onPointerUp={on.drop} onDoubleClick={() => on.open(id)} onLostPointerCapture={on.lost}>
         <title>{name}</title>
       </circle>}
@@ -472,18 +475,32 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     for (const { id, type, unnamed } of spots) if (always.has(id) || opacityAt(mins[Math.min(sheet.ranks[id] ?? rankOf(type, 0, unnamed, view), mins.length - 1)], scale) > 0) ids.add(id);
     return ids;
   }, [spots, always, mins, scale, sheet, view]);
-  // Labels that overlap hide the lower rank. This reads the drawn labels, so it waits for the view to settle; what always shows is marked at once.
-  const latest = useRef({ scale, mins, always, sheet, borders, size, camera, symbolScale });
-  latest.current = { scale, mins, always, sheet, borders, size, camera, symbolScale };
+  // Labels sit beside their icon, in the first free spot (label-layout.ts). This reads the drawn labels and icons, so it waits for the view to settle; what always shows is marked at once.
+  const crowd = people ? [openCluster, standing.length, camera.zoom >= OPEN_ZOOM].join() : "";
+  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd });
+  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd };
   const settled = useRef<{ sheet: unknown; key: string }>(undefined);
+  /** The place under the pointer, by its handle, icon or label: they light up together (data-hot). */
+  const hot = useRef<string>(undefined);
+  const heat = (id?: string) => {
+    if (hot.current === id) return;
+    hot.current = id;
+    for (const element of terrain.current?.querySelectorAll("[data-id]") ?? []) {
+      const on = id !== undefined && (element as HTMLElement).dataset.id === id && element.tagName !== "circle";
+      if (element.hasAttribute("data-hot") !== on) element.toggleAttribute("data-hot", on);
+    }
+  };
+  /** Text sizes in units of the label's font size on screen (they do not change while it is only moved), by element. */
+  const measured = useRef(new WeakMap<Element, { text: string; w: number; h: number; ascent: number }>());
+  const leaders = useRef<SVGPathElement>(null);
   const settle = () => {
     // Mid-gesture the terrain is only transformed, so what is measured would not match the scale.
     if (gesture.current !== undefined) return;
-    const root = terrain.current, frame = viewport.current?.getBoundingClientRect();
-    if (!root || !frame) return;
-    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, size: box, camera: seen, symbolScale: icons } = latest.current;
-    // Nothing that changes the labels or where they are on screen: the last culling still holds.
-    const key = [now, seen.x, seen.y, box.width, box.height, tinted, icons, [...keep].sort().join("\n")].join("|");
+    const root = terrain.current;
+    if (!root) return;
+    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots } = latest.current;
+    // Nothing that changes the labels or where they are on the sheet: the last placing still holds. Panning does not.
+    const key = [now, tinted, icons, dots, [...keep].sort().join("\n")].join("|");
     if (settled.current?.sheet === drawn && settled.current.key === key) return;
     settled.current = { sheet: drawn, key };
     const elements = [...root.querySelectorAll<SVGElement>("[data-id]")];
@@ -491,21 +508,66 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       const force = keep.has(element.dataset.id!);
       if (element.hasAttribute("data-force") !== force) element.toggleAttribute("data-force", force);
     }
-    // All the reads come together, before the writes below, so the layout is worked out once. The marks only change opacity, so they do not move a box.
-    const items: Candidate[] = [], labels: [SVGElement, string][] = [];
+    // All the reads come together, before the writes below, so the layout is worked out once. Boxes are screen px from the sheet's corner, so panning does not move them.
+    const frame = root.getBoundingClientRect(), lz = labelScale(seen.zoom), fontsReady = document.fonts?.status !== "loading";
+    const rel = ({ left, top, right, bottom }: DOMRect): Rect => ({ x0: left - frame.left, y0: top - frame.top, x1: right - frame.left, y1: bottom - frame.top });
+    const showing = (id: string, rank: number) => keep.has(id) || opacityAt(floors[Math.min(rank, floors.length - 1)], now) > 0;
+    const obstacles: Rect[] = [], iconBoxes = new Map<string, Rect>();
+    for (const element of elements) {
+      if (element.tagName !== "g" || !showing(element.dataset.id!, Number(element.dataset.rank))) continue;
+      const box = rel(element.getBoundingClientRect());
+      iconBoxes.set(element.dataset.id!, box);
+      obstacles.push(box);
+    }
+    for (const dot of root.querySelectorAll<HTMLElement>(".map-marker:not([data-hidden]), .map-cluster")) obstacles.push(rel(dot.getBoundingClientRect()));
+    const specs: LabelSpec[] = [], entries: { element: SVGElement; id: string; ok: boolean }[] = [];
     for (const element of elements) {
       if (!element.classList.contains("lbl")) continue;
-      const id = element.dataset.id!, rank = Number(element.dataset.rank), label = `${id}#${labels.length}`;
-      labels.push([element, label]);
-      if (!keep.has(id) && floors[Math.min(rank, floors.length - 1)] > now) continue;
-      const { left, right, top, bottom } = element.getBoundingClientRect();
-      if (right < frame.left || left > frame.right || bottom < frame.top || top > frame.bottom) continue;
-      items.push({ id: label, rank, box: { x0: left, y0: top, x1: right, y1: bottom }, force: keep.has(id) });
+      const { id: name, rank: rankText, kind, at, around, alt, x: x0, y: y0 } = element.dataset, rank = Number(rankText), id = `${name}#${entries.length}`;
+      const entry = { element, id, ok: false };
+      entries.push(entry);
+      if (!showing(name!, rank)) continue;
+      let size = measured.current.get(element);
+      if (size?.text !== element.textContent) {
+        const box = element.getBoundingClientRect(), unit = lz * now;
+        size = { text: element.textContent ?? "", w: box.width / unit, h: box.height / unit, ascent: (frame.top + Number(element.getAttribute("y")) * now - box.top) / unit };
+        if (fontsReady) measured.current.set(element, size);
+      }
+      const spec: LabelSpec = { id, w: size.w * lz * now, h: size.h * lz * now, ascent: size.ascent * lz * now, rank, weight: weights[kind!], force: keep.has(name!) };
+      if (at) {
+        const around_ = around?.split(",").map(Number);
+        spec.anchor = around_ ? { x0: around_[0] * now, y0: around_[1] * now, x1: around_[2] * now, y1: around_[3] * now } : iconBoxes.get(name!);
+        if (!spec.anchor) continue;
+        if (kind === "city") spec.order = CITY_SLOTS;
+      } else {
+        const at_ = [[Number(x0), Number(y0)], ...(alt ? alt.split(" ").map((pair) => pair.split(",").map(Number)) : [])];
+        spec.centres = at_.map(([x, y]) => ({ x: x * now, y: y * now - spec.ascent + spec.h / 2 }));
+        spec.keep = rank === 0;
+      }
+      entry.ok = true;
+      specs.push(spec);
     }
-    const hidden = cull(items);
-    for (const [element, label] of labels) if (element.hasAttribute("data-cull") !== hidden.has(label)) element.toggleAttribute("data-cull", hidden.has(label));
+    const placed = new Map(placeLabels(specs, obstacles, { x0: 0, y0: 0, x1: drawn.width * now, y1: drawn.height * now }).map((place) => [place.id, place]));
+    const set = (element: Element, name: string, value: string) => { if (element.getAttribute(name) !== value) element.setAttribute(name, value); };
+    let lines = "";
+    for (const { element, id, ok } of entries) {
+      const place = ok ? placed.get(id) : undefined;
+      if (place && element.dataset.at) {
+        set(element, "x", String(Math.round(place.x / now * 10) / 10));
+        set(element, "y", String(Math.round(place.y / now * 10) / 10));
+        const align = place.align === "middle" ? "" : place.align;
+        if ((element as SVGElement).style.textAnchor !== align) (element as SVGElement).style.textAnchor = align;
+      } else if (place) {
+        set(element, "x", String(Math.round(place.x / now * 10) / 10));
+        set(element, "y", String(Math.round(place.y / now * 10) / 10));
+      }
+      const show = Boolean(place?.shown);
+      if (element.hasAttribute("data-cull") === show) element.toggleAttribute("data-cull", !show);
+      if (show && place?.leader) lines += `M${place.leader[0].x / now},${place.leader[0].y / now}L${place.leader[1].x / now},${place.leader[1].y / now}`;
+    }
+    leaders.current?.setAttribute("d", lines);
   };
-  useEffect(settle, [sheet, borders, alwaysKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
+  useEffect(settle, [sheet, borders, alwaysKey, crowd]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
     const timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
@@ -557,7 +619,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined} data-placing={(editable && placing) || undefined}
         onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={(event) => { placeHere(event); letGo(event); }} onPointerCancel={letGo}
         onLostPointerCapture={letGo}>
-        <div className="map-terrain" ref={terrain} data-editing={editable} 
+        <div className="map-terrain" ref={terrain} data-editing={editable} onPointerOver={(event) => heat((event.target as Element).closest?.("[data-id]")?.getAttribute("data-id") ?? undefined)} onPointerLeave={() => heat()}
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>
@@ -581,6 +643,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               })}
               <SpotHandles spots={spots} visible={visible} city={Boolean(city)} editable={editable} selectedId={selected?.id} selectedIds={selectedIds}
                 handle={handle} symbolScale={symbolScale} kx={kx} ky={ky} on={on} />
+              <path className="leader" ref={leaders} />
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city

@@ -405,23 +405,28 @@ function solve(input: MapInput): Solved {
   for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: p.x, y: p.y, icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
 
   const labels: Label[] = [];
-  for (const p of crossroads.filter((p) => !p.unnamed)) labels.push({ id: p.id, text: p.name, x: p.x + 13, y: p.y + 5, kind: "inner" });
+  for (const p of crossroads.filter((p) => !p.unnamed)) labels.push({ id: p.id, text: p.name, x: p.x + 13, y: p.y + 5, kind: "inner", at: [p.x, p.y] });
   for (const p of terr.filter((p) => !p.unnamed)) {
     const sea = p.type === "sea" || p.type === "lake";
     // The label sits on the largest blob.
     const big = p.blobs.reduce((a, b) => (b.r > a.r ? b : a));
-    labels.push({ id: p.id, text: p.name, x: f1(big.x), y: f1(big.y), kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, big.r / 7))) });
+    // Elsewhere to go when icons or names crowd it: the other blobs, then sideways along the biggest.
+    const alt: Pt[] = [...p.blobs.filter((b) => b !== big).sort((a, b) => b.r - a.r).map((b): Pt => [f1(b.x), f1(b.y)]), [f1(big.x - big.r * 0.5), f1(big.y)], [f1(big.x + big.r * 0.5), f1(big.y)]];
+    labels.push({ id: p.id, text: p.name, x: f1(big.x), y: f1(big.y), alt, kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, big.r / 7))) });
   }
   for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
     // With several blobs the name sits above the wall near the city's own spot, not above a far blob.
     const near = h && s.blobs.length > 1 ? h.filter((p) => Math.abs(p[0] - s.x) <= 40) : h;
-    if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...(near?.length ? near : h).map((p) => p[1])) - 9), kind: "city" });
-    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement" });
+    const hh = near?.length ? near : h ?? [];
+    if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...hh.map((p) => p[1])) - 9), kind: "city", at: [f1(s.x), f1(s.y)], around: [f1(Math.min(...hh.map((p) => p[0]))), f1(Math.min(...hh.map((p) => p[1]))), f1(Math.max(...hh.map((p) => p[0]))), f1(Math.max(...hh.map((p) => p[1])))] });
+    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", at: [f1(s.x), f1(s.y)] });
   }
   for (const p of inner.filter((p) => !p.unnamed)) {
     const orphan = p.type === "district" && !settle.has(p.id);
-    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 4 : 17)), kind: "inner", ...(orphan ? { warn: true } : {}) });
+    // A district inside a settlement has no icon of its own here, so its name waits for the city view.
+    if (p.type === "district" && !orphan) continue;
+    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 4 : 17)), kind: "inner", ...(p.type === "district" ? {} : { at: [p.x, p.y] as Pt }), ...(orphan ? { warn: true } : {}) });
   }
 
   const coast = coastLines(chain(coastSegs(mesh, water)));

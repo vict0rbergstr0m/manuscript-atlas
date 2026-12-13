@@ -108,7 +108,13 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
     const want = realm ? Math.max(22, Math.min(44, 14 + Math.sqrt(area) / 13)) : Math.max(15, Math.min(28, 12 + Math.sqrt(area) / 16));
     // No wider than the land around it.
     const size = Math.max(11, Math.min(want, (far * 2.2) / (chars * (0.55 + spacing))));
-    labels.push({ id: t.id, text: nameOf(t.id), x: f1(pts[best][0]), y: f1(pts[best][1] + size * 0.3), kind: t.kind, size: f1(size) });
+    // Other places for the name, deep in the land and well apart.
+    const spots = [best];
+    for (const i of cells.filter((i) => dist[i] >= far * 0.55 && i !== best).sort((a, b) => dist[b] - dist[a])) {
+      if (spots.length < 5 && spots.every((j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= far * 0.9)) spots.push(i);
+    }
+    const alt = spots.slice(1).map((i): [number, number] => [f1(pts[i][0]), f1(pts[i][1] + size * 0.3)]);
+    labels.push({ id: t.id, text: nameOf(t.id), x: f1(pts[best][0]), y: f1(pts[best][1] + size * 0.3), kind: t.kind, size: f1(size), ...(alt.length ? { alt } : {}) });
   });
 
   // Borders: where two owners meet on land, as joined Voronoi edges. The first level at which two cells' owners differ says whether it is a realm or a region border.

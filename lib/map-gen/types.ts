@@ -29,7 +29,13 @@ export type SettlementInfo = {
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
 export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean };
-export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean };
+export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean;
+  /** Labels of places drawn as an icon: where the icon stands. The canvas sets such a label beside it, wherever there is room; `x` and `y` are only its first spot. */
+  at?: Pt;
+  /** A city's extent (x0, y0, x1, y1) in place of its icon: the name sits outside it. */
+  around?: [number, number, number, number];
+  /** Other places for an area's name (terrain, realm), after `x` and `y`. */
+  alt?: Pt[]; };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
 export type Territory = { id: string; kind: "realm" | "region"; d: string; color: string; area: number; members: number };

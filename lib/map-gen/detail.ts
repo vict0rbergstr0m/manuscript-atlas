@@ -62,21 +62,3 @@ export function thresholds(view: View, ranks: number[]) {
 export function opacityAt(min: number, scale: number) {
   return min <= 0 ? 1 : Math.max(0, Math.min(1, (scale - min * 0.9) / (min * 0.2)));
 }
-
-export type Box = { x0: number; y0: number; x1: number; y1: number };
-/** A label to place: `area` is the place's (larger wins a tie); `force` labels always stay. */
-export type Candidate = { id: string; rank: number; box: Box; area?: number; force?: boolean };
-
-const overlap = (a: Box, b: Box, pad: number) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;
-
-/** The IDs to hide so no two shown boxes overlap. The best rank is kept first, then the larger area, then the lower ID; forced ones are kept whatever they cover. */
-export function cull(items: Candidate[], pad = 2) {
-  const area = ({ box, area }: Candidate) => area ?? (box.x1 - box.x0) * (box.y1 - box.y0);
-  const order = [...items].sort((a, b) => Number(Boolean(b.force)) - Number(Boolean(a.force)) || a.rank - b.rank || area(b) - area(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const kept: Candidate[] = [], hidden = new Set<string>();
-  for (const item of order) {
-    if (!item.force && kept.some((other) => overlap(item.box, other.box, pad))) hidden.add(item.id);
-    else kept.push(item);
-  }
-  return hidden;
-}

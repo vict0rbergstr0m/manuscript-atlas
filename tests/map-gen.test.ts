@@ -1,6 +1,6 @@
 import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
-import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, cull, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
+import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
 import { nearestOnOutline, segDist } from "../lib/map-gen/geometry";
 import { wallCrosses } from "../lib/map-gen/inner-wall";
 import { solveWorld } from "../lib/map-gen/world";
@@ -938,19 +938,6 @@ describe("map-gen detail", () => {
   it("keeps a label's screen size up to a gentle growth", () => {
     expect(labelScale(1)).toBe(1);
     expect(labelScale(8) * 8).toBeCloseTo(8 ** 0.15);
-  });
-
-  it("hides the lower rank of two overlapping labels, the same way every time", () => {
-    const box = (x: number) => ({ x0: x, y0: 0, x1: x + 50, y1: 10 });
-    const items = [{ id: "c", rank: 3, box: box(0) }, { id: "a", rank: 2, box: box(30) }, { id: "b", rank: 2, box: box(100) }, { id: "d", rank: 3, box: box(40) }];
-    const hidden = cull(items);
-    expect([...hidden].sort()).toEqual(["c", "d"]);
-    expect(cull([...items].reverse())).toEqual(hidden);
-    // a tie goes to the larger area, then the lower ID
-    expect([...cull([{ id: "q", rank: 1, box: box(0) }, { id: "p", rank: 1, box: box(10) }])]).toEqual(["q"]);
-    expect([...cull([{ id: "q", rank: 1, box: box(0), area: 9 }, { id: "p", rank: 1, box: box(10), area: 1 }])]).toEqual(["p"]);
-    // forced labels stay over a better rank
-    expect([...cull([{ id: "a", rank: 0, box: box(0) }, { id: "z", rank: 5, box: box(10), force: true }])]).toEqual(["a"]);
   });
 
   it("gives every placed place a rank in the world and city", () => {
