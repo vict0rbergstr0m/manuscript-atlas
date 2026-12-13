@@ -478,7 +478,7 @@ body:has(.map-page) .site-footer { display: none; }
 /* The drawn map is only looked at, and the browser tests every shape under the pointer on each move: so only what is interactive answers it. */
 .map-terrain > svg { position: absolute; left: 0; top: 0; display: block; width: 100%; height: 100%; user-select: none; pointer-events: none; }
 /* A wheel, pinch or drag moves the whole terrain with a transform until it settles; nothing on it needs the pointer meanwhile. */
-.map-terrain[data-moving] :is(.handle, .blob-handle, .road-hit, .lbl[data-at], button) { pointer-events: none; }
+.map-terrain[data-moving] :is(.handle, .blob-handle, .road-hit, .lbl[data-pick], button) { pointer-events: none; }
 .map-marker {
   position: absolute;
   z-index: var(--z, 1);
@@ -601,15 +601,16 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .sl { fill: #fbf3dc; opacity: .22; }
 .atlas-sheet .rg { fill: none; stroke: #5a4532; stroke-width: 5; opacity: .1; stroke-linecap: round; stroke-linejoin: round; }
 /* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
-.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * 1px); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+/* --lf is the reader's label size, --ks what the layout shrank this label by to make it fit. */
+.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
 .atlas-sheet .city { --fs: 21; }
 .atlas-sheet .set { --fs: 15; text-anchor: start; }
 .atlas-sheet .small { --fs: 12; font-style: italic; }
-.atlas-sheet .dist { --fs: 21; font-style: italic; letter-spacing: .22em; fill: #5b2b21; }
-.atlas-sheet .terr { font-style: italic; letter-spacing: .16em; fill: #4b3d2e; }
+.atlas-sheet .dist { font-style: italic; font-variant: small-caps; letter-spacing: .04em; fill: #5b2b21; }
+.atlas-sheet .terr { font-style: italic; letter-spacing: .04em; fill: #4b3d2e; }
 .atlas-sheet .sea { fill: #2f555c; stroke: #a9c4c4; letter-spacing: .32em; font-style: italic; }
 .atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: #5b3f2a; fill-opacity: .8; stroke-width: calc(4px * var(--lz, 1)); }
-.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .2em; fill: #5b3f2a; fill-opacity: .7; }
+.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .04em; fill: #5b3f2a; fill-opacity: .7; }
 .atlas-sheet .lbl.warn { fill: #b3261e; }
 .atlas-sheet .tint { fill-opacity: .2; stroke: none; }
 .atlas-sheet .tint[data-kind="region"] { fill-opacity: .16; }
@@ -684,9 +685,10 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet [data-rank][data-cull] { opacity: 0; }
 .atlas-sheet [data-rank][data-force] { opacity: 1; }
 /* A place under the pointer shows its name even if the name had no room, and its name and icon light up together. */
+/* A name that shows takes the pointer, like its icon: a click selects the place. One that is hidden does not. */
+.atlas-sheet .lbl[data-pick] { pointer-events: visiblePainted; cursor: pointer; }
 .atlas-sheet .lbl[data-cull] { pointer-events: none; }
 .atlas-sheet .lbl[data-cull][data-hot] { opacity: var(--o, 1); }
-.atlas-sheet .lbl[data-at] { pointer-events: visiblePainted; }
 .atlas-sheet .lbl[data-hot], .atlas-sheet .lbl[data-force] { fill: #8a2118; stroke: #f6e8c4; }
 .atlas-sheet g[data-hot] .place-icon, .atlas-sheet g[data-force] .place-icon { filter: drop-shadow(0 0 2px #b3261e); }
 .atlas-sheet .leader { fill: none; stroke: #3b2f23; stroke-width: 1; stroke-opacity: .45; vector-effect: non-scaling-stroke; pointer-events: none; }

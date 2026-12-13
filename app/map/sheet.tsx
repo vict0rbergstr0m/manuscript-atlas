@@ -130,15 +130,15 @@ const labelClass: Record<Label["kind"], string> = {
 };
 
 /** Kinds whose font size the stylesheet sets; the others use the label's own size. */
-const classSized = new Set<Label["kind"]>(["city", "settlement", "inner", "district", "gate"]);
+const classSized = new Set<Label["kind"]>(["city", "settlement", "inner", "gate"]);
 
 /** Gate labels are about the place a road leads to, so they key apart from that place's own. */
 export function Labels({ labels, ranks }: { labels: Label[]; ranks: Record<string, number> }) {
-  return labels.map(({ id, text, x, y, kind, size, warn, at, around, alt }, index) => (
+  return labels.map(({ id, text, x, y, kind, size, warn, at, around, alt, room }, index) => (
     <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}`} x={x} y={y}
       style={size && !classSized.has(kind) ? { "--fs": size } as CSSProperties : undefined}
       data-id={kind === "gate" ? `gate:${id}` : id} data-rank={kind === "gate" ? 1 : ranks[id] ?? 0}
       // Where the canvas sets the label from: its first spot, the icon it sits beside, the area it stays out of, other spots.
-      data-kind={kind} data-x={x} data-y={y} data-at={at?.join(",")} data-around={around?.join(",")} data-alt={alt?.map((p) => p.join(",")).join(" ")}>{text}</text>
+      data-kind={kind} data-x={x} data-y={y} data-room={room} data-pick={kind === "gate" ? undefined : ""} data-at={at?.join(",")} data-around={around?.join(",")} data-alt={alt?.map((p) => p.join(",")).join(" ")}>{text}</text>
   ));
 }

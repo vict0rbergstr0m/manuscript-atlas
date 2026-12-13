@@ -2,14 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LayersIcon } from "./icons";
+import { LABEL_SIZES } from "./label-layout";
 
 /** Zoom, reset and the layers popover, floating at the bottom right of the map. */
-export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, borders, onBorders, people, onPeople, iconSize, onIconSize }: {
+export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, borders, onBorders, people, onPeople, iconSize, onIconSize, labelSize, onLabelSize }: {
   canZoomOut: boolean; canZoomIn: boolean; onZoomOut: () => void; onZoomIn: () => void; onReset: () => void;
   /** Left out when the map has no borders (or, for people, nobody standing on it). */
   borders?: boolean; onBorders: (on: boolean) => void;
   people?: boolean; onPeople: (on: boolean) => void;
   iconSize: number; onIconSize: (value: number) => void;
+  labelSize: number; onLabelSize: (value: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -32,6 +34,11 @@ export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onRes
             <input type="range" aria-label="Icon size" min="25" max="200" step="5" value={iconSize}
               aria-valuetext={`${iconSize}% of default size`} onChange={(event) => onIconSize(Number(event.currentTarget.value))} />
             <output aria-hidden="true">{iconSize}%</output>
+          </label>
+          <label className="map-icon-size">Label size
+            <input type="range" aria-label="Label size" min={LABEL_SIZES.min} max={LABEL_SIZES.max} step={LABEL_SIZES.step} value={labelSize}
+              aria-valuetext={`${labelSize}% of default size`} onChange={(event) => onLabelSize(Number(event.currentTarget.value))} />
+            <output aria-hidden="true">{labelSize}%</output>
           </label>
         </div>
       )}

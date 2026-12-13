@@ -4,13 +4,13 @@ import { buildCity, buildWorld, type CityMap, type MapInput } from "../lib/map-g
 import { crossings } from "../lib/map-gen/city-water";
 import { nearestOnOutline, segDist, segX, type Pt } from "../lib/map-gen/geometry";
 import type { CityPlanValues } from "../lib/schema/settlement";
-import { baselineInputs, digest, sample, townInput } from "./city-plan-fixtures";
+import { baselineInputs, digest, sample, townInput, unlabelled } from "./city-plan-fixtures";
 
 // Each test builds several whole cities.
 vi.setConfig({ testTimeout: 60_000 });
 
-/** Digests of the sample cities and world as they were drawn before a plan could be chosen. */
-const BEFORE = { world: "f5103c1ab18f436e", vell: "3c2006cb30a84a1f", harrowgate: "a525788e614e0d7c", saltreach: "4c7aa910eef0d0b7", highwatch: "8b7aba022a52b388", collis3: "5147ebccbdc9fe89", collis5: "ad7910b9f4f623f9" };
+/** Digests of the sample cities and world, without their labels, as they were drawn before a plan could be chosen. */
+const BEFORE = { world: "93fbed256411489e", vell: "b45a6e636696e5bd", harrowgate: "2bb6855619762273", saltreach: "7e4b3b95e9b40ac1", highwatch: "7621565e63228471", collis3: "a0fcb5630b311ebb", collis5: "f1f2217574baf31e" };
 
 /** A city of `town`'s sample map with the plan applied to place `id`. */
 const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput => {
@@ -30,8 +30,8 @@ const offAxis = (a: [number, number], b: [number, number], axis: number) => {
 
 describe("a city with no plan", () => {
   it("is drawn exactly as before the plan existed", () => {
-    expect(digest(buildWorld(sample()))).toBe(BEFORE.world);
-    for (const [name, input, id] of baselineInputs) expect(digest(buildCity(input, id)), name).toBe(BEFORE[name as keyof typeof BEFORE]);
+    expect(digest(unlabelled(buildWorld(sample())))).toBe(BEFORE.world);
+    for (const [name, input, id] of baselineInputs) expect(digest(unlabelled(buildCity(input, id)!)), name).toBe(BEFORE[name as keyof typeof BEFORE]);
   });
 
   it("is the same when every field is set to its default, and adds nothing to the map", () => {

@@ -24,6 +24,8 @@ export const townInput = (seed: number): MapInput => ({ seed, widthKm: 400, plac
 ], roads: [{ id: "r", fromId: "city", toId: "far" }] } as MapInput);
 /** A short digest of a map, to tell whether it changed. */
 export const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+/** A map without its labels, which are placed by where the ground is widest and so change with how names are laid out, not with the map. */
+export const unlabelled = <T extends { labels: unknown }>({ labels: _labels, ...rest }: T) => rest;
 export const baselineInputs: [string, MapInput, string][] = [
   ["vell", sample(), "vell"], ["harrowgate", sample(), "harrowgate"], ["saltreach", sample(), "saltreach"], ["highwatch", sample(), "highwatch"],
   ["collis3", townInput(3), "city"], ["collis5", townInput(5), "city"],

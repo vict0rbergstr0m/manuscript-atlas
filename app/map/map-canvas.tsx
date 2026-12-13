@@ -4,7 +4,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
-import { CITY_SLOTS, placeLabels, type LabelSpec, type Rect } from "./label-layout";
+import { boxOf, CITY_SLOTS, loadLabelSize, placeLabels, SHRINK, type LabelSpec, type Rect } from "./label-layout";
+import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click";
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
@@ -13,6 +14,8 @@ import { ViewControls } from "./view-controls";
 
 export type Point = { x: number; y: number };
 /** Which label wins a tie of rank: realms first, then cities, down to buildings. */
+/** Names of areas, which wait for every icon's name to have its place. */
+const areaKinds = new Set(["district", "terrain", "sea", "region"]);
 const weights: Record<string, number> = { realm: 0, region: 1, sea: 1, city: 2, terrain: 3, settlement: 4, district: 5, inner: 6, gate: 7 };
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 12;
 const noBlobs: { x: number; y: number; r: number }[] = [];
@@ -187,6 +190,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     setIconSize(value);
     localStorage.setItem("atlas-map-icon-size", String(value));
   }
+  const [labelSize, setLabelSize] = useState(100);
+  useEffect(() => { setLabelSize(loadLabelSize(localStorage)); }, []);
+  function sizeLabels(value: number) {
+    setLabelSize(value);
+    localStorage.setItem("atlas-map-label-size", String(value));
+  }
   const [ghost, setGhost] = useState<Point & { id: string }>();
   const viewport = useRef<HTMLDivElement>(null);
   const terrain = useRef<HTMLDivElement>(null);
@@ -326,10 +335,17 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
 
   /** Where a press began while something waits to be placed, so a click can be told from a pan. */
   const aimed = useRef<{ pointer: number; x: number; y: number } | null>(null);
+  /** A press that began on a name that shows: let go in place, it clicks that place like its icon. The map pans under it meanwhile. */
+  const pressed = useRef<{ id: string; pointer: number; x: number; y: number } | null>(null);
+  const lastClick = useRef<Click>(undefined);
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-    aimed.current = editable && placing && !selectionMode && !event.shiftKey ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    const name = (event.target as Element).closest?.(".lbl[data-pick]:not([data-cull])"), id = placeOfLabel(name?.getAttribute("data-id") ?? undefined);
+    pressed.current = id ? { id, pointer: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    aimed.current = editable && placing && !selectionMode && !event.shiftKey && !id ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : null;
     if (openCluster) onOpenCluster?.(undefined);
+    // Like an icon, a name does not start a selection box.
+    if (id && editable && (selectionMode || event.shiftKey)) return;
     if (editable && (selectionMode || event.shiftKey)) {
       const point = pointAt(event.clientX, event.clientY);
       if (!point) return;
@@ -379,6 +395,18 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     if (!start || start.pointer !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 5) return;
     const point = pointOnMap(event.clientX, event.clientY);
     if (point) onPlaceAt?.(point);
+  }
+
+  function clickName(event: PointerEvent<HTMLDivElement>) {
+    const press = pressed.current;
+    pressed.current = null;
+    if (!press || press.pointer !== event.pointerId || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= CLICK_REACH) return;
+    if (roadMode) return onPickRoadEnd?.(press.id);
+    if (event.shiftKey) return onToggleSelection?.(press.id);
+    onSelectPlace(press.id);
+    const { open } = labelClick(lastClick.current, press.id, event.timeStamp);
+    lastClick.current = open ? undefined : { id: press.id, time: event.timeStamp };
+    if (open) onOpenPlace?.(press.id);
   }
 
   function letGo(event: PointerEvent<HTMLDivElement>) {
@@ -472,7 +500,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     return ids;
   }, [selected?.id, roadFrom, ghost?.id, picked]);
   const alwaysKey = [...always].sort().join("\n");
-  const detailStyle = { "--lz": labelScale(camera.zoom), "--map-icon-scale": symbolScale, ...Object.fromEntries(mins.map((_, rank) => [`--o${rank}`, rankOpacity(rank)])) } as CSSProperties;
+  const detailStyle = { "--lz": labelScale(camera.zoom), "--lf": labelSize / 100, "--map-icon-scale": symbolScale, ...Object.fromEntries(mins.map((_, rank) => [`--o${rank}`, rankOpacity(rank)])) } as CSSProperties;
   /** Handles of places whose rank has not shown yet are left out. */
   const visible = useMemo(() => {
     const ids = new Set<string>();
@@ -481,8 +509,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }, [spots, always, mins, scale, sheet, view]);
   // Labels sit beside their icon, in the first free spot (label-layout.ts). This reads the drawn labels and icons, so it waits for the view to settle; what always shows is marked at once.
   const crowd = people ? [openCluster, standing.length, camera.zoom >= OPEN_ZOOM].join() : "";
-  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd });
-  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd };
+  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize });
+  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize };
   const settled = useRef<{ sheet: unknown; key: string }>(undefined);
   /** The place under the pointer, by its handle, icon or label: they light up together (data-hot). */
   const hot = useRef<string>(undefined);
@@ -495,16 +523,16 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     }
   };
   /** Text sizes in units of the label's font size on screen (they do not change while it is only moved), by element. */
-  const measured = useRef(new WeakMap<Element, { text: string; w: number; h: number; ascent: number }>());
+  const measured = useRef(new WeakMap<Element, { text: string; w: number; h: number; ascent: number; font: number }>());
   const leaders = useRef<SVGPathElement>(null);
   const settle = () => {
     // Mid-gesture the terrain is only transformed, so what is measured would not match the scale.
     if (gesture.current !== undefined) return;
     const root = terrain.current;
     if (!root) return;
-    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots } = latest.current;
+    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots, labelSize: factor } = latest.current;
     // Nothing that changes the labels or where they are on the sheet: the last placing still holds. Panning does not.
-    const key = [now, tinted, icons, dots, [...keep].sort().join("\n")].join("|");
+    const key = [now, tinted, icons, dots, factor, [...keep].sort().join("\n")].join("|");
     if (settled.current?.sheet === drawn && settled.current.key === key) return;
     settled.current = { sheet: drawn, key };
     const elements = [...root.querySelectorAll<SVGElement>("[data-id]")];
@@ -512,8 +540,10 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       const force = keep.has(element.dataset.id!);
       if (element.hasAttribute("data-force") !== force) element.toggleAttribute("data-force", force);
     }
+    // A label shrunk to fit is measured at its full size.
+    for (const element of elements) if (element.classList.contains("lbl") && (element as SVGElement).style.getPropertyValue("--ks")) (element as SVGElement).style.removeProperty("--ks");
     // All the reads come together, before the writes below, so the layout is worked out once. Boxes are screen px from the sheet's corner, so panning does not move them.
-    const frame = root.getBoundingClientRect(), lz = labelScale(seen.zoom), fontsReady = document.fonts?.status !== "loading";
+    const frame = root.getBoundingClientRect(), lz = labelScale(seen.zoom) * factor / 100, fontsReady = document.fonts?.status !== "loading";
     const rel = ({ left, top, right, bottom }: DOMRect): Rect => ({ x0: left - frame.left, y0: top - frame.top, x1: right - frame.left, y1: bottom - frame.top });
     const showing = (id: string, rank: number) => keep.has(id) || opacityAt(floors[Math.min(rank, floors.length - 1)], now) > 0;
     const obstacles: Rect[] = [], iconBoxes = new Map<string, Rect>();
@@ -527,17 +557,17 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     const specs: LabelSpec[] = [], entries: { element: SVGElement; id: string; ok: boolean }[] = [];
     for (const element of elements) {
       if (!element.classList.contains("lbl")) continue;
-      const { id: name, rank: rankText, kind, at, around, alt, x: x0, y: y0 } = element.dataset, rank = Number(rankText), id = `${name}#${entries.length}`;
+      const { id: name, rank: rankText, kind, at, around, alt, x: x0, y: y0, room } = element.dataset, rank = Number(rankText), id = `${name}#${entries.length}`;
       const entry = { element, id, ok: false };
       entries.push(entry);
       if (!showing(name!, rank)) continue;
       let size = measured.current.get(element);
       if (size?.text !== element.textContent) {
         const box = element.getBoundingClientRect(), unit = lz * now;
-        size = { text: element.textContent ?? "", w: box.width / unit, h: box.height / unit, ascent: (frame.top + Number(element.getAttribute("y")) * now - box.top) / unit };
+        size = { text: element.textContent ?? "", w: box.width / unit, h: box.height / unit, ascent: (frame.top + Number(element.getAttribute("y")) * now - box.top) / unit, font: parseFloat(getComputedStyle(element).fontSize) * now / unit };
         if (fontsReady) measured.current.set(element, size);
       }
-      const spec: LabelSpec = { id, w: size.w * lz * now, h: size.h * lz * now, ascent: size.ascent * lz * now, rank, weight: weights[kind!], force: keep.has(name!) };
+      const spec: LabelSpec = { id, ...boxOf(size, lz * now), rank, weight: weights[kind!], force: keep.has(name!) };
       if (at) {
         const around_ = around?.split(",").map(Number);
         spec.anchor = around_ ? { x0: around_[0] * now, y0: around_[1] * now, x1: around_[2] * now, y1: around_[3] * now } : iconBoxes.get(name!);
@@ -546,7 +576,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       } else {
         const at_ = [[Number(x0), Number(y0)], ...(alt ? alt.split(" ").map((pair) => pair.split(",").map(Number)) : [])];
         spec.centres = at_.map(([x, y]) => ({ x: x * now, y: y * now - spec.ascent + spec.h / 2 }));
-        spec.keep = rank === 0;
+        spec.keep = rank === 0 && !areaKinds.has(kind!);
+        if (areaKinds.has(kind!)) Object.assign(spec, { late: true, scales: SHRINK, font: size.font * lz * now, area: Number(room) ** 2 || undefined });
       }
       entry.ok = true;
       specs.push(spec);
@@ -564,6 +595,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       } else if (place) {
         set(element, "x", String(Math.round(place.x / now * 10) / 10));
         set(element, "y", String(Math.round(place.y / now * 10) / 10));
+        if (place.shown && place.scale !== 1) (element as SVGElement).style.setProperty("--ks", String(place.scale));
       }
       const show = Boolean(place?.shown);
       if (element.hasAttribute("data-cull") === show) element.toggleAttribute("data-cull", !show);
@@ -571,7 +603,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     }
     leaders.current?.setAttribute("d", lines);
   };
-  useEffect(settle, [sheet, borders, alwaysKey, crowd]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
+  useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
     const timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
@@ -621,7 +653,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     <div className="map-board">
       <div className="map-window" ref={viewport} role="region" aria-label="Map. Use the arrow keys to pan, plus and minus to zoom." tabIndex={0}
         data-zoomed={camera.zoom !== 1 || undefined} data-road={roadMode || undefined} data-placing={(editable && placing) || undefined}
-        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={(event) => { placeHere(event); letGo(event); }} onPointerCancel={letGo}
+        onPointerDown={startPan} onPointerMove={dragPan} onPointerUp={(event) => { placeHere(event); clickName(event); letGo(event); }} onPointerCancel={letGo}
         onLostPointerCapture={letGo}>
         <div className="map-terrain" ref={terrain} data-editing={editable} onPointerOver={(event) => gesture.current === undefined && heat((event.target as Element).closest?.("[data-id]")?.getAttribute("data-id") ?? undefined)} onPointerLeave={() => heat()}
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
@@ -661,7 +693,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
           onReset={resetView}
           borders={!city && world.territories.length > 0 ? borders : undefined} onBorders={setBorders}
-          people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} />
+          people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
         {bar && (
           <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>
             <span>{bar.label}</span>

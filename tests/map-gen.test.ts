@@ -833,9 +833,10 @@ describe("map-gen blobs", () => {
       expect(inWater(two.areas[area], ...at(30, 50))).toBe(true);
       expect(buildWorld(structuredClone(bay(type, second)))).toEqual(two);
     }
-    // The label sits on the largest blob, and the log names the blobs once.
-    const w = buildWorld(bay("sea", [{ x: 62, y: 50, reach: 9 }]));
-    expect(w.labels.find((l) => l.id === "t")).toMatchObject({ x: 620, y: 350 });
+    // The label sits in the widest part of the blobs, here the largest one, and the log names the blobs once.
+    const w = buildWorld(bay("sea", [{ x: 62, y: 50, reach: 9 }])), label = w.labels.find((l) => l.id === "t")!;
+    expect(label.x).toBeCloseTo(620, -1);
+    expect(label.y - label.size! * 0.3).toBeCloseTo(350, -1);
     expect(w.log.filter((l) => l.text === "The Reach is shaped from 2 blobs.")).toHaveLength(1);
     expect(buildWorld(bay("sea")).log.some((l) => l.text.includes("blobs"))).toBe(false);
   });

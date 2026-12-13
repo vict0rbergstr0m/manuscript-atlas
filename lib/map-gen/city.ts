@@ -1,10 +1,11 @@
 import { polygonContains } from "d3-polygon";
 import { H, W, chain, coastLines, f1, grow, nearestOnOutline, overlaps, region, round1, segDist, segX, shrink, type Pt } from "./geometry";
 import { ranksOf } from "./detail";
-import { keepOnSheet } from "./labels";
+import { districtSize, keepOnSheet } from "./labels";
+import { poles } from "./polylabel";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
-import { cellsPath, cellsWhere, coastSegs, makeMesh } from "./mesh";
+import { cellsPath, cellsWhere, coastSegs, edgeSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
@@ -675,7 +676,16 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   const stands = new Map(landmarks.map((l) => [l.id, l]));
   const markers: Marker[] = [stands.has(c.id) ? { id: c.id, x: ctr[0], y: ctr[1], icon: "", scale: 1, box: stands.get(c.id)!.r } : { id: c.id, x: ctr[0], y: ctr[1], icon: icons[c.type], scale: 2 }];
   const labels: Label[] = [];
-  for (const d of dseeds.slice(1)) labels.push({ id: d.p!.id, text: d.p!.name, x: f1(d.x), y: f1(d.y), kind: "district" });
+  // A district's name goes where its ground is widest, sized to fit it; with no ground of its own it stays at its seed.
+  dseeds.forEach((d, k) => {
+    if (!k) return;
+    const rings = chain(edgeSegs(m, (p, q) => (region_[p] === k) !== (region_[q] === k)).map(({ seg }) => seg)).map((line) => line.pts);
+    const spots = rings.length ? poles(rings, 4) : [];
+    const best = spots[0]?.room ? spots[0] : undefined, size = districtSize(d.p!.name, best?.room);
+    const at = (p: { x: number; y: number }): Pt => [f1(p.x), f1(p.y + size * 0.3)];
+    const [x, y] = best ? at(best) : [f1(d.x), f1(d.y)], alt = spots.slice(1).map(at);
+    labels.push({ id: d.p!.id, text: d.p!.name, x, y, kind: "district", size, room: f1(best?.room ?? 0), ...(alt.length ? { alt } : {}) });
+  });
   for (const k of kids) if (k.type !== "district" && k.type !== "room" && stable.has(k.id)) {
     const point = stable.get(k.id) ?? (k.x !== undefined && k.y !== undefined ? toV(k.x, k.y) : ctr);
     const [x, y] = point, l = stands.get(k.id);

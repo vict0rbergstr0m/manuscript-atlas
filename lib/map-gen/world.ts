@@ -2,7 +2,9 @@ import { polygonArea } from "d3-polygon";
 import { W, chain, coastLines, dist, f1, region, round1, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { ranksOf } from "./detail";
-import { keepOnSheet } from "./labels";
+import { DISTRICT_MIN, keepOnSheet, SPACING } from "./labels";
+import { poles } from "./polylabel";
+import { connect, unionOutline } from "./union";
 import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
@@ -415,11 +417,16 @@ function solve(input: MapInput): Solved {
   for (const p of crossroads.filter((p) => !p.unnamed)) labels.push({ id: p.id, text: p.name, x: p.x + 13, y: p.y + 5, kind: "inner", at: [p.x, p.y] });
   for (const p of terr.filter((p) => !p.unnamed)) {
     const sea = p.type === "sea" || p.type === "lake";
-    // The label sits on the largest blob.
-    const big = p.blobs.reduce((a, b) => (b.r > a.r ? b : a));
-    // Elsewhere to go when icons or names crowd it: the other blobs, then sideways along the biggest.
-    const alt: Pt[] = [...p.blobs.filter((b) => b !== big).sort((a, b) => b.r - a.r).map((b): Pt => [f1(b.x), f1(b.y)]), [f1(big.x - big.r * 0.5), f1(big.y)], [f1(big.x + big.r * 0.5), f1(big.y)]];
-    labels.push({ id: p.id, text: p.name, x: f1(big.x), y: f1(big.y), alt, kind: sea ? "sea" : "terrain", size: f1(p.type === "sea" ? 24 : Math.max(12, Math.min(19, big.r / 7))) });
+    // The label sits where the shape of all its blobs is widest, and elsewhere along it when icons or names crowd that.
+    const big = p.blobs.reduce((a, b) => (b.r > a.r ? b : a)), round = p.blobs.filter((b) => b.r > 0), outline = round.length ? unionOutline(connect(round), 5) : null;
+    const spots = outline ? poles([outline], 4) : [];
+    const pole = spots[0]?.room ? spots[0] : undefined, chars = [...p.name].length || 1, spacing = sea ? 0.32 : SPACING;
+    const want = sea ? 24 : Math.max(12, Math.min(19, big.r / 7)), fit = pole ? (3.2 * pole.room) / (chars * (0.55 + spacing)) : want;
+    const size = f1(sea ? Math.min(want, Math.max(14, fit)) : Math.min(want, Math.max(DISTRICT_MIN, fit)));
+    const at = (q: { x: number; y: number }): Pt => [f1(q.x), f1(q.y + size * 0.3)];
+    const alt: Pt[] = pole ? spots.slice(1).map(at) : [...p.blobs.filter((b) => b !== big).sort((a, b) => b.r - a.r).map((b): Pt => [f1(b.x), f1(b.y)]), [f1(big.x - big.r * 0.5), f1(big.y)], [f1(big.x + big.r * 0.5), f1(big.y)]];
+    const [x, y] = pole ? at(pole) : [f1(big.x), f1(big.y)];
+    labels.push({ id: p.id, text: p.name, x, y, alt, kind: sea ? "sea" : "terrain", size, ...(pole ? { room: f1(pole.room) } : {}) });
   }
   for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
@@ -433,7 +440,8 @@ function solve(input: MapInput): Solved {
     const orphan = p.type === "district" && !settle.has(p.id);
     // A district inside a settlement has no icon of its own here, so its name waits for the city view.
     if (p.type === "district" && !orphan) continue;
-    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 4 : 17)), kind: "inner", ...(p.type === "district" ? {} : { at: [p.x, p.y] as Pt }), ...(orphan ? { warn: true } : {}) });
+    // An orphan district has no ground to fit its name to: it stays at its marker, at the smallest size.
+    labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 3 : 17)), ...(p.type === "district" ? { kind: "district", size: DISTRICT_MIN } : { kind: "inner", at: [p.x, p.y] as Pt }), ...(orphan ? { warn: true } : {}) });
   }
 
   const coast = coastLines(chain(coastSegs(mesh, water)));
