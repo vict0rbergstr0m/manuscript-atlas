@@ -68,6 +68,13 @@ export function edgeSegs(mesh: Mesh, differs: (p: number, q: number) => boolean)
   return segs;
 }
 
+/** The cells joined to `from` through cells where `ok` holds (`from` itself always counts). */
+export function component(mesh: Mesh, from: number, ok: (i: number) => boolean) {
+  const run = new Set([from]), todo = [from];
+  for (let u = todo.pop(); u !== undefined; u = todo.pop()) for (const v of mesh.nb[u]) if (!run.has(v) && ok(v)) { run.add(v); todo.push(v); }
+  return run;
+}
+
 /** Voronoi edges that separate water cells from land cells. */
 export const coastSegs = (mesh: Mesh, water: Uint8Array) => edgeSegs(mesh, (p, q) => water[p] !== water[q]).map(({ seg }) => seg);
 

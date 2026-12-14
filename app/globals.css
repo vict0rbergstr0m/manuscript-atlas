@@ -692,7 +692,6 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .lbl[data-cull][data-hot] { opacity: var(--o, 1); }
 .atlas-sheet .lbl[data-hot], .atlas-sheet .lbl[data-force] { fill: #8a2118; stroke: #f6e8c4; }
 .atlas-sheet g[data-hot] .place-icon, .atlas-sheet g[data-force] .place-icon { filter: drop-shadow(0 0 2px #b3261e); }
-.atlas-sheet .leader { fill: none; stroke: #3b2f23; stroke-width: 1; stroke-opacity: .45; vector-effect: non-scaling-stroke; pointer-events: none; }
 .map-terrain[data-editing="true"] .handle { cursor: grab; }
 .map-window[data-road] .map-terrain .handle { cursor: crosshair; }
 .map-terrain .handle { cursor: pointer; }

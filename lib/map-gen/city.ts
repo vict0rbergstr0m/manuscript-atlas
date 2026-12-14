@@ -5,7 +5,7 @@ import { districtSize, keepOnSheet } from "./labels";
 import { poles } from "./polylabel";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
-import { cellsPath, cellsWhere, cheapest, coastSegs, edgeSegs, makeMesh } from "./mesh";
+import { cellsPath, cellsWhere, cheapest, coastSegs, component, edgeSegs, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
@@ -719,10 +719,15 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   const stands = new Map(landmarks.map((l) => [l.id, l]));
   const markers: Marker[] = [stands.has(c.id) ? { id: c.id, x: ctr[0], y: ctr[1], icon: "", scale: 1, box: stands.get(c.id)!.r } : { id: c.id, x: ctr[0], y: ctr[1], icon: icons[c.type], scale: 2 }];
   const labels: Label[] = [];
-  // A district's name goes where its ground is widest, sized to fit it; with no ground of its own it stays at its seed.
+  // A district's name goes where its ground is widest, sized to fit it; with no ground of its own it stays at its seed. Only the main area counts: the ground joined to the seed, not the cells held for places in it or the corridors to them, which can run far off.
   dseeds.forEach((d, k) => {
     if (!k) return;
-    const rings = chain(edgeSegs(m, (p, q) => (region_[p] === k) !== (region_[q] === k)).map(({ seg }) => seg)).map((line) => line.pts);
+    const own = (i: number) => region_[i] === k, at0 = del.find(d.x, d.y);
+    let start: number | undefined = own(at0) ? at0 : undefined, off = Infinity;
+    if (start === undefined) for (let i = 0; i < n; i++) if (own(i) && rank[i] >= 3) { const away = seedAway(i, k); if (away < off) { off = away; start = i; } }
+    let run = start === undefined ? undefined : component(m, start, (i) => own(i) && rank[i] >= 3);
+    if (start !== undefined && run!.size < 3) run = component(m, start, own);
+    const rings = run ? chain(edgeSegs(m, (p, q) => run!.has(p) !== run!.has(q)).map(({ seg }) => seg)).map((line) => line.pts) : [];
     const spots = rings.length ? poles(rings, 4) : [];
     const best = spots[0]?.room ? spots[0] : undefined, size = districtSize(d.p!.name, best?.room);
     const at = (p: { x: number; y: number }): Pt => [f1(p.x), f1(p.y + size * 0.3)];
@@ -733,8 +738,10 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     const point = stable.get(k.id) ?? (k.x !== undefined && k.y !== undefined ? toV(k.x, k.y) : ctr);
     const [x, y] = point, l = stands.get(k.id);
     if (l) {
+      // No icon: the name is centred on the footprint, with spots round it to try, and never leaves it.
+      const low = (dx: number, dy: number): Pt => [f1(l.x + dx), f1(l.y + dy)], s = l.r * 0.3;
       markers.push({ id: k.id, x: l.x, y: l.y, icon: "", scale: 1, box: l.r, ...(cityAuto[k.id] ? { auto: true } : {}) });
-      labels.push({ id: k.id, text: k.name, x: l.x, y: f1(l.y + l.r + 14), kind: "inner", size: 15, at: [l.x, l.y] });
+      labels.push({ id: k.id, text: k.name, x: low(0, 0)[0], y: low(0, 0)[1], kind: "inner", size: 15, mid: true, room: f1(l.r), alt: [low(0, -s), low(0, s), low(-s, 0), low(s, 0)] });
       continue;
     }
     markers.push({ id: k.id, x: f1(x), y: f1(y), icon: icons[k.type] ?? (k.type === "building" ? "g-building" : "g-district"), scale: 1.7, ...(cityAuto[k.id] ? { auto: true } : {}) });

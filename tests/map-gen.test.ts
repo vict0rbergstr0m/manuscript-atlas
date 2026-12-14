@@ -1182,12 +1182,14 @@ describe("map-gen landmarks", () => {
     expect(city.markers[0]).toMatchObject({ id: "keep", box: city.landmarks[0].r });
   });
 
-  it("shows a castle inside a city, and gives every landmark a label beside a box the size of its footprint", () => {
+  it("shows a castle inside a city, and gives every landmark a label centred on a box the size of its footprint", () => {
     const { city } = scene(all);
     for (const l of city.landmarks) {
       const marker = city.markers.find(({ id }) => id === l.id)!, label = city.labels.find(({ id }) => id === l.id)!;
       expect(marker.box).toBe(l.r);
-      expect(label.at).toEqual([l.x, l.y]);
+      expect(label.at).toBeUndefined();
+      expect(label.x).toBe(l.x);
+      expect(label.room).toBeCloseTo(l.r, 0);
     }
   });
 

@@ -31,14 +31,16 @@ export type Coast = { points: Pt[]; closed: boolean };
 /** `box`: half the side of an invisible square the marker takes up, for places drawn as an area, so a label sits beside the area. With a box and no icon nothing else shows. */
 export type Marker = { id: string; x: number; y: number; icon: string; scale: number; auto?: boolean; box?: number };
 export type Label = { id: string; text: string; x: number; y: number; kind: "sea" | "terrain" | "city" | "settlement" | "inner" | "district" | "gate" | "realm" | "region"; size?: number; warn?: boolean;
-  /** Labels of places drawn as an icon: where the icon stands. The canvas sets such a label beside it, wherever there is room; `x` and `y` are only its first spot. */
+  /** Labels of places drawn as an icon: where the icon stands. The canvas sets such a label beside the glyph, in the first free spot, or hides it; `x` and `y` are only its first spot. */
   at?: Pt;
   /** A city's extent (x0, y0, x1, y1) in place of its icon: the name sits outside it. */
   around?: [number, number, number, number];
   /** Other places for an area's name (terrain, realm), after `x` and `y`. */
   alt?: Pt[];
-  /** An area's name: the distance from its spot to the edge of the area, so that the bigger ones are placed first. */
-  room?: number; };
+  /** The name of an area, or of a place drawn without an icon (a landmark): `x` and `y` are the spot centred on it, `alt` others inside it, and `room` the distance from the spot to its edge, so that the bigger ones are placed first. */
+  room?: number;
+  /** `x`, `y` and `alt` are the middle of the text, not its baseline: the name sits centred on the point at any zoom. */
+  mid?: boolean; };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
 export type Territory = { id: string; kind: "realm" | "region"; d: string; color: string; area: number; members: number };

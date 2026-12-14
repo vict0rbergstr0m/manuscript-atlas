@@ -525,7 +525,6 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   };
   /** Text sizes in units of the label's font size on screen (they do not change while it is only moved), by element. */
   const measured = useRef(new WeakMap<Element, { text: string; w: number; h: number; ascent: number; font: number }>());
-  const leaders = useRef<SVGPathElement>(null);
   const settle = () => {
     // Mid-gesture the terrain is only transformed, so what is measured would not match the scale.
     if (gesture.current !== undefined) return;
@@ -547,10 +546,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     const frame = root.getBoundingClientRect(), lz = labelScale(seen.zoom) * factor / 100, fontsReady = document.fonts?.status !== "loading";
     const rel = ({ left, top, right, bottom }: DOMRect): Rect => ({ x0: left - frame.left, y0: top - frame.top, x1: right - frame.left, y1: bottom - frame.top });
     const showing = (id: string, rank: number) => keep.has(id) || opacityAt(floors[Math.min(rank, floors.length - 1)], now) > 0;
+    // An icon's box is its drawn glyph alone, not the marker's invisible footprint or any hit area; a place without a glyph is no obstacle, only its name is placed.
     const obstacles: Rect[] = [], iconBoxes = new Map<string, Rect>();
     for (const element of elements) {
-      if (element.tagName !== "g" || !showing(element.dataset.id!, Number(element.dataset.rank))) continue;
-      const box = rel(element.getBoundingClientRect());
+      const glyph = element.tagName === "g" ? element.querySelector(".place-icon") : null;
+      if (!glyph || !showing(element.dataset.id!, Number(element.dataset.rank))) continue;
+      const box = rel(glyph.getBoundingClientRect());
       iconBoxes.set(element.dataset.id!, box);
       obstacles.push(box);
     }
@@ -558,7 +559,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     const specs: LabelSpec[] = [], entries: { element: SVGElement; id: string; ok: boolean }[] = [];
     for (const element of elements) {
       if (!element.classList.contains("lbl")) continue;
-      const { id: name, rank: rankText, kind, at, around, alt, x: x0, y: y0, room } = element.dataset, rank = Number(rankText), id = `${name}#${entries.length}`;
+      const { id: name, rank: rankText, kind, at, around, alt, x: x0, y: y0, room, mid } = element.dataset, rank = Number(rankText), id = `${name}#${entries.length}`;
       const entry = { element, id, ok: false };
       entries.push(entry);
       if (!showing(name!, rank)) continue;
@@ -569,40 +570,36 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         if (fontsReady) measured.current.set(element, size);
       }
       const spec: LabelSpec = { id, ...boxOf(size, lz * now), rank, weight: weights[kind!], force: keep.has(name!) };
-      if (at) {
-        const around_ = around?.split(",").map(Number);
-        spec.anchor = around_ ? { x0: around_[0] * now, y0: around_[1] * now, x1: around_[2] * now, y1: around_[3] * now } : iconBoxes.get(name!);
-        if (!spec.anchor) continue;
+      const around_ = around?.split(",").map(Number), anchor = around_ ? { x0: around_[0] * now, y0: around_[1] * now, x1: around_[2] * now, y1: around_[3] * now } : iconBoxes.get(name!);
+      if (at && anchor) {
+        spec.anchor = anchor;
+        spec.font = size.font * lz * now;
         if (kind === "city") spec.order = CITY_SLOTS;
       } else {
+        // An area, or a place without an icon (a building or area drawn on the sheet): the name is centred on it, at smaller sizes before it hides.
         const at_ = [[Number(x0), Number(y0)], ...(alt ? alt.split(" ").map((pair) => pair.split(",").map(Number)) : [])];
-        spec.centres = at_.map(([x, y]) => ({ x: x * now, y: y * now - spec.ascent + spec.h / 2 }));
-        spec.keep = rank === 0 && !areaKinds.has(kind!);
-        if (areaKinds.has(kind!)) Object.assign(spec, { late: true, scales: SHRINK, font: size.font * lz * now, area: Number(room) ** 2 || undefined });
+        spec.centres = at_.map(([x, y]) => ({ x: x * now, y: mid === undefined ? y * now - spec.ascent + spec.h / 2 : y * now }));
+        const flat = areaKinds.has(kind!) || room !== undefined || Boolean(at);
+        spec.keep = rank === 0 && !flat;
+        if (flat) Object.assign(spec, { late: true, scales: SHRINK, font: size.font * lz * now, area: Number(room) ** 2 || undefined });
       }
       entry.ok = true;
       specs.push(spec);
     }
     const placed = new Map(placeLabels(specs, obstacles, { x0: 0, y0: 0, x1: drawn.width * now, y1: drawn.height * now }).map((place) => [place.id, place]));
     const set = (element: Element, name: string, value: string) => { if (element.getAttribute(name) !== value) element.setAttribute(name, value); };
-    let lines = "";
     for (const { element, id, ok } of entries) {
       const place = ok ? placed.get(id) : undefined;
-      if (place && element.dataset.at) {
+      if (place) {
         set(element, "x", String(Math.round(place.x / now * 10) / 10));
         set(element, "y", String(Math.round(place.y / now * 10) / 10));
         const align = place.align === "middle" ? "" : place.align;
         if ((element as SVGElement).style.textAnchor !== align) (element as SVGElement).style.textAnchor = align;
-      } else if (place) {
-        set(element, "x", String(Math.round(place.x / now * 10) / 10));
-        set(element, "y", String(Math.round(place.y / now * 10) / 10));
         if (place.shown && place.scale !== 1) (element as SVGElement).style.setProperty("--ks", String(place.scale));
       }
       const show = Boolean(place?.shown);
       if (element.hasAttribute("data-cull") === show) element.toggleAttribute("data-cull", !show);
-      if (show && place?.leader) lines += `M${place.leader[0].x / now},${place.leader[0].y / now}L${place.leader[1].x / now},${place.leader[1].y / now}`;
     }
-    leaders.current?.setAttribute("d", lines);
   };
   useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
@@ -680,7 +677,6 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               })}
               <SpotHandles spots={spots} visible={visible} city={Boolean(city)} editable={editable} selectedId={selected?.id} selectedIds={selectedIds}
                 handle={handle} symbolScale={symbolScale} kx={kx} ky={ky} on={on} />
-              <path className="leader" ref={leaders} />
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
