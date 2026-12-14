@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { WallShapeControl } from "../wall-shape-control";
 
 const storageKey = "atlas-map-card-sections";
 /** Open when nothing is remembered. Roads and walls and the appearances are the ones that are looked at least. */
@@ -75,12 +76,16 @@ function BlobControls({ sizes, disabled, max, guide, settlement, onAdd, onDraft,
 export type RoadProps = {
   autoRoads?: { checked: boolean; onChange: (on: boolean) => void };
   wall?: { checked: boolean; onChange: (on: boolean) => void };
+  /** How smooth the ground and wall of a district are; set for every district, walled or not. */
+  wallShape?: { value?: number; onChange: (value: number | null) => void };
+  /** The wall of the place's district or city runs through its spot. */
+  onWall?: { checked: boolean; onChange: (on: boolean) => void };
   /** What a crossroads does. */
   crossroads?: boolean;
   disabled: boolean;
 };
 
-function RoadControls({ autoRoads, wall, crossroads, disabled }: RoadProps) {
+function RoadControls({ autoRoads, wall, wallShape, onWall, crossroads, disabled }: RoadProps) {
   return (
     <>
       {autoRoads && (
@@ -93,6 +98,13 @@ function RoadControls({ autoRoads, wall, crossroads, disabled }: RoadProps) {
         <div className="map-road-control">
           <label><input type="checkbox" checked={wall.checked} disabled={disabled} onChange={(event) => wall.onChange(event.currentTarget.checked)} />Has its own wall</label>
           <p className="muted small">Draws a wall around this district inside the city wall, with gates where main streets cross it. Visible in the city view.</p>
+        </div>
+      )}
+      {wallShape && <WallShapeControl value={wallShape.value} disabled={disabled} onSave={wallShape.onChange} />}
+      {onWall && (
+        <div className="map-road-control">
+          <label><input type="checkbox" checked={onWall.checked} disabled={disabled} onChange={(event) => onWall.onChange(event.currentTarget.checked)} />On the wall</label>
+          <p className="muted small">The wall of its district, or of the city, bends to run through this place: a bastion, or broken where its footprint stands. Drag the place to move the wall. Nothing changes where there is no wall.</p>
         </div>
       )}
       {crossroads && <p className="muted small">Roads prefer to pass through this junction when the terrain-cost detour is at most 35%. Drag it to guide nearby routes, or connect it manually. It does not create land or force a road.</p>}
@@ -132,7 +144,7 @@ export function DetailCard({ selectionKey, label, title, basics, reach, blobs, s
       return next;
     });
   }
-  const shape = reach || blobs, roadsShown = roads && (roads.autoRoads || roads.wall || roads.crossroads);
+  const shape = reach || blobs, roadsShown = roads && (roads.autoRoads || roads.wall || roads.wallShape || roads.onWall || roads.crossroads);
   const part = (id: string, name: string, content: ReactNode) => <Section id={id} title={name} open={open(id)} onToggle={toggle}>{content}</Section>;
 
   return (

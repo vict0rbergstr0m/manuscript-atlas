@@ -1,5 +1,6 @@
 "use client";
 
+import { WallShapeControl } from "./wall-shape-control";
 import { cityPlan, planKeys, type CityPlanValues, type SettlementSettings, type WaterSide } from "../../lib/schema/settlement";
 
 const streets = [["organic", "Organic"], ["grid", "Grid"], ["radial", "Radial"], ["mixed", "Mixed"]] as const;
@@ -29,7 +30,7 @@ function Stepper({ name, hint, value, min, max, start, disabled, onChange }: {
 export function CityPlanControls({ values, disabled, onSave }: { values: CityPlanValues; disabled: boolean; onSave?: (settings: SettlementSettings) => Promise<boolean> }) {
   const plan = cityPlan(values), set = planKeys.filter((key) => values[key] !== undefined);
   if (!onSave) {
-    const parts = [plan.streets !== "organic" && `${label(streets, plan.streets)} streets`, plan.mainStreets !== undefined && `${plan.mainStreets} main streets`, plan.wall !== "auto" && `${label(walls, plan.wall)} wall`,
+    const parts = [plan.streets !== "organic" && `${label(streets, plan.streets)} streets`, plan.mainStreets !== undefined && `${plan.mainStreets} main streets`, plan.wall !== "auto" && `${label(walls, plan.wall)} wall`, plan.wallShape > 0 && `${plan.wallShape}% smooth wall`,
       values.gates !== undefined && `${values.gates} gates`, plan.outskirts !== "auto" && `${label(outskirts, plan.outskirts)} outskirts`,
       plan.water !== "auto" && (plan.water === "coast" || plan.water === "lake" ? `${label(waters, plan.water)}${plan.waterSide ? ` to the ${sideName[plan.waterSide]}` : ""}` : `${label(waters, plan.water)} water`)].filter(Boolean);
     return parts.length ? <p>{parts.join(" · ")}</p> : null;
@@ -46,6 +47,7 @@ export function CityPlanControls({ values, disabled, onSave }: { values: CityPla
           {walls.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select>
       </label>
+      <WallShapeControl value={values.wallShape} disabled={disabled} onSave={(wallShape) => void onSave({ wallShape })} />
       <Stepper name="Gates" hint="At least this many in a wall" value={values.gates} min={1} max={8} start={4} disabled={disabled} onChange={(gates) => void onSave({ gates })} />
       <div role="group" aria-label="Outskirts"><span className="map-plan-label">Outskirts</span>
         <div className="map-segments">{outskirts.map(([key, text]) => <button key={key} type="button" className="map-control" aria-pressed={plan.outskirts === key} onClick={() => plan.outskirts !== key && void onSave({ outskirts: key })}>{text}</button>)}</div>

@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, replaceBlobs, setAutomaticRoads, setDistrictWall, setSettlementSettings, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, replaceBlobs, setAutomaticRoads, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -226,6 +226,24 @@ export function applyAuthorEdit(layers: Layers, change:
     const current = layers.view.map?.locations.find((entry) => entry.id === own.id);
     setDistrictWall({ ...current }, change.walled);
     own.walled = change.walled;
+  }
+  else if (change.kind === "wall-shape") {
+    const own = ownLocation(layers, change.id);
+    const current = { ...layers.view.map?.locations.find((entry) => entry.id === own.id) };
+    setWallShape(current, change.shape);
+    // The author's own entry overrides the analysis's: a 0 stays where the analysis has a wall shape to undo.
+    const analysed = layers.analysis.map?.locations.find((entry) => entry.id === own.id)?.wallShape !== undefined;
+    if (current.wallShape !== undefined) own.wallShape = current.wallShape;
+    else if (analysed) own.wallShape = 0;
+    else delete own.wallShape;
+  }
+  else if (change.kind === "on-wall") {
+    const own = ownLocation(layers, change.id);
+    const current = { ...layers.view.map?.locations.find((entry) => entry.id === own.id) };
+    setOnWall(current, change.onWall);
+    if (change.onWall) own.onWall = true;
+    else if (layers.analysis.map?.locations.find((entry) => entry.id === own.id)?.onWall) own.onWall = false;
+    else delete own.onWall;
   }
   else if (change.kind === "settlement") {
     const own = ownLocation(layers, change.id);

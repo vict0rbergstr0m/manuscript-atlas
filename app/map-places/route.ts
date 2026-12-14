@@ -3,7 +3,7 @@ import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/e
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
 import { MAX_BLOBS } from "../../lib/map-features";
 import { featureTypes } from "../../lib/schema/place-types";
-import { settlementSettingsSchema } from "../../lib/schema/settlement";
+import { settlementSettingsSchema, wallShapeSchema } from "../../lib/schema/settlement";
 import { blobSchema, mapFeatureSchema } from "../../lib/schema/map";
 import { requireSession } from "../../lib/require-session";
 
@@ -39,6 +39,8 @@ const item = z.union([
   z.object({ placeId: id, settlement: settlementSettingsSchema }),
   z.object({ placeId: id, autoRoads: z.boolean() }),
   z.object({ placeId: id, walled: z.boolean() }),
+  z.object({ placeId: id, wallShape: wallShapeSchema.nullable() }),
+  z.object({ placeId: id, onWall: z.boolean() }),
   z.object({ placeId: id, blob: blobEdit }),
   z.object({ placeId: id, blobs: blobList }),
   z.object({ placeId: id, unplace: z.literal(true), hidden: z.boolean().optional() }),
@@ -62,6 +64,8 @@ function toChange(data: Item | { locationId: string; x: number; y: number; paren
   if ("settlement" in data) return { kind: "settlement", id: data.placeId, settings: data.settlement };
   if ("autoRoads" in data) return { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
   if ("walled" in data) return { kind: "district-wall", id: data.placeId, walled: data.walled };
+  if ("wallShape" in data) return { kind: "wall-shape", id: data.placeId, shape: data.wallShape };
+  if ("onWall" in data) return { kind: "on-wall", id: data.placeId, onWall: data.onWall };
   if ("blobs" in data) return { kind: "blobs", id: data.placeId, blobs: data.blobs };
   if ("blob" in data) return { kind: "blob", id: data.placeId, edit: data.blob };
   if ("reach" in data) return { kind: "reach", id: data.placeId, reach: data.reach };

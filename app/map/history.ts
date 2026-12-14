@@ -113,6 +113,14 @@ export function wallEntry(id: string, name: string, before: boolean | undefined,
   return { label: `wall of ${name}`, undo: [{ placeId: id, walled: before === true }], redo: [{ placeId: id, walled: after }] };
 }
 
+export function wallShapeEntry(id: string, name: string, before: number | undefined, after: number | null): Entry {
+  return { label: `wall shape of ${name}`, undo: [{ placeId: id, wallShape: before ?? null }], redo: [{ placeId: id, wallShape: after }] };
+}
+
+export function onWallEntry(id: string, name: string, before: boolean | undefined, after: boolean): Entry {
+  return { label: `wall position of ${name}`, undo: [{ placeId: id, onWall: before === true }], redo: [{ placeId: id, onWall: after }] };
+}
+
 /** Every blob edit is undone by putting the list back as it was. */
 export function blobsEntry(owner: Owner, name: string, label: string, before: MapBlob[], after: MapBlob[]): Entry {
   const body = (blobs: MapBlob[]) => owner.feature ? featureBody({ action: "blobs", id: owner.id, blobs }) : { placeId: owner.id, blobs };

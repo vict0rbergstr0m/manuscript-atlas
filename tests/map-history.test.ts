@@ -3,7 +3,7 @@ import * as editRequest from "../lib/edit-request";
 import { PATCH } from "../app/map-places/route";
 import {
   asRequest, autoRoadsEntry, blobsEntry, combine, emptyHistory, featureAddEntry, featureRemoveEntry, historyLimit, moveFeatureEntry, placeEntry, reachEntry,
-  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, type Entry,
+  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, wallShapeEntry, onWallEntry, type Entry,
 } from "../app/map/history";
 
 const entry = (label: string): Entry => ({ label, undo: [{ placeId: label, unplace: true }], redo: [{ placeId: label, x: 1, y: 2 }] });
@@ -122,6 +122,15 @@ describe("what takes an edit back", () => {
     expect(autoRoadsEntry({ id: "f-1", feature: true }, "Village", false, true).undo).toEqual([{ feature: { action: "auto-roads", id: "f-1", autoRoads: false } }]);
     expect(wallEntry("map-ward", "Ward", undefined, true).undo).toEqual([{ placeId: "map-ward", walled: false }]);
     expect(wallEntry("map-ward", "Ward", true, false).undo).toEqual([{ placeId: "map-ward", walled: true }]);
+  });
+
+  it("restores a wall shape, a city's wall shape and a place on the wall", () => {
+    expect(wallShapeEntry("map-ward", "Ward", undefined, 70)).toMatchObject({ undo: [{ placeId: "map-ward", wallShape: null }], redo: [{ placeId: "map-ward", wallShape: 70 }] });
+    expect(wallShapeEntry("map-ward", "Ward", 70, null).undo).toEqual([{ placeId: "map-ward", wallShape: 70 }]);
+    expect(settlementEntry({ id: "map-a" }, "Cindir", { population: 900 }, { wallShape: 60 }).undo).toEqual([{ placeId: "map-a", settlement: { wallShape: null } }]);
+    expect(settlementEntry({ id: "map-a" }, "Cindir", { wallShape: 20 }, { wallShape: null }).undo).toEqual([{ placeId: "map-a", settlement: { wallShape: 20 } }]);
+    expect(onWallEntry("map-bar", "Barracks", undefined, true)).toMatchObject({ undo: [{ placeId: "map-bar", onWall: false }], redo: [{ placeId: "map-bar", onWall: true }] });
+    expect(onWallEntry("map-bar", "Barracks", true, false).undo).toEqual([{ placeId: "map-bar", onWall: true }]);
   });
 
   it("puts the whole list of blobs back, whatever was done to it", () => {

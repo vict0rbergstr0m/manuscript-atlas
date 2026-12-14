@@ -14,6 +14,7 @@ import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
 import { settlementFootprint, type SettlementFootprint } from "./settlement";
+import { isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
 import { isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 
@@ -154,6 +155,20 @@ function solve(input: MapInput): Solved {
         }
         footprint = grown;
         growth = { factor, names: reachable.map(nameOf) };
+      }
+    }
+    // The wall shape the author chose, and the places on the wall, reshape the ground the city stands on (growth rules are unchanged).
+    const place = lay.tree.byId.get(s.id), shape = place?.wallShape ?? 0, style = place?.wall ?? "auto";
+    const pinned = anchors.filter((id) => { const p = lay.tree.byId.get(id); return !!p && isPinned(p) && !wallOwnerId(lay.tree, id); }), walls_ = style !== "none" && (style !== "auto" || lay.hulls.has(s.id));
+    if (footprint.outline.length && (shape > 0 || (walls_ && pinned.length))) {
+      const pins = walls_ ? pinned : [], rEq = Math.sqrt(footprint.area / Math.PI);
+      const before = footprint;
+      footprint = reshapeFootprint(footprint, { centre: [s.x, s.y], shape, contents: anchors.filter((id) => !pins.includes(id) && footprint.has(...lay.pos.get(id)!)).map((id) => lay.pos.get(id)!), pins: pins.map((id) => lay.pos.get(id)!), pad: rEq * 0.12, reach: rEq * Math.sqrt(GROWTH_CAP) * 1.5, elevation });
+      if (shape > 0) rule(`${s.name}'s ground and wall are drawn ${shape >= 100 ? "perfectly smooth" : `${shape}% smooth`}.`, s.id);
+      const smooth = polarOf(before.outline, [s.x, s.y]);
+      for (const id of pins) {
+        const [x, y] = lay.pos.get(id)!, d = Math.hypot(x - s.x, y - s.y);
+        if (d <= rEq * Math.sqrt(GROWTH_CAP) * 1.5) rule(`The wall of ${s.name} bends ${d > radiusAt(smooth, Math.atan2(y - s.y, x - s.x)) ? "out to take in" : "in to run through"} ${nameOf(id)}.`, s.id);
       }
     }
     footprints.set(s.id, footprint);

@@ -19,6 +19,21 @@ describe("map batch requests", () => {
     expect((await PATCH(request({ ...selection, placeId: "map-ward", walled: "yes" }))).status).toBe(400);
   });
 
+  it("accepts a wall shape and a place on the wall, and rejects invalid values", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", wallShape: 40 }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "wall-shape", id: "map-ward", shape: 40 });
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", wallShape: null }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "wall-shape", id: "map-ward", shape: null });
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", wallShape: 101 }))).status).toBe(400);
+    expect((await PATCH(request({ ...selection, placeId: "map-bar", onWall: true }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "on-wall", id: "map-bar", onWall: true });
+    expect((await PATCH(request({ ...selection, placeId: "map-bar", onWall: "yes" }))).status).toBe(400);
+    // a city's wall shape is one of its layout settings
+    expect((await PATCH(request({ ...selection, placeId: "map-city", settlement: { wallShape: 75 } }))).status).toBe(200);
+    expect((await PATCH(request({ ...selection, placeId: "map-city", settlement: { wallShape: 120 } }))).status).toBe(400);
+  });
+
   it("accepts road controls and crossroads while rejecting invalid toggle values", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     expect((await PATCH(request({ ...selection, placeId: "map-town", autoRoads: false }))).status).toBe(200);

@@ -1,4 +1,4 @@
-import { polygonContains } from "d3-polygon";
+import { polygonArea, polygonContains } from "d3-polygon";
 import { H, W, chain, coastLines, f1, grow, nearestOnOutline, overlaps, region, round1, segDist, segX, shrink, type Pt } from "./geometry";
 import { ranksOf } from "./detail";
 import { districtSize, keepOnSheet } from "./labels";
@@ -13,7 +13,8 @@ import { axisOf, offsetOutline, polyLineDist, rayHit, reachFn, turn } from "./ci
 import { beside, bridgeSpots, dryRuns, makeRiver, makeShore, resample, runsWhere, sideAngle } from "./city-water";
 import { buildLandmark, footprint as landmarkFootprint, landmarkRadius } from "./landmark";
 import type { CityMap, Glyph, Label, Landmark, LogEntry, MapInput, Marker, Spot } from "./types";
-import { districtWall, wallCrosses, wallGates, wallTowers } from "./inner-wall";
+import { breakWall, districtWall, largest, shapedWall, wallCrosses, wallGates, wallTowers, type WallLine } from "./inner-wall";
+import { blendRadii, bendRadii, fromPolar, holdRadii, isPinned, polarOf, polarWhere, radiusAt, roundedHull, wallOwnerId, type Circle } from "./wall-shape";
 import { icons, solveWorld } from "./world";
 
 export const ZOOM = 4;
@@ -456,16 +457,63 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
       for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - bx, pts[i][1] - by) < blob.r * Z) take(i, k, 3);
     });
   });
+  // A district the author shaped, or one with a place on its wall, is given a smooth outline: its ground follows it, and its wall is drawn along it.
+  const spotOf = (id: string): Pt => { const plan = plans.find((q) => q.id === id); return plan ? [plan.x, plan.y] : stable.get(id)!; };
+  const pinnedKids = kids.filter((k) => isPinned(k) && lay.byId.has(k.id) && stable.has(k.id));
+  const familyOf = (k: number) => new Set([k, ...dseeds.flatMap((o, j) => o.p && lay.tree.ancestors(o.p.id).includes(dseeds[k].p!.id) ? [j] : [])]);
+  // places on the city's own wall: no tower stands within reach of one, and each without a footprint of its own is a bastion in the wall
+  const cityPins = walled ? pinnedKids.filter((kid) => !wallOwnerId(lay.tree, kid.id)) : [];
+  const shaped = new Map<number, Pt[]>(), shapeLog: string[] = [];
+  const order = dseeds.flatMap((d, k) => d.p ? [k] : []).sort((a, b) => lay.tree.ancestors(dseeds[b].p!.id).length - lay.tree.ancestors(dseeds[a].p!.id).length || a - b);
+  const pinsOf = (k: number) => pinnedKids.filter((kid) => indexOf.get(wallOwnerId(lay.tree, kid.id) ?? "") === k);
+  for (const k of order) {
+    const d = dseeds[k], s = d.p!.wallShape ?? 0, pins = pinsOf(k);
+    if (!(s > 0 || pins.length)) continue;
+    const fam = familyOf(k), own = (i: number) => fam.has(region_[i]), centre: Pt = [d.x, d.y], pinned = new Set(pins.map((kid) => kid.id));
+    let cellArea = 0;
+    for (let i = 0; i < n; i++) if (own(i) && rank[i] >= 3) cellArea += Math.abs(polygonArea(m.poly[i]));
+    const blobs = lay.byId.get(d.p!.id)?.blobs ?? [];
+    // what the outline must hold: the district's own ground as a circle of the same area, its blobs, and a circle round each place placed in it
+    const held_: Circle[] = [...fam].flatMap((j) => mine[j].filter((child) => !pinned.has(child.id)).map((child): Circle => ({ x: child.at[0], y: child.at[1], r: child.district ? 12 : child.r + 8 })));
+    const circles: Circle[] = [{ x: d.x, y: d.y, r: Math.max(Math.sqrt(cellArea / Math.PI) || 20, (blobs[0]?.r ?? 0) * Z) }, ...held_,
+      ...blobs.slice(1).filter((blob) => blob.r > 0).map((blob): Circle => { const [x, y] = toV(blob.x, blob.y); return { x, y, r: blob.r * Z }; })];
+    // only the ground joined to the district counts, as in the wall traced along its cells: not the islands the noisy split leaves
+    const ground = new Set(largest(m, cellsWhere(n, own), [...fam].flatMap((j) => keep[j])).flat());
+    const smooth = blendRadii(polarWhere(centre, (p) => ground.has(del.find(p[0], p[1])), 460), polarOf(roundedHull(circles), centre), s);
+    const hold = holdRadii(centre, held_), radii = pins.length ? bendRadii(smooth, centre, pins.map((kid) => spotOf(kid.id)), hold) : smooth.map((r, k) => Math.max(r, hold[k]));
+    const outline = fromPolar(centre, radii), zone = region(outline);
+    // the ground follows the outline: cells inside it join the district (unless a place of another needs them), and cells it leaves out go to the nearest other seed
+    for (let i = 0; i < n; i++) {
+      if (!inside[i]) continue;
+      if (zone.has(...pts[i])) { if (!fam.has(region_[i])) take(i, k, 3); }
+      else if (region_[i] === k && rank[i] >= 3) {
+        let to = plain[i], far = Infinity;
+        if (fam.has(to)) dseeds.forEach((_, j) => { if (!fam.has(j) && seedAway(i, j) < far) { far = seedAway(i, j); to = j; } });
+        region_[i] = to; rank[i] = 9;
+      }
+    }
+    shaped.set(k, outline);
+    if (s > 0) shapeLog.push(`${d.p!.name}'s ground and wall are drawn ${s >= 100 ? "perfectly smooth" : `${s}% smooth`}.`);
+    for (const kid of pins) {
+      const at = spotOf(kid.id), off = Math.atan2(at[1] - centre[1], at[0] - centre[0]);
+      shapeLog.push(`The wall of ${d.p!.name} bends ${Math.hypot(at[0] - centre[0], at[1] - centre[1]) > radiusAt(smooth, off) ? "out to take in" : "in to run through"} ${kid.name}.`);
+    }
+  }
   // a walled district closes a wall round its ground and the ground of the districts inside it
   const innerWalls: CityMap["innerWalls"] = [];
   dseeds.forEach((d, k) => {
     if (!d.p?.walled) return;
     const ok = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
     const streets = gates.flatMap((g) => g.street ? [g.street] : []);
-    const family = new Set([k, ...dseeds.flatMap((o, j) => o.p && lay.tree.ancestors(o.p.id).includes(d.p!.id) ? [j] : [])]);
-    for (const { points, closed } of districtWall(m, cellsWhere(n, (i) => family.has(region_[i])), inside, ok, wall, [...family].flatMap((j) => keep[j]))) {
-      const doors = wallGates(points, closed, streets);
-      innerWalls.push({ id: d.p.id, points: points.map(round1), closed, gates: doors, towers: wallTowers(points, closed, doors) });
+    const family = familyOf(k), pins = pinsOf(k), spots = pins.map((kid) => spotOf(kid.id));
+    const lines: WallLine[] = shaped.has(k) ? shapedWall(shaped.get(k)!, ok, wall) : districtWall(m, cellsWhere(n, (i) => family.has(region_[i])), inside, ok, wall, [...family].flatMap((j) => keep[j]));
+    // a landmark on the wall breaks it where its footprint stands
+    const breaks = pins.flatMap((kid) => plans.filter((q) => q.id === kid.id && q.kind !== "gate").map((q) => q.area));
+    for (const { points, closed } of breaks.length ? lines.flatMap((line) => breakWall(line, breaks)) : lines) {
+      const doors = wallGates(points, closed, streets), reachesWall = (p: Pt) => nearestOnOutline(points, p[0], p[1]).d < 8;
+      // every other place on the wall stands in a bastion, a tower on the line at its spot
+      const bastions = pins.filter((kid) => !plans.some((q) => q.id === kid.id) && reachesWall(spotOf(kid.id))).map((kid) => round1(spotOf(kid.id)));
+      innerWalls.push({ id: d.p.id, points: points.map(round1), closed, gates: doors, towers: [...wallTowers(points, closed, [...doors, ...spots.map(([x, y]) => ({ x, y, angle: 0 }))]), ...bastions] });
     }
   });
   const special = new Set(kids.filter((k) => k.type !== "district" && k.type !== "room").map((k) => {
@@ -774,6 +822,7 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   dseeds.forEach((d, k) => {
     if (d.p && held[k].length) rule(`${d.p.name} reaches out to hold ${held[k].length > 2 ? `${lay.tree.byId.get(held[k][0])!.name} and ${held[k].length - 1} more` : held[k].map((id) => lay.tree.byId.get(id)!.name).join(" and ")}, so its ground${d.p.walled ? " and wall wrap" : " wraps"} ${held[k].length > 1 ? "them" : "it"}.`);
   });
+  for (const text of shapeLog) rule(text);
   if (innerWalls.length) rule(`${[...new Set(innerWalls.map((w) => lay.tree.byId.get(w.id)!.name))].join(", ")} ${new Set(innerWalls.map((w) => w.id)).size > 1 ? "have their own walls" : "has its own wall"} inside the city, with a gate where a main street crosses.`);
   if (mode === "river") rule(madeRiver ? `A river was cut across ${c.name}: ${rivers.at(-1)!.width} px wide, winding through the footprint, with quays along its banks and the market square on one side.` : `${c.name} stands on a world river, drawn wider and walled in with quays.`);
   if (shore) rule(`${c.name} lies on a ${shore.kind === "coast" ? "sea coast" : "lake shore"} to the ${["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][Math.round((((bearing * 180) / Math.PI + 360) % 360) / 45) % 8]}${design.waterSide ? "" : " (toward the nearest water)"}: the wall runs along the shore, quays and piers line it, and a road that meets the water ends at the quay.`);
@@ -818,7 +867,8 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     piers,
     ...(mode === "river" || shore ? { water: { mode: mode as "river" | "coast" | "lake", quays } } : {}),
     wall: wall.map(round1), holes: (footprint?.holes ?? []).map((hole) => hole.map((p) => toV(...p))), walled,
-    towers: walled && design.wall !== "palisade" ? wall.filter((_, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0).map(round1) : [],
+    towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
+      ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
     gardens, blocks, lots, gates, landmarks, bridges, innerWalls, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };

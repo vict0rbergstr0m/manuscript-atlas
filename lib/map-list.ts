@@ -13,7 +13,7 @@ export type MapListPlace = SettlementValues & {
   locationId?: string;
   type?: PlaceType; parentId?: string;
   aliases?: string[];
-  x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean;
+  x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean;
   blobs?: MapBlob[];
   conditions?: Condition[];
 };
@@ -38,6 +38,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location ? planOf(location) : {}),
       ...(location?.autoRoads !== undefined ? { autoRoads: location.autoRoads } : {}),
       ...(location?.walled !== undefined ? { walled: location.walled } : {}),
+      ...(location?.onWall ? { onWall: true } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
       ...(location?.conditions?.length ? { conditions: location.conditions.map((condition) => ({ ...condition, to: mappedPlaceId(condition.to) })) } : {}),
     };

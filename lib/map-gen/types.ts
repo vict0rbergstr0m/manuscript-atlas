@@ -7,7 +7,7 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** The wall of the place's district or city runs through its spot. */ onWall?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };

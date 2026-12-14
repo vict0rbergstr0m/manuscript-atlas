@@ -4,7 +4,7 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictWall, setSettlementSettings, type BlobEdit, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type BlobEdit, type FeatureEdit } from "./map-features";
 import type { MapBlob } from "./schema/map";
 import type { SettlementSettings } from "./schema/settlement";
 import { canRouteRoad, mapInput } from "./map-gen";
@@ -48,6 +48,10 @@ export type ManuscriptChange =
   | { kind: "settlement"; id: string; settings: SettlementSettings }
   | { kind: "auto-roads"; id: string; autoRoads: boolean }
   | { kind: "district-wall"; id: string; walled: boolean }
+  /** How smooth a district's wall is, 0 to 100; null goes back to rugged. */
+  | { kind: "wall-shape"; id: string; shape: number | null }
+  /** The wall of the place's district or city runs through its spot. */
+  | { kind: "on-wall"; id: string; onWall: boolean }
   /** Extra blobs of a terrain place, realm, region or settlement. */
   | { kind: "blob"; id: string; edit: BlobEdit }
   /** All the extra blobs of a place at once, which replace the ones it has. */
@@ -190,6 +194,10 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         setAutomaticRoads(mappedLocation(master, item.id), item.autoRoads);
       } else if (item.kind === "district-wall") {
         setDistrictWall(mappedLocation(master, item.id), item.walled);
+      } else if (item.kind === "wall-shape") {
+        setWallShape(mappedLocation(master, item.id), item.shape);
+      } else if (item.kind === "on-wall") {
+        setOnWall(mappedLocation(master, item.id), item.onWall);
       } else if (item.kind === "blob") {
         const location = mappedLocation(master, item.id), blobs = editBlobs(location.blobs, item.edit);
         if (blobs.length) location.blobs = blobs;

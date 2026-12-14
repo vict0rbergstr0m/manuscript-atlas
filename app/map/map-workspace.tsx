@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { cityOf } from "../../lib/city-of";
 import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
+import { isInner } from "../../lib/map-gen/layout";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
@@ -18,7 +19,7 @@ import { clusterKey } from "./character-clusters";
 import { MapCanvas, statusLabel, type CanvasApi, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
 import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry,
-  settingsEntry, settlementEntry, useMapHistory, wallEntry, type Entry } from "./history";
+  onWallEntry, settingsEntry, settlementEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
 import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
 import { SettlementControls } from "./settlement-controls";
 import { DetailCard, type BlobProps, type ReachProps, type RoadProps } from "./panel/detail-card";
@@ -52,7 +53,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean };
+type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean };
 
 function CharacterDetail({ character, placeName }: { character: CharacterPosition; placeName?: string }) {
   const { source } = character;
@@ -526,6 +527,22 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     else remember(wallEntry(id, nameOfOwner(id), before, walled));
   }
 
+  async function saveWallShape(id: string, wallShape: number | null) {
+    if (!editor || edit.busy) return;
+    const before = byId.get(id)?.wallShape, at = pending?.base === places ? pending.at : {};
+    setPending({ base: places, at: { ...at, [id]: { ...at[id], wallShape: wallShape ?? undefined } } });
+    if (!await send("/map-places", { placeId: id, wallShape }, wallShape ? "Wall shape saved." : "Wall shape back to automatic.")) setPending(undefined);
+    else remember(wallShapeEntry(id, nameOfOwner(id), before, wallShape));
+  }
+
+  async function saveOnWall(id: string, onWall: boolean) {
+    if (!editor || edit.busy) return;
+    const before = byId.get(id)?.onWall, at = pending?.base === places ? pending.at : {};
+    setPending({ base: places, at: { ...at, [id]: { ...at[id], onWall } } });
+    if (!await send("/map-places", { placeId: id, onWall }, onWall ? "Place put on the wall." : "Place taken off the wall.")) setPending(undefined);
+    else remember(onWallEntry(id, nameOfOwner(id), before, onWall));
+  }
+
   /** Changes the extra blobs of a place or feature, showing `next` until the saved project arrives. */
   async function editBlob(id: string, change: object, next: MapBlob[], message: string, label: string) {
     if (!editor || edit.busy) return;
@@ -891,6 +908,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     disabled: !editor || edit.busy,
     autoRoads: isRoadEndpoint(owner.type) ? { checked: owner.autoRoads !== false, onChange: (on) => void saveAutomaticRoads(owner.id, on) } : undefined,
     wall: owner.type === "district" && !featureById.has(owner.id) ? { checked: owner.walled === true, onChange: (on) => void saveDistrictWall(owner.id, on) } : undefined,
+    wallShape: owner.type === "district" && !featureById.has(owner.id) ? { value: owner.wallShape, onChange: (value) => void saveWallShape(owner.id, value) } : undefined,
+    onWall: selectedPlace && selectedPlace === owner && selectedPlace.parentId && selectedPlace.type !== "district" && selectedPlace.type !== "room" && (isInner(selectedPlace.type!) || selectedPlace.type === "castle")
+      ? { checked: selectedPlace.onWall === true, onChange: (on) => void saveOnWall(selectedPlace.id, on) } : undefined,
     crossroads: owner.type === "crossroads",
   } : undefined;
 

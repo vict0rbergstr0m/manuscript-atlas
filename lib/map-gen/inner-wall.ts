@@ -1,13 +1,14 @@
 import { chain, f1, mean, nearestOnOutline, region, segDist, segX, type Pt } from "./geometry";
 import { edgeSegs, type Mesh } from "./mesh";
 import type { Spot } from "./types";
+import { chaikin } from "./wall-shape";
 
 const area = (p: Pt[]) => Math.abs(p.reduce((s, a, i) => s + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2;
 const length = (p: Pt[]) => p.reduce((s, a, i) => s + Math.hypot(p[(i + 1) % p.length][0] - a[0], p[(i + 1) % p.length][1] - a[1]), 0);
-const MARGIN = 5;
+const reach = (p: Pt[]) => p.slice(1).reduce((sum, a, i) => sum + Math.hypot(a[0] - p[i][0], a[1] - p[i][1]), 0);
 
 /** The cells of the largest connected run of `cells` over the mesh's neighbours, plus every other run that holds one of the `keep` cells (the places inside). */
-function largest(m: Mesh, cells: number[], keep: number[] = []) {
+export function largest(m: Mesh, cells: number[], keep: number[] = []) {
   const has = new Set(cells), seen = new Set<number>(), must = new Set(keep), runs: number[][] = [];
   for (const start of cells) {
     if (seen.has(start)) continue;
@@ -19,16 +20,6 @@ function largest(m: Mesh, cells: number[], keep: number[] = []) {
   const best = runs.reduce<number[]>((top, run) => run.length > top.length ? run : top, []);
   return [best, ...runs.filter((run) => run !== best && run.some((i) => must.has(i)))];
 }
-
-const chaikin = (p: Pt[], closed: boolean): Pt[] => {
-  const out: Pt[] = closed ? [] : [p[0]], n = closed ? p.length : p.length - 1;
-  for (let i = 0; i < n; i++) {
-    const a = p[i], b = p[(i + 1) % p.length];
-    out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-  }
-  if (!closed) out.push(p[p.length - 1]);
-  return out;
-};
 
 /** Douglas-Peucker on an open run. */
 function simplify(p: Pt[], tol: number): Pt[] {
@@ -119,4 +110,50 @@ export function wallTowers(wall: Pt[], closed: boolean, gates: Spot[], spacing =
 export function wallCrosses(poly: Pt[], wall: Pt[], closed: boolean) {
   const inside = region(poly);
   return wall.some((p, i) => inside.has(...p) || ((closed || i < wall.length - 1) && poly.some((a, k) => segX(a, poly[(k + 1) % poly.length], p, wall[(i + 1) % wall.length]))));
+}
+
+/** A closed outline made by the wall-shape blend, as wall lines: the stretches inside `ok` (the city's ground), ending on the outer wall where they leave it, or one closed loop when it never does. */
+export function shapedWall(poly: Pt[], ok: (p: Pt) => boolean, outer: Pt[]): WallLine[] {
+  const flags = poly.map(ok);
+  if (flags.every(Boolean)) return [{ points: poly, closed: true }];
+  const start = flags.indexOf(false), pts = [...poly.slice(start), ...poly.slice(0, start)], here = [...flags.slice(start), ...flags.slice(0, start)];
+  const snap = (p: Pt): Pt => { const near = nearestOnOutline(outer, p[0], p[1]); return near.d < 30 ? near.at : p; };
+  const lines: WallLine[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (!here[i]) continue;
+    let j = i;
+    while (j + 1 < pts.length && here[j + 1]) j++;
+    const run = pts.slice(i, j + 1), line = [snap(run[0]), ...run, snap(run[run.length - 1])];
+    if (reach(line) > 20) lines.push({ points: line, closed: false });
+    i = j;
+  }
+  return lines;
+}
+
+/** The wall with a gap wherever it runs through one of the areas (a landmark's footprint): each stretch ends on the edge of the area, which is where the footprint joins it. */
+export function breakWall(line: WallLine, areas: Pt[][]): WallLine[] {
+  const zones = areas.map(region), within = (p: Pt) => zones.some((zone) => zone.has(p[0], p[1]));
+  let pts = line.points, flags = pts.map(within);
+  if (!flags.some(Boolean)) return [line];
+  if (line.closed) {
+    const start = flags.indexOf(false);
+    if (start < 0) return [];
+    pts = [...pts.slice(start), ...pts.slice(0, start), pts[start]];
+    flags = pts.map(within);
+  }
+  const edge = (a: Pt, b: Pt): Pt => {
+    for (const area of areas) for (let j = 0; j < area.length; j++) { const hit = segX(a, b, area[j], area[(j + 1) % area.length]); if (hit) return hit; }
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  };
+  const out: WallLine[] = [];
+  let run: Pt[] = [];
+  const flush = () => { if (run.length >= 2 && reach(run) > 8) out.push({ points: run, closed: false }); run = []; };
+  pts.forEach((p, i) => {
+    if (!flags[i]) {
+      if (i && flags[i - 1]) run = [edge(pts[i - 1], p)];
+      run.push(p);
+    } else if (i && !flags[i - 1]) { run.push(edge(pts[i - 1], p)); flush(); }
+  });
+  flush();
+  return out;
 }

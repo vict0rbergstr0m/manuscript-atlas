@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { MapBlob, MapFeature } from "./schema/map";
 import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
-import { applyPlan, isSizedSettlement, settlementSettingsSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
+import { applyPlan, isSizedSettlement, settlementSettingsSchema, wallShapeSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
 
 export function setSettlementSettings(target: SettlementValues & { type?: string }, settings: SettlementSettings) {
   if (!isSizedSettlement(target.type)) throw new ManuscriptEditError("Choose a city, town, port or village to set its size and layout.");
@@ -23,6 +23,22 @@ export function setDistrictWall(target: { type?: string; walled?: boolean }, val
   if (target.type !== "district") throw new ManuscriptEditError("Choose a district to give it its own wall.");
   if (typeof value !== "boolean") throw new ManuscriptEditError("Choose whether this district has its own wall.");
   target.walled = value;
+}
+
+/** How smooth a district's wall is, 0 to 100; null or 0 goes back to the ground's own rugged edge and stores nothing. */
+export function setWallShape(target: { type?: string; wallShape?: number }, value: number | null) {
+  if (target.type !== "district") throw new ManuscriptEditError("Choose a district to shape its wall.");
+  if (value !== null && !wallShapeSchema.safeParse(value).success) throw new ManuscriptEditError("Choose a wall shape from 0 (rugged) to 100 (smooth).");
+  if (!value) delete target.wallShape;
+  else target.wallShape = value;
+}
+
+/** Puts a place on the wall of its district or city: the wall runs through its spot. */
+export function setOnWall(target: { type?: string; onWall?: boolean }, value: boolean) {
+  if (!target.type || target.type === "district" || target.type === "room") throw new ManuscriptEditError("Choose a place inside a district or city to put it on the wall.");
+  if (typeof value !== "boolean") throw new ManuscriptEditError("Choose whether this place is on the wall.");
+  if (value) target.onWall = true;
+  else delete target.onWall;
 }
 
 /** A change to the extra blobs of a place or feature. `index` counts the extra blobs only; the place's own spot is not one of them. */

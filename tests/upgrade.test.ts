@@ -412,6 +412,50 @@ describe("feature edits", () => {
     expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.walled).toBe(false);
   });
 
+  it.each([false, true])("persists a wall shape and a place on the wall, and undoes both (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "district" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(master, "utf8");
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    const input = async () => { const project = await open(); return mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), [], 5, 400).places.find(({ id }) => id === "map-quay")!; };
+    await saved({ kind: "wall-shape", id: "map-quay", shape: 60 });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.wallShape).toBe(60);
+    expect((await input()).wallShape).toBe(60);
+    if (layered) expect(await readFile(master, "utf8")).toBe(original);
+    await saved({ kind: "wall-shape", id: "map-quay", shape: null });
+    expect((await input()).wallShape).toBeUndefined();
+    await expect(saved({ kind: "wall-shape", id: "map-quay", shape: 101 })).rejects.toThrow("Choose a wall shape");
+  });
+
+  it.each([false, true])("puts an inn on the wall and takes it off, but not a district (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "inn" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(master, "utf8");
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    const onWall = async () => { const project = await open(); return mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), [], 5, 400).places.find(({ id }) => id === "map-quay")!.onWall; };
+    await saved({ kind: "on-wall", id: "map-quay", onWall: true });
+    expect(await onWall()).toBe(true);
+    if (layered) expect(await readFile(master, "utf8")).toBe(original);
+    await saved({ kind: "on-wall", id: "map-quay", onWall: false });
+    expect(await onWall()).toBeUndefined();
+    await expect(saved({ kind: "wall-shape", id: "map-quay", shape: 20 })).rejects.toThrow("Choose a district");
+  });
+
+  it("refuses to put a district on a wall", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "district" });
+    await writeFile(master, JSON.stringify(book));
+    await expect(saved({ kind: "on-wall", id: "map-quay", onWall: true })).rejects.toThrow("Choose a place inside");
+  });
+
   it("refuses a wall for a place that is not a district", async () => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "village" });
