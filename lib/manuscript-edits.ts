@@ -4,8 +4,9 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type BlobEdit, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictTint, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type BlobEdit, type FeatureEdit } from "./map-features";
 import type { MapBlob } from "./schema/map";
+import type { Tint } from "./schema/tints";
 import type { SettlementSettings } from "./schema/settlement";
 import { canRouteRoad, mapInput } from "./map-gen";
 import { buildMapPlaces } from "./map-list";
@@ -50,6 +51,8 @@ export type ManuscriptChange =
   | { kind: "district-wall"; id: string; walled: boolean }
   /** How smooth a district's wall is, 0 to 100; null goes back to rugged. */
   | { kind: "wall-shape"; id: string; shape: number | null }
+  /** The colour of a district in the city view; null goes back to automatic. */
+  | { kind: "district-tint"; id: string; tint: Tint | null }
   /** The wall of the place's district or city runs through its spot. */
   | { kind: "on-wall"; id: string; onWall: boolean }
   /** Extra blobs of a terrain place, realm, region or settlement. */
@@ -196,6 +199,8 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         setDistrictWall(mappedLocation(master, item.id), item.walled);
       } else if (item.kind === "wall-shape") {
         setWallShape(mappedLocation(master, item.id), item.shape);
+      } else if (item.kind === "district-tint") {
+        setDistrictTint(mappedLocation(master, item.id), item.tint);
       } else if (item.kind === "on-wall") {
         setOnWall(mappedLocation(master, item.id), item.onWall);
       } else if (item.kind === "blob") {

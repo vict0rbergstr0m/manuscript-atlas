@@ -32,6 +32,18 @@ describe("the drawn map", () => {
     expect(count(html, /<path class="lm-ground"/g)).toBeLessThanOrEqual(city.landmarks.length);
   });
 
+  it("draws the districts' tints under the houses and their borders, and leaves both out with borders off", () => {
+    const city = buildCity(crowded(), "city")!, html = renderToStaticMarkup(createElement(GeneratedCity, { city })), off = renderToStaticMarkup(createElement(GeneratedCity, { city, borders: false }));
+    expect(city.districts.length).toBeGreaterThan(0);
+    expect(count(html, /<g class="dtint"/g)).toBe(city.districts.length);
+    expect(count(html, /<path class="dline"/g)).toBe(city.districts.length);
+    // in the ground's sheet, before the first of the glyph bands
+    expect(html.indexOf('class="dtint"')).toBeLessThan(html.indexOf("<use"));
+    expect(html.indexOf('class="dtint"')).toBeLessThan(html.indexOf('class="blk"'));
+    expect(off).not.toMatch(/dtint|dline|dfill/);
+    expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.dtint, \.atlas-sheet \.dline \{ pointer-events: none/);
+  });
+
   it("stacks the glyphs in bands, in their order", () => {
     const city = buildCity(crowded(), "city")!, html = renderToStaticMarkup(createElement(GeneratedCity, { city }));
     const bands = html.split("<svg ").filter((part) => part.includes("<use"));

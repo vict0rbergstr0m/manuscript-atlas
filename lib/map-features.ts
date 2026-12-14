@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { MapBlob, MapFeature } from "./schema/map";
 import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
+import { tints, type Tint } from "./schema/tints";
 import { applyPlan, isSizedSettlement, settlementSettingsSchema, wallShapeSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
 
 export function setSettlementSettings(target: SettlementValues & { type?: string }, settings: SettlementSettings) {
@@ -31,6 +32,14 @@ export function setWallShape(target: { type?: string; wallShape?: number }, valu
   if (value !== null && !wallShapeSchema.safeParse(value).success) throw new ManuscriptEditError("Choose a wall shape from 0 (rugged) to 100 (smooth).");
   if (!value) delete target.wallShape;
   else target.wallShape = value;
+}
+
+/** Tints a district in the city view; null goes back to the automatic colour and stores nothing. */
+export function setDistrictTint(target: { type?: string; tint?: Tint }, value: Tint | null) {
+  if (target.type !== "district") throw new ManuscriptEditError("Choose a district to tint it.");
+  if (value !== null && !tints.includes(value)) throw new ManuscriptEditError("Choose a tint from the swatches.");
+  if (value === null) delete target.tint;
+  else target.tint = value;
 }
 
 /** Puts a place on the wall of its district or city: the wall runs through its spot. */

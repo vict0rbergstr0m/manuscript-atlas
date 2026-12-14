@@ -1,6 +1,6 @@
 import "server-only";
 import type { ManuscriptChange } from "./manuscript-edits";
-import { editBlobs, editFeatures, moveRoads, replaceBlobs, setAutomaticRoads, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, moveRoads, replaceBlobs, setAutomaticRoads, setDistrictTint, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type FeatureEdit } from "./map-features";
 import { buildPlaces } from "./places";
 import { applyRecordEdit, ManuscriptEditError, setPlaceDescription, type Layers } from "./record-edits";
 import { categoryId } from "./schema/layers";
@@ -236,6 +236,13 @@ export function applyAuthorEdit(layers: Layers, change:
     if (current.wallShape !== undefined) own.wallShape = current.wallShape;
     else if (analysed) own.wallShape = 0;
     else delete own.wallShape;
+  }
+  else if (change.kind === "district-tint") {
+    const own = ownLocation(layers, change.id);
+    const current = { ...layers.view.map?.locations.find((entry) => entry.id === own.id) };
+    setDistrictTint(current, change.tint);
+    if (current.tint !== undefined) own.tint = current.tint;
+    else delete own.tint;
   }
   else if (change.kind === "on-wall") {
     const own = ownLocation(layers, change.id);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { applyEdit, editError, isSameOrigin, selectionSchema } from "../../lib/edit-request";
 import type { ManuscriptChange } from "../../lib/manuscript-edits";
 import { MAX_BLOBS } from "../../lib/map-features";
+import { tints } from "../../lib/schema/tints";
 import { featureTypes } from "../../lib/schema/place-types";
 import { settlementSettingsSchema, wallShapeSchema } from "../../lib/schema/settlement";
 import { blobSchema, mapFeatureSchema } from "../../lib/schema/map";
@@ -40,6 +41,7 @@ const item = z.union([
   z.object({ placeId: id, autoRoads: z.boolean() }),
   z.object({ placeId: id, walled: z.boolean() }),
   z.object({ placeId: id, wallShape: wallShapeSchema.nullable() }),
+  z.object({ placeId: id, tint: z.enum(tints).nullable() }),
   z.object({ placeId: id, onWall: z.boolean() }),
   z.object({ placeId: id, blob: blobEdit }),
   z.object({ placeId: id, blobs: blobList }),
@@ -65,6 +67,7 @@ function toChange(data: Item | { locationId: string; x: number; y: number; paren
   if ("autoRoads" in data) return { kind: "auto-roads", id: data.placeId, autoRoads: data.autoRoads };
   if ("walled" in data) return { kind: "district-wall", id: data.placeId, walled: data.walled };
   if ("wallShape" in data) return { kind: "wall-shape", id: data.placeId, shape: data.wallShape };
+  if ("tint" in data) return { kind: "district-tint", id: data.placeId, tint: data.tint };
   if ("onWall" in data) return { kind: "on-wall", id: data.placeId, onWall: data.onWall };
   if ("blobs" in data) return { kind: "blobs", id: data.placeId, blobs: data.blobs };
   if ("blob" in data) return { kind: "blob", id: data.placeId, edit: data.blob };

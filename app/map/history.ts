@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
+import type { Tint } from "../../lib/schema/tints";
 import { planKeys, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 
 /** One edit as the map-places route takes it, without the project it is for. */
@@ -115,6 +116,10 @@ export function wallEntry(id: string, name: string, before: boolean | undefined,
 
 export function wallShapeEntry(id: string, name: string, before: number | undefined, after: number | null): Entry {
   return { label: `wall shape of ${name}`, undo: [{ placeId: id, wallShape: before ?? null }], redo: [{ placeId: id, wallShape: after }] };
+}
+
+export function tintEntry(id: string, name: string, before: Tint | undefined, after: Tint | null): Entry {
+  return { label: `tint of ${name}`, undo: [{ placeId: id, tint: before ?? null }], redo: [{ placeId: id, tint: after }] };
 }
 
 export function onWallEntry(id: string, name: string, before: boolean | undefined, after: boolean): Entry {

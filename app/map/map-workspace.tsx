@@ -9,6 +9,7 @@ import { isInner } from "../../lib/map-gen/layout";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
+import type { Tint } from "../../lib/schema/tints";
 import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
 import { isLandmarkType, isRoadEndpoint, placeTypeGroups, placeTypeLabels, type FeatureType, type LandmarkType, type PlaceType } from "../../lib/schema/place-types";
@@ -19,7 +20,7 @@ import { clusterKey } from "./character-clusters";
 import { MapCanvas, statusLabel, type CanvasApi, type Point, type Spot, type Standing } from "./map-canvas";
 import { MapDefs } from "./map-defs";
 import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry,
-  onWallEntry, settingsEntry, settlementEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
+  onWallEntry, settingsEntry, settlementEntry, tintEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
 import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
 import { SettlementControls } from "./settlement-controls";
 import { DetailCard, type BlobProps, type ReachProps, type RoadProps } from "./panel/detail-card";
@@ -53,7 +54,7 @@ export function mapHref(query: { chapter?: string; city?: string; place?: string
   return `/map${params.size ? `?${params}` : ""}`;
 }
 
-type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean };
+type Override = SettlementValues & { x?: number; y?: number; reach?: number; blobs?: MapBlob[]; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean; tint?: Tint };
 
 function CharacterDetail({ character, placeName }: { character: CharacterPosition; placeName?: string }) {
   const { source } = character;
@@ -535,11 +536,23 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     else remember(wallShapeEntry(id, nameOfOwner(id), before, wallShape));
   }
 
+  async function saveTint(id: string, tint: Tint | null) {
+    if (!editor || edit.busy) return;
+    const before = byId.get(id)?.tint, at = pending?.base === places ? pending.at : {};
+    setPending({ base: places, at: { ...at, [id]: { ...at[id], tint: tint ?? undefined } } });
+    if (!await send("/map-places", { placeId: id, tint }, tint ? "District tint saved." : "District tint back to automatic.")) setPending(undefined);
+    else remember(tintEntry(id, nameOfOwner(id), before, tint));
+  }
+
   async function saveOnWall(id: string, onWall: boolean) {
     if (!editor || edit.busy) return;
-    const before = byId.get(id)?.onWall, at = pending?.base === places ? pending.at : {};
-    setPending({ base: places, at: { ...at, [id]: { ...at[id], onWall } } });
-    if (!await send("/map-places", { placeId: id, onWall }, onWall ? "Place put on the wall." : "Place taken off the wall.")) setPending(undefined);
+    const place = byId.get(id), before = place?.onWall, at = pending?.base === places ? pending.at : {};
+    // A place that only stands where the map suggests has no spot for the wall to run through: it is pinned where it stands, in the same step.
+    const auto = onWall && place && place.x === undefined ? position(place) : undefined;
+    setPending({ base: places, at: { ...at, [id]: { ...at[id], onWall, ...(auto ? { x: auto.x, y: auto.y } : {}) } } });
+    const message = onWall ? "Place put on the wall." : "Place taken off the wall.";
+    if (!await (auto ? send("/map-places", { batch: [{ placeId: id, x: auto.x, y: auto.y }, { placeId: id, onWall }] }, message) : send("/map-places", { placeId: id, onWall }, message))) setPending(undefined);
+    else if (auto) remember(combine(`wall position of ${nameOfOwner(id)}`, [placeEntry(id, nameOfOwner(id), stoodAt(place!), auto), onWallEntry(id, nameOfOwner(id), before, onWall)]));
     else remember(onWallEntry(id, nameOfOwner(id), before, onWall));
   }
 
@@ -909,6 +922,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     autoRoads: isRoadEndpoint(owner.type) ? { checked: owner.autoRoads !== false, onChange: (on) => void saveAutomaticRoads(owner.id, on) } : undefined,
     wall: owner.type === "district" && !featureById.has(owner.id) ? { checked: owner.walled === true, onChange: (on) => void saveDistrictWall(owner.id, on) } : undefined,
     wallShape: owner.type === "district" && !featureById.has(owner.id) ? { value: owner.wallShape, onChange: (value) => void saveWallShape(owner.id, value) } : undefined,
+    tint: owner.type === "district" && !featureById.has(owner.id) ? { value: owner.tint, onChange: (value) => void saveTint(owner.id, value) } : undefined,
     onWall: selectedPlace && selectedPlace === owner && selectedPlace.parentId && selectedPlace.type !== "district" && selectedPlace.type !== "room" && (isInner(selectedPlace.type!) || selectedPlace.type === "castle")
       ? { checked: selectedPlace.onWall === true, onChange: (on) => void saveOnWall(selectedPlace.id, on) } : undefined,
     crossroads: owner.type === "crossroads",

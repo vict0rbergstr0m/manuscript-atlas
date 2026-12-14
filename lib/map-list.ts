@@ -4,6 +4,7 @@ import type { Manuscript } from "./schema/manuscript";
 import { mappedPlaceId } from "./schema/place-names";
 import type { Condition } from "./schema/conditions";
 import type { MapBlob } from "./schema/map";
+import type { Tint } from "./schema/tints";
 import type { PlaceType } from "./schema/place-types";
 import { planOf, type SettlementValues } from "./schema/settlement";
 
@@ -13,7 +14,7 @@ export type MapListPlace = SettlementValues & {
   locationId?: string;
   type?: PlaceType; parentId?: string;
   aliases?: string[];
-  x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean;
+  x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; onWall?: boolean; tint?: Tint;
   blobs?: MapBlob[];
   conditions?: Condition[];
 };
@@ -39,6 +40,7 @@ export function buildMapPlaces(data: Manuscript, catalog: ReturnType<typeof buil
       ...(location?.autoRoads !== undefined ? { autoRoads: location.autoRoads } : {}),
       ...(location?.walled !== undefined ? { walled: location.walled } : {}),
       ...(location?.onWall ? { onWall: true } : {}),
+      ...(location?.tint ? { tint: location.tint } : {}),
       ...(location?.blobs?.length ? { blobs: location.blobs } : {}),
       ...(location?.conditions?.length ? { conditions: location.conditions.map((condition) => ({ ...condition, to: mappedPlaceId(condition.to) })) } : {}),
     };

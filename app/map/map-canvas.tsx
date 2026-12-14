@@ -680,7 +680,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
-              ? <GeneratedCity city={city} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              ? <GeneratedCity city={city} borders={borders} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
@@ -689,7 +689,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         <Compass />
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
           onReset={resetView}
-          borders={!city && world.territories.length > 0 ? borders : undefined} onBorders={setBorders}
+          borders={(city ? city.districts.length : world.territories.length) > 0 ? borders : undefined} onBorders={setBorders}
           people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
         {bar && (
           <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>

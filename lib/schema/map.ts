@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { conditionSchema } from "./conditions";
 import { featureTypes, placeTypes } from "./place-types";
+import { tints } from "./tints";
 import { recordId } from "./plotlines";
 import { densitySchema, planFields, populationSchema } from "./settlement";
 
@@ -57,6 +58,8 @@ export const mapSchema = z.object({
     ...placeSettingsFields,
     /** A district with its own wall inside the city wall. */
     walled: z.boolean().optional(),
+    /** The colour an author gave a district in the city view; nothing stored is a colour chosen automatically. */
+    tint: z.enum(tints).optional(),
     /** A place whose spot the wall of its district or city runs through. */
     onWall: z.boolean().optional(),
     /** The location this one lies inside, such as a tavern in a district in a city. */

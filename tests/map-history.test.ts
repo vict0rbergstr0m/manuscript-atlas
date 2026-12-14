@@ -3,7 +3,7 @@ import * as editRequest from "../lib/edit-request";
 import { PATCH } from "../app/map-places/route";
 import {
   asRequest, autoRoadsEntry, blobsEntry, combine, emptyHistory, featureAddEntry, featureRemoveEntry, historyLimit, moveFeatureEntry, placeEntry, reachEntry,
-  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, wallShapeEntry, onWallEntry, type Entry,
+  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, wallShapeEntry, onWallEntry, tintEntry, type Entry,
 } from "../app/map/history";
 
 const entry = (label: string): Entry => ({ label, undo: [{ placeId: label, unplace: true }], redo: [{ placeId: label, x: 1, y: 2 }] });
@@ -131,6 +131,14 @@ describe("what takes an edit back", () => {
     expect(settlementEntry({ id: "map-a" }, "Cindir", { wallShape: 20 }, { wallShape: null }).undo).toEqual([{ placeId: "map-a", settlement: { wallShape: 20 } }]);
     expect(onWallEntry("map-bar", "Barracks", undefined, true)).toMatchObject({ undo: [{ placeId: "map-bar", onWall: false }], redo: [{ placeId: "map-bar", onWall: true }] });
     expect(onWallEntry("map-bar", "Barracks", true, false).undo).toEqual([{ placeId: "map-bar", onWall: true }]);
+  });
+
+  it("restores a district tint, and a place pinned and put on the wall in one step", () => {
+    expect(tintEntry("map-ward", "Ward", undefined, "rose")).toMatchObject({ undo: [{ placeId: "map-ward", tint: null }], redo: [{ placeId: "map-ward", tint: "rose" }] });
+    expect(tintEntry("map-ward", "Ward", "rose", null).undo).toEqual([{ placeId: "map-ward", tint: "rose" }]);
+    const step = combine("wall position of Barracks", [placeEntry("map-bar", "Barracks", {}, { x: 3, y: 4 }), onWallEntry("map-bar", "Barracks", undefined, true)]);
+    expect(step.redo).toEqual([{ placeId: "map-bar", x: 3, y: 4 }, { placeId: "map-bar", onWall: true }]);
+    expect(step.undo).toEqual([{ placeId: "map-bar", onWall: false }, ...placeEntry("map-bar", "Barracks", {}, { x: 3, y: 4 }).undo]);
   });
 
   it("puts the whole list of blobs back, whatever was done to it", () => {

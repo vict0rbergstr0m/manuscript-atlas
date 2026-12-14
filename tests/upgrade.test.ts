@@ -449,6 +449,32 @@ describe("feature edits", () => {
     await expect(saved({ kind: "wall-shape", id: "map-quay", shape: 20 })).rejects.toThrow("Choose a district");
   });
 
+  it.each([false, true])("persists a district tint and undoes it (layered: %s)", async (layered) => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "district" });
+    await writeFile(master, JSON.stringify(book));
+    if (layered) await upgrade();
+    const original = await readFile(master, "utf8");
+    const { buildMapPlaces } = await import("../lib/map-list");
+    const { buildPlaces } = await import("../lib/places");
+    const { mapInput } = await import("../lib/map-gen");
+    const tint = async () => { const project = await open(); return mapInput(buildMapPlaces(project.data, buildPlaces(project.data)), [], 5, 400).places.find(({ id }) => id === "map-quay")!.tint; };
+    await saved({ kind: "district-tint", id: "map-quay", tint: "plum" });
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.tint).toBe("plum");
+    expect(await tint()).toBe("plum");
+    if (layered) expect(await readFile(master, "utf8")).toBe(original);
+    await saved({ kind: "district-tint", id: "map-quay", tint: null });
+    expect(await tint()).toBeUndefined();
+    expect((await open()).data.map!.locations.find(({ id }) => id === "quay")!.tint).toBeUndefined();
+  });
+
+  it("refuses to tint a place that is not a district", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
+    await expect(saved({ kind: "district-tint", id: "map-quay", tint: "plum" })).rejects.toThrow("Choose a district");
+  });
+
   it("refuses to put a district on a wall", async () => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "district" });

@@ -1,5 +1,6 @@
 import { memo, type ReactNode, type SVGProps } from "react";
 import type { CityMap, Landmark } from "../../lib/map-gen";
+import { tintColors } from "../../lib/schema/tints";
 import { curve, GlyphTiles, Glyphs, Labels, Markers, shapes, Sheet } from "./sheet";
 
 const f = (v: number) => Math.round(v * 10) / 10;
@@ -37,7 +38,7 @@ const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { landmark: L
 });
 
 /** The ground, water, streets and bridges: under the glyphs. */
-const CityBase = memo(function CityBase({ city }: { city: CityMap }) {
+const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; borders: boolean }) {
   const coast = city.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   const rivers = city.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />);
   const streets = city.gates.filter(({ street }) => street);
@@ -60,9 +61,20 @@ const CityBase = memo(function CityBase({ city }: { city: CityMap }) {
       {/* water the author chose runs over the ground, through the walls */}
       {city.water && rivers}
       <Merged className="wquay" d={city.water?.quays.map((points) => curve.open(points)).join("") ?? ""} />
+      {borders && city.districts.map(({ id, rings, tint }, index) => (
+        <g key={id} className="dtint">
+          <clipPath id={`dtc${index}`}><path clipRule="evenodd" d={polys(rings)} /></clipPath>
+          <path className="dfill" fill={tintColors[tint].fill} fillRule="evenodd" d={polys(rings)} />
+          <g clipPath={`url(#dtc${index})`} fill="none" stroke={tintColors[tint].fill}>
+            <path strokeWidth="26" opacity=".05" d={polys(rings)} />
+            <path strokeWidth="12" opacity=".07" d={polys(rings)} />
+          </g>
+        </g>
+      ))}
       <path className="garden" d={polys(city.gardens)} />
       <path className="blk" d={polys(city.blocks)} />
       <path className="lot" d={city.lots.map(([a, b]) => `M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}`).join("")} />
+      {borders && city.districts.map(({ id, inner, tint, walled }) => <path key={id} className="dline" data-walled={walled} stroke={tintColors[tint].line} d={polys(inner)} />)}
       {city.plan?.rings?.map((points, index) => (
         <g key={`ring${index}`}><path className="cringE" d={curve.basis(points)} /><path className="cring" d={curve.basis(points)} /></g>
       ))}
@@ -124,12 +136,14 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
 });
 
 /** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, children, ...rest }: {
+export function GeneratedCity({ city, borders = true, children, ...rest }: {
   city: CityMap; children?: ReactNode;
+  /** Draw the districts' tints and borders. */
+  borders?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   return (
     <>
-      <Sheet width={city.width} height={city.height} {...rest}><CityBase city={city} /></Sheet>
+      <Sheet width={city.width} height={city.height} {...rest}><CityBase city={city} borders={borders} /></Sheet>
       <GlyphTiles glyphs={city.glyphs} width={city.width} height={city.height} />
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
         <CityTop city={city} />

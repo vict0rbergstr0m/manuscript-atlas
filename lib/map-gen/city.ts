@@ -14,6 +14,7 @@ import { beside, bridgeSpots, dryRuns, makeRiver, makeShore, resample, runsWhere
 import { buildLandmark, footprint as landmarkFootprint, landmarkRadius } from "./landmark";
 import type { CityMap, Glyph, Label, Landmark, LogEntry, MapInput, Marker, Spot } from "./types";
 import { breakWall, districtWall, largest, shapedWall, wallCrosses, wallGates, wallTowers, type WallLine } from "./inner-wall";
+import { colourDistricts, groundRings, inset, outlineRing } from "./district-area";
 import { blendRadii, bendRadii, fromPolar, holdRadii, isPinned, polarOf, polarWhere, radiusAt, roundedHull, wallOwnerId, type Circle } from "./wall-shape";
 import { icons, solveWorld } from "./world";
 
@@ -846,6 +847,27 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   if (stranded.length) rule(`${stranded.map(named).join(", ")} ${stranded.length > 1 ? "lie" : "lies"} out beyond the ground of ${c.name} on the world map, so ${stranded.length > 1 ? "they stand" : "it stands"} at its nearest edge; drag ${stranded.length > 1 ? "them" : "it"} to where you want ${stranded.length > 1 ? "them" : "it"}.`);
   if (other.length) rule(`${other.map((k) => k.name).join(", ")} ${other.length > 1 ? "stand where you placed them" : "stands where you placed it"}; move them here or on the world map.`);
 
+  // each district's outline, for its border and tint: its wall shape's own outline, else the cell boundary of its ground and of the districts inside it
+  const within = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
+  const areas = dseeds.flatMap((d, k) => {
+    if (!d.p) return [];
+    const fam = familyOf(k), rings = shaped.has(k) ? [outlineRing(shaped.get(k)!, within)] : groundRings(m, cellsWhere(n, (i) => fam.has(region_[i])), [...fam].flatMap((j) => keep[j]), within);
+    return rings.length ? [{ k, d, rings }] : [];
+  });
+  const touching = areas.map(() => new Set<number>());
+  const slot = new Map(areas.map(({ k }, a) => [k, a]));
+  for (let i = 0; i < n; i++) for (const j of nb[i]) {
+    const a = slot.get(region_[i]), b = slot.get(region_[j]);
+    if (a !== undefined && b !== undefined && a !== b) { touching[a].add(b); touching[b].add(a); }
+  }
+  // a district inside another is next to it
+  areas.forEach(({ d }, a) => lay.tree.ancestors(d.p!.id).forEach((id) => { const b = areas.findIndex(({ d: o }) => o.p!.id === id); if (b >= 0) { touching[a].add(b); touching[b].add(a); } }));
+  const tinted = colourDistricts(areas.map(({ d }) => d.p!.id), areas.map(({ d }) => d.p!.tint), touching, idNum);
+  const districtAreas: CityMap["districts"] = areas.map(({ d, rings }, a) => ({
+    id: d.p!.id, rings, inner: rings.map((ring) => inset(ring, d.p!.walled ? 9 : 3)), tint: tinted[a],
+    ...(d.p!.tint ? {} : { auto: true as const }), ...(d.p!.walled ? { walled: true as const } : {}),
+  })).sort((x, y) => lay.tree.ancestors(x.id).length - lay.tree.ancestors(y.id).length);
+
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
   const fillPath = (points: Pt[]) => `M${points.map(([x, y]) => `${f1(x)},${f1(y)}`).join("L")}Z`;
   const outerGates = doubled ? gates.map((g): Spot => { const a = outward([g.x, g.y]); return { x: f1(g.x + Math.cos((a * Math.PI) / 180) * 12), y: f1(g.y + Math.sin((a * Math.PI) / 180) * 12), angle: a }; }) : [];
@@ -870,6 +892,6 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
       ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
-    gardens, blocks, lots, gates, landmarks, bridges, innerWalls, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, lots, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

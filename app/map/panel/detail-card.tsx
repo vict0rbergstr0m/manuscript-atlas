@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Tint } from "../../../lib/schema/tints";
+import { TintControl } from "../tint-control";
 import { WallShapeControl } from "../wall-shape-control";
 
 const storageKey = "atlas-map-card-sections";
@@ -78,6 +80,8 @@ export type RoadProps = {
   wall?: { checked: boolean; onChange: (on: boolean) => void };
   /** How smooth the ground and wall of a district are; set for every district, walled or not. */
   wallShape?: { value?: number; onChange: (value: number | null) => void };
+  /** The colour of a district in the city view; `value` is the author's choice. */
+  tint?: { value?: Tint; onChange: (value: Tint | null) => void };
   /** The wall of the place's district or city runs through its spot. */
   onWall?: { checked: boolean; onChange: (on: boolean) => void };
   /** What a crossroads does. */
@@ -85,7 +89,7 @@ export type RoadProps = {
   disabled: boolean;
 };
 
-function RoadControls({ autoRoads, wall, wallShape, onWall, crossroads, disabled }: RoadProps) {
+function RoadControls({ autoRoads, wall, wallShape, tint, onWall, crossroads, disabled }: RoadProps) {
   return (
     <>
       {autoRoads && (
@@ -101,6 +105,7 @@ function RoadControls({ autoRoads, wall, wallShape, onWall, crossroads, disabled
         </div>
       )}
       {wallShape && <WallShapeControl value={wallShape.value} disabled={disabled} onSave={wallShape.onChange} />}
+      {tint && <TintControl value={tint.value} disabled={disabled} onSave={tint.onChange} />}
       {onWall && (
         <div className="map-road-control">
           <label><input type="checkbox" checked={onWall.checked} disabled={disabled} onChange={(event) => onWall.onChange(event.currentTarget.checked)} />On the wall</label>
@@ -144,7 +149,7 @@ export function DetailCard({ selectionKey, label, title, basics, reach, blobs, s
       return next;
     });
   }
-  const shape = reach || blobs, roadsShown = roads && (roads.autoRoads || roads.wall || roads.wallShape || roads.onWall || roads.crossroads);
+  const shape = reach || blobs, roadsShown = roads && (roads.autoRoads || roads.wall || roads.wallShape || roads.tint || roads.onWall || roads.crossroads);
   const part = (id: string, name: string, content: ReactNode) => <Section id={id} title={name} open={open(id)} onToggle={toggle}>{content}</Section>;
 
   return (

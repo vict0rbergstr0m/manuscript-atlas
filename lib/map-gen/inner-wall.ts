@@ -22,7 +22,7 @@ export function largest(m: Mesh, cells: number[], keep: number[] = []) {
 }
 
 /** Douglas-Peucker on an open run. */
-function simplify(p: Pt[], tol: number): Pt[] {
+export function simplify(p: Pt[], tol: number): Pt[] {
   if (p.length < 3) return p;
   const a = p[0], b = p[p.length - 1];
   let far = 0, at = 0;

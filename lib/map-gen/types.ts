@@ -1,5 +1,6 @@
 import type { Condition } from "../schema/conditions";
 import type { MapBlob } from "../schema/map";
+import type { Tint } from "../schema/tints";
 import type { LandmarkType, PlaceType } from "../schema/place-types";
 import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
@@ -7,7 +8,7 @@ import type { Pt } from "./geometry";
 export type { Pt };
 
 /** x, y: 0-100 percent of map width/height (the app's pin coordinates). reach: terrain radius in percent of map width. */
-export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** The wall of the place's district or city runs through its spot. */ onWall?: boolean; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
+export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** The wall of the place's district or city runs through its spot. */ onWall?: boolean; /** The colour the author gave a district; automatic when missing. */ tint?: Tint; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
 export type MapRoad = { id: string; fromId: string; toId: string };
@@ -108,6 +109,8 @@ export type CityMap = {
   innerWalls: { id: string; points: Pt[]; closed: boolean; gates: Spot[]; towers: Pt[] }[];
   /** What the author chose, set only when the city is not drawn as today: street layout, the turn of a grid, ring streets, a palisade or a second wall outside the first. */
   plan?: { streets?: "grid" | "radial" | "mixed"; angle?: number; rings?: Pt[][]; wall?: "palisade" | "double"; outer?: { points: Pt[]; towers: Pt[]; gates: Spot[] } };
+  /** The ground of each district, for its tint and border, parents before the districts inside them: closed rings (to be filled even-odd), the same rings moved inward for the border, and the colour, `auto` unless the author chose it. */
+  districts: { id: string; rings: Pt[][]; inner: Pt[][]; tint: Tint; auto?: true; walled?: true }[];
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];
