@@ -397,18 +397,19 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     g.street = stopAtLandmarks([[g.x, g.y] as Pt, ...[...path].reverse().map((u) => pts[u])]).map(round1);
   }
 
-  // districts claim the ground inside the walls nearest to them
+  // districts: the old split gives each the ground nearest to it; it now only caps an automatic size and tells which places a district reaches out to hold
   const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as (typeof kids[number] | undefined) },
     ...districts.flatMap((district) => { const point = stable.get(district.id); return point ? [{ x: point[0], y: point[1], p: district }] : []; })];
-  const region_ = new Int16Array(n).fill(-1);
+  const plain = new Int16Array(n).fill(-1), region_ = new Int16Array(n).fill(-1);
   for (let i = 0; i < n; i++) if (inside[i]) {
     let b = 0, bd = Infinity;
     dseeds.forEach((d, k) => {
       const dd = Math.hypot(pts[i][0] - d.x, pts[i][1] - d.y) * (1 + (fbm(pts[i][0] / 60 + k * 7, pts[i][1] / 60, S + 50) - 0.5) * 0.6);
       if (dd < bd) { bd = dd; b = k; }
     });
-    region_[i] = b;
+    plain[i] = b;
   }
+  // Every district claims ground first: the places placed in it (their cells and a corridor to the seed), then its extra blobs. A cell two claim at the same rank goes to the nearer seed.
   // Every district claims ground before the split above has its say: the places placed in it first (their cells and a corridor to the seed), then its own reach and blobs. A cell two claim at the same rank goes to the nearer seed.
   const indexOf = new Map(dseeds.flatMap((d, k) => d.p ? [[d.p.id, k] as const] : []));
   const rank = new Uint8Array(n).fill(9), keep: number[][] = dseeds.map(() => []), held: string[][] = dseeds.map(() => []);
@@ -417,7 +418,6 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     if (!inside[i] || by > rank[i] || (by === rank[i] && region_[i] !== k && seedAway(i, k) >= seedAway(i, region_[i]))) return;
     rank[i] = by; region_[i] = k;
   };
-  const plain = Int16Array.from(region_);
   const nearestDistrict = (id: string) => lay.tree.ancestors(id).map((a) => indexOf.get(a)).find((k) => k !== undefined);
   const mine = dseeds.map((d, k) => !d.p ? [] : kids.flatMap((kid) => {
     if (kid.type === "room" || !lay.byId.has(kid.id) || !stable.has(kid.id) || nearestDistrict(kid.id) !== k) return [];
@@ -452,12 +452,56 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   way.forEach((w, k) => w?.cells.forEach((u) => take(u, k, 1)));
   dseeds.forEach((d, k) => {
     // a blob is a circle; the district's own reach is the first, round its seed
+    // a blob is a circle; the first is the district's size, which grows below instead
     (lay.byId.get(d.p?.id ?? "")?.blobs ?? []).forEach((blob, index) => {
-      if (blob.r <= 0) return;
-      const [bx, by] = index ? toV(blob.x, blob.y) : [d.x, d.y];
+      if (blob.r <= 0 || !index) return;
+      const [bx, by] = toV(blob.x, blob.y);
       for (let i = 0; i < n; i++) if (Math.hypot(pts[i][0] - bx, pts[i][1] - by) < blob.r * Z) take(i, k, 3);
     });
   });
+  // The rest of each district grows from its seed to the area it is meant to have: a circle of its Size, or a share of the city (or of the district round it) held to what the old split gave it. Cells no district reaches stay common ground, region 0.
+  const cellA = (i: number) => Math.abs(polygonArea(m.poly[i]));
+  const sizePx = (k: number) => (lay.byId.get(dseeds[k].p!.id)?.blobs[0]?.r ?? 0) * Z;
+  const up = dseeds.map((d, k) => d.p ? [k, ...lay.tree.ancestors(d.p.id).flatMap((a) => indexOf.get(a) ?? [])] : [0]);
+  let insideArea = 0;
+  const splitArea = new Float64Array(dseeds.length);
+  for (let i = 0; i < n; i++) if (inside[i]) { insideArea += cellA(i); splitArea[plain[i]] += cellA(i); }
+  const target = new Float64Array(dseeds.length).fill(-1);
+  const targetOf = (k: number): number => {
+    if (target[k] >= 0) return target[k];
+    const size = sizePx(k), parent = up[k][1], level = up.filter((chain_, j) => j && chain_[1] === parent).length;
+    return target[k] = size > 0 ? Math.PI * size * size : Math.min(0.55 * (parent === undefined ? insideArea : targetOf(parent)) / Math.max(1, level), splitArea[k]);
+  };
+  const area = new Float64Array(dseeds.length), reached = new Uint8Array(n * dseeds.length);
+  for (let i = 0; i < n; i++) if (region_[i] > 0) for (const j of up[region_[i]]) area[j] += cellA(i);
+  const grown = new Heap(), dist = new Float64Array(n * dseeds.length).fill(Infinity);
+  dseeds.forEach((d, k) => {
+    if (!k) return;
+    const at = del.find(d.x, d.y);
+    let from = -1, off = Infinity;
+    for (let i = 0; i < n; i++) if (inside[i] && (region_[i] === -1 || region_[i] === k)) { const away = seedAway(i, k) + (i === at ? -1e6 : 0); if (away < off) { off = away; from = i; } }
+    if (from < 0) return;
+    keep[k].push(from);
+    dist[from * dseeds.length + k] = 0; grown.push(0, from * dseeds.length + k);
+  });
+  while (grown.size) {
+    const code = grown.pop();
+    if (reached[code]) continue;
+    reached[code] = 1;
+    const k = code % dseeds.length, u = (code - k) / dseeds.length;
+    if (region_[u] !== -1 && region_[u] !== k) continue;
+    if (region_[u] === -1) {
+      if (dist[code] > 0 && area[k] + cellA(u) / 2 > targetOf(k)) continue;
+      region_[u] = k;
+      for (const j of up[k]) area[j] += cellA(u);
+    }
+    for (const v of nb[u]) {
+      if (!inside[v] || (region_[v] !== -1 && region_[v] !== k)) continue;
+      const nd = dist[code] + Math.hypot(pts[v][0] - pts[u][0], pts[v][1] - pts[u][1]) * (water[v] ? 6 : 1) * (solid[v] ? 3 : 1) * (1 + (fbm(pts[v][0] / 60 + k * 7, pts[v][1] / 60, S + 50) - 0.5) * 0.6);
+      if (nd < dist[v * dseeds.length + k]) { dist[v * dseeds.length + k] = nd; grown.push(nd, v * dseeds.length + k); }
+    }
+  }
+  for (let i = 0; i < n; i++) if (inside[i] && region_[i] === -1) region_[i] = 0;
   // A district the author shaped, or one with a place on its wall, is given a smooth outline: its ground follows it, and its wall is drawn along it.
   const spotOf = (id: string): Pt => { const plan = plans.find((q) => q.id === id); return plan ? [plan.x, plan.y] : stable.get(id)!; };
   const pinnedKids = kids.filter((k) => isPinned(k) && lay.byId.has(k.id) && stable.has(k.id));
@@ -474,24 +518,20 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
     let cellArea = 0;
     for (let i = 0; i < n; i++) if (own(i) && rank[i] >= 3) cellArea += Math.abs(polygonArea(m.poly[i]));
     const blobs = lay.byId.get(d.p!.id)?.blobs ?? [];
-    // what the outline must hold: the district's own ground as a circle of the same area, its blobs, and a circle round each place placed in it
+    // what the outline must hold: the district's own ground as a circle of the area it is meant to have, its blobs, and a circle round each place placed in it
     const held_: Circle[] = [...fam].flatMap((j) => mine[j].filter((child) => !pinned.has(child.id)).map((child): Circle => ({ x: child.at[0], y: child.at[1], r: child.district ? 12 : child.r + 8 })));
-    const circles: Circle[] = [{ x: d.x, y: d.y, r: Math.max(Math.sqrt(cellArea / Math.PI) || 20, (blobs[0]?.r ?? 0) * Z) }, ...held_,
+    const circles: Circle[] = [{ x: d.x, y: d.y, r: Math.sqrt(Math.max(targetOf(k), cellArea) / Math.PI) || 20 }, ...held_,
       ...blobs.slice(1).filter((blob) => blob.r > 0).map((blob): Circle => { const [x, y] = toV(blob.x, blob.y); return { x, y, r: blob.r * Z }; })];
     // only the ground joined to the district counts, as in the wall traced along its cells: not the islands the noisy split leaves
     const ground = new Set(largest(m, cellsWhere(n, own), [...fam].flatMap((j) => keep[j])).flat());
     const smooth = blendRadii(polarWhere(centre, (p) => ground.has(del.find(p[0], p[1])), 460), polarOf(roundedHull(circles), centre), s);
     const hold = holdRadii(centre, held_), radii = pins.length ? bendRadii(smooth, centre, pins.map((kid) => spotOf(kid.id)), hold) : smooth.map((r, k) => Math.max(r, hold[k]));
     const outline = fromPolar(centre, radii), zone = region(outline);
-    // the ground follows the outline: cells inside it join the district (unless a place of another needs them), and cells it leaves out go to the nearest other seed
+    // the ground follows the outline: cells inside it join the district (unless a place of another needs them), and cells it leaves out become common ground
     for (let i = 0; i < n; i++) {
       if (!inside[i]) continue;
       if (zone.has(...pts[i])) { if (!fam.has(region_[i])) take(i, k, 3); }
-      else if (region_[i] === k && rank[i] >= 3) {
-        let to = plain[i], far = Infinity;
-        if (fam.has(to)) dseeds.forEach((_, j) => { if (!fam.has(j) && seedAway(i, j) < far) { far = seedAway(i, j); to = j; } });
-        region_[i] = to; rank[i] = 9;
-      }
+      else if (region_[i] === k && rank[i] >= 3) { region_[i] = 0; rank[i] = 9; }
     }
     shaped.set(k, outline);
     if (s > 0) shapeLog.push(`${d.p!.name}'s ground and wall are drawn ${s >= 100 ? "perfectly smooth" : `${s}% smooth`}.`);
@@ -819,7 +859,13 @@ export function buildCity(input: MapInput, cityId: string, viewZoom?: number): C
   if (design.outskirts === "none") rule(`${c.name} has no outskirts: no fields and no houses outside the wall.`);
   else if (spill) rule(`${c.name} spills out beyond its wall: ${many ? "ribbons of houses reach far along the roads, with fields in strips between them" : "a few houses string out along the roads, with fields in strips beyond"}.`);
   const nd = dseeds.length - 1;
-  rule(nd ? `${nd} district${nd > 1 ? "s" : ""} split the ground inside the walls; wider streets mark where they meet.` : `No districts yet. Add one here and ${c.name} splits along it.`);
+  let covered = 0;
+  for (let i = 0; i < n; i++) if (inside[i] && region_[i] > 0) covered += cellA(i);
+  rule(nd ? `${nd} district${nd > 1 ? "s" : ""} stand${nd > 1 ? "" : "s"} inside the walls; wider streets mark where they meet. Districts cover ${Math.round(100 * covered / Math.max(1, insideArea))}% of ${c.name}; the rest is common ground.` : `No districts yet. Add one here and ${c.name} splits along it.`);
+  dseeds.forEach((d, k) => {
+    const far = d.p && sizePx(k) > 0 ? mine[k].filter((child) => !child.district && Math.hypot(child.at[0] - d.x, child.at[1] - d.y) > sizePx(k)) : [];
+    if (far.length) rule(`${d.p!.name} is larger than its size to hold ${far.length > 2 ? `${lay.tree.byId.get(far[0].id)!.name} and ${far.length - 1} more` : far.map((child) => lay.tree.byId.get(child.id)!.name).join(" and ")}.`);
+  });
   dseeds.forEach((d, k) => {
     if (d.p && held[k].length) rule(`${d.p.name} reaches out to hold ${held[k].length > 2 ? `${lay.tree.byId.get(held[k][0])!.name} and ${held[k].length - 1} more` : held[k].map((id) => lay.tree.byId.get(id)!.name).join(" and ")}, so its ground${d.p.walled ? " and wall wrap" : " wraps"} ${held[k].length > 1 ? "them" : "it"}.`);
   });

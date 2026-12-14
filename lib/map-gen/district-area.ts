@@ -61,3 +61,8 @@ export function colourDistricts(ids: string[], fixed: (Tint | undefined)[], touc
   });
   return out as Tint[];
 }
+
+/** A district's Size in metres of radius, to the nearest 10 m, from its stored reach (percent of the map's width: 1 % is 10 m per km of the width). It does not depend on the city view's zoom. */
+export const sizeMetres = (reach: number | undefined, widthKm: number) => Math.round((reach ?? 0) * widthKm) * 10;
+/** The reach to store for a Size in metres. */
+export const reachOfMetres = (metres: number, widthKm: number) => +(metres / (widthKm * 10)).toFixed(8);

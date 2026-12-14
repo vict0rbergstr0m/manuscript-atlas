@@ -41,10 +41,10 @@ describe("a district's size and shape", () => {
       expect(new Set(digests).size, walled ? "walled" : "unwalled").toBe(3);
       expect(buildCity(town({ walled, reach: reachOf(25) }, [], true), "city")).toEqual(sized);
     }
-    // the wall follows what the size claims
+    // the wall follows what the size claims: the larger the size, the further it reaches
     const wall = (city: CityMap) => city.innerWalls.filter(({ id }) => id === "old").flatMap(({ points }) => points);
     const left = (city: CityMap) => Math.min(...wall(city).map(([x]) => x));
-    expect(left(buildCity(town({ walled: true, reach: reachOf(25) }), "city")!)).toBeLessThan(left(buildCity(town({ walled: true }), "city")!) - 20);
+    expect(left(buildCity(town({ walled: true, reach: reachOf(14) }), "city")!)).toBeLessThan(left(buildCity(town({ walled: true, reach: reachOf(7) }), "city")!) - 20);
   });
 
   it("goes to the nearer seed where two districts claim the same ground", () => {

@@ -28,7 +28,7 @@ function Section({ id, title, open, onToggle, children }: { id: string; title: s
   );
 }
 
-export type ReachProps = { value: number; /** "Size" for a landmark of a city, with its own range. */ label?: string; min?: number; max?: number; disabled: boolean; onDraft: (value: number) => void; onSave: () => void; onDefault?: () => void };
+export type ReachProps = { value: number; /** "Size" for a landmark of a city, with its own range. */ label?: string; min?: number; max?: number; /** A step, and a unit the value is read in (a district's size in metres); `auto` is what 0 reads as. */ step?: number; unit?: string; auto?: string; disabled: boolean; onDraft: (value: number) => void; onSave: () => void; onDefault?: () => void };
 export type BlobProps = {
   /** The size of each extra blob, as shown (a slider being moved shows its draft). */
   sizes: number[]; disabled: boolean; max: number;
@@ -37,11 +37,11 @@ export type BlobProps = {
   onAdd: () => void; onDraft: (index: number, value: number) => void; onSave: (index: number) => void; onRemove: (index: number) => void;
 };
 
-function ReachControl({ value, label, min = 1, max = 50, disabled, onDraft, onSave, onDefault }: ReachProps) {
+function ReachControl({ value, label, min = 1, max = 50, step = 0.5, unit, auto = "auto", disabled, onDraft, onSave, onDefault }: ReachProps) {
   return (
     <div className="map-card-fields">
-      <label>{label ? `${label}: ${value || "auto"}` : `Reach: ${value}% of the width`}
-        <input type="range" min={min} max={max} step="0.5" value={value} disabled={disabled}
+      <label>{label ? `${label}: ${value ? `${unit ? "~" : ""}${value.toLocaleString("en-US")}${unit ? ` ${unit}` : ""}` : auto}` : `Reach: ${value}% of the width`}
+        <input type="range" min={min} max={max} step={step} value={value} disabled={disabled}
           onChange={(event) => onDraft(Number(event.currentTarget.value))} onPointerUp={onSave} onKeyUp={onSave} />
       </label>
       {onDefault && <button type="button" className="map-control" disabled={disabled} onClick={onDefault}>{label ? `Default ${label.toLowerCase()}` : "Default reach"}</button>}
