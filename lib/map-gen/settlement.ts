@@ -2,6 +2,7 @@ import { polygonArea, polygonContains } from "d3-polygon";
 import { region, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { fbm, idNum } from "./noise";
+import { shapedFootprint, type Shape } from "./shaped";
 import { fieldContours, type Circle } from "./union";
 
 export type SettlementFootprint = {
@@ -12,8 +13,10 @@ export type SettlementFootprint = {
 /** A connected, dry footprint measured in sheet area, never a minimum screen radius. */
 export function settlementFootprint(
   circles: Circle[], id: string, seed: number, elevation: (x: number, y: number) => number,
-  targetArea: number, width: number, heightLimit: number,
+  targetArea: number, width: number, heightLimit: number, shape?: Shape,
 ): SettlementFootprint {
+  // With extra blobs the town takes their shape; without, it grows naturally over the ground.
+  if (shape) return shapedFootprint(shape, id, seed, elevation, targetArea, width, heightLimit);
   const radius = Math.sqrt(targetArea / Math.PI), step = radius / 18, span = radius * 4;
   const x0 = circles[0].x - span, y0 = circles[0].y - span;
   const cols = 147, rows = 147, n = cols * rows, salt = idNum(id);

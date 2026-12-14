@@ -4,7 +4,7 @@ import { chain, type Pt } from "./geometry";
 export type Circle = { x: number; y: number; r: number };
 
 /** The union of circles as a list of circles that stay in one piece: loose ones are joined to the nearest group by a string of small circles. */
-export function connect(circles: Circle[]): Circle[] {
+export function connect(circles: Circle[], floor = 6): Circle[] {
   if (circles.length < 2) return circles;
   const out = [...circles], group = circles.map((_, i) => i);
   const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
@@ -18,7 +18,7 @@ export function connect(circles: Circle[]): Circle[] {
       if (!best || d < best[2]) best = [i, j, d];
     }
     if (!best) return out;
-    const a = circles[best[0]], b = circles[best[1]], w = Math.max(6, Math.min(a.r, b.r) * 0.5), L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const a = circles[best[0]], b = circles[best[1]], w = Math.max(floor, Math.min(a.r, b.r) * 0.5), L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     for (let k = 1, steps = Math.ceil(L / w); k < steps; k++) out.push({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps, r: w });
     group[find(best[0])] = find(best[1]);
   }

@@ -78,7 +78,8 @@ export function SettlementControls({ type, values, stats, disabled, unnamed = fa
         }}>{unnamed ? "Use type defaults" : "Use population estimate and default density"}</button>
       </> : <p>{number(initial.population)} people · {number(initial.density)}/km²</p>}
       <CityPlanControls values={values} disabled={disabled} onSave={onSave} />
-      {valid && <p className="muted" aria-live="polite">Target footprint: {area(pop / den)} km²</p>}
+      {stats ? <p className="muted" aria-live="polite">Area {area(stats.areaKm2)} km² · set by {number(stats.population)} people at {densityExamples.find((example) => example.density === stats.density)?.label.toLowerCase() ?? `${number(stats.density)}/km²`} density</p>
+        : valid && <p className="muted" aria-live="polite">Target footprint: {area(pop / den)} km²</p>}
       {stats && stats.areaKm2 < stats.targetAreaKm2 * 0.95 && <p className="error" role="status">
         Only {area(stats.areaKm2)} km² formed: about {Math.floor(stats.areaKm2 * stats.density).toLocaleString("en-US")} people fit at this density. More connected land or different settings are needed.
       </p>}

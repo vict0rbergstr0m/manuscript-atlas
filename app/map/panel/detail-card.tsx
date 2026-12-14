@@ -52,7 +52,7 @@ function ReachControl({ value, label, min = 1, max = 50, step = 0.5, unit, auto 
 function BlobControls({ sizes, disabled, max, guide, settlement, onAdd, onDraft, onSave, onRemove }: BlobProps) {
   return (
     <div className="map-blobs">
-      {settlement && <p className="muted small">Blobs guide the shape; population and density set the total area.</p>}
+      {settlement && <p className="muted small">Blobs shape the town; its size comes from population and density.</p>}
       <div className="map-edit-buttons">
         <button type="button" className="map-control" disabled={disabled || sizes.length >= max} onClick={onAdd}>Add blob</button>
       </div>

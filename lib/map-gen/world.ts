@@ -14,8 +14,8 @@ import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
 import { settlementFootprint, type SettlementFootprint } from "./settlement";
-import { isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
-import { isSizedSettlement, settlementSize } from "../schema/settlement";
+import { bendOutline, isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
+import { densityExamples, isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 
 export const icons: Record<string, string> = {
@@ -121,6 +121,8 @@ function solve(input: MapInput): Solved {
   // Urban outlines follow the ground, whether or not the settlement has walls.
   const outlines = new Map<string, Pt[]>(), footprints = new Map<string, SettlementFootprint>(), capFootprints = new Map<string, () => SettlementFootprint>();
   const settlements: World["settlements"] = {};
+  const areaLabel = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 5 });
+  const densityLabel = (density: number) => densityExamples.find((e) => e.density === density)?.label.toLowerCase() ?? `${density.toLocaleString("en-US")}/km²`;
   const elevation = (x: number, y: number) => {
     const i = del.find(x, y);
     let total = 0, weight = 0;
@@ -137,9 +139,13 @@ function solve(input: MapInput): Solved {
     const anchors = lay.tree.descendants(s.id).filter((id) => !(id in lay.autoPlaced) && lay.pos.has(id));
     const circles = [{ x: s.x, y: s.y, r: radius }, ...s.blobs.slice(1),
       ...anchors.map((id) => { const [x, y] = lay.pos.get(id)!; return { x, y, r: radius }; })];
-    let footprint = settlementFootprint(circles, s.id, S, elevation, targetArea, W, H);
+    // With extra blobs the town takes their shape (the wall shape sets how clean its edge is); without, it grows naturally.
+    const wallShape = lay.tree.byId.get(s.id)?.wallShape ?? 0, shaped = s.blobs.length > 1;
+    const shaping = shaped ? { blobs: [circles[0], ...s.blobs.slice(1)], reach: anchors.map((id) => lay.pos.get(id)!), edge: wallShape / 100 } : undefined;
+    const grow = (area: number) => settlementFootprint(circles, s.id, S, elevation, area, W, H, shaping);
+    let footprint = grow(targetArea);
     let capped: SettlementFootprint | undefined;
-    const cap = () => capped ??= settlementFootprint(circles, s.id, S, elevation, targetArea * GROWTH_CAP, W, H);
+    const cap = () => capped ??= grow(targetArea * GROWTH_CAP);
     capFootprints.set(s.id, cap);
     // What is placed inside a settlement must stand on its ground: the ground grows, up to the cap, until it holds every place it can.
     const outside = anchors.filter((id) => { const [x, y] = lay.pos.get(id)!; return !footprint.has(x, y); });
@@ -150,7 +156,7 @@ function solve(input: MapInput): Solved {
         const required = anchors.filter((id) => reachable.includes(id) || !outside.includes(id)).map((id) => lay.pos.get(id)!);
         let factor = GROWTH_CAP, grown = cap();
         for (let k = 1; k < GROWTH_STEPS; k++) {
-          const f = GROWTH_CAP ** (k / GROWTH_STEPS), next = settlementFootprint(circles, s.id, S, elevation, targetArea * f, W, H);
+          const f = GROWTH_CAP ** (k / GROWTH_STEPS), next = grow(targetArea * f);
           if (required.every(([x, y]) => next.has(x, y))) { factor = f; grown = next; break; }
         }
         footprint = grown;
@@ -160,7 +166,13 @@ function solve(input: MapInput): Solved {
     // The wall shape the author chose, and the places on the wall, reshape the ground the city stands on (growth rules are unchanged).
     const place = lay.tree.byId.get(s.id), shape = place?.wallShape ?? 0, style = place?.wall ?? "auto";
     const pinned = anchors.filter((id) => { const p = lay.tree.byId.get(id); return !!p && isPinned(p) && !wallOwnerId(lay.tree, id); }), walls_ = style !== "none" && (style !== "auto" || lay.hulls.has(s.id));
-    if (footprint.outline.length && (shape > 0 || (walls_ && pinned.length))) {
+    const pulled = walls_ ? pinned : [];
+    if (shaped && footprint.outline.length) {
+      // The outline already follows the blobs: places on the wall only bend it locally, along its normal.
+      const rEq = Math.sqrt(footprint.area / Math.PI), before = footprint;
+      if (pulled.length) footprint = bendOutline(footprint, pulled.map((id) => lay.pos.get(id)!), { pad: rEq * 0.12, reach: rEq * Math.sqrt(GROWTH_CAP) * 1.5, elevation });
+      for (const id of pulled) { const [x, y] = lay.pos.get(id)!; if (Math.hypot(x - s.x, y - s.y) <= rEq * Math.sqrt(GROWTH_CAP) * 1.5) rule(`The wall of ${s.name} bends ${before.has(x, y) ? "in to run through" : "out to take in"} ${nameOf(id)}.`, s.id); }
+    } else if (footprint.outline.length && (shape > 0 || (walls_ && pinned.length))) {
       const pins = walls_ ? pinned : [], rEq = Math.sqrt(footprint.area / Math.PI);
       const before = footprint;
       footprint = reshapeFootprint(footprint, { centre: [s.x, s.y], shape, contents: anchors.filter((id) => !pins.includes(id) && footprint.has(...lay.pos.get(id)!)).map((id) => lay.pos.get(id)!), pins: pins.map((id) => lay.pos.get(id)!), pad: rEq * 0.12, reach: rEq * Math.sqrt(GROWTH_CAP) * 1.5, elevation });
@@ -178,13 +190,13 @@ function solve(input: MapInput): Solved {
     if (outline.length) {
       outlines.set(s.id, outline);
       if (lay.hulls.has(s.id)) { lay.hulls.set(s.id, outline); lay.regions.set(s.id, region(outline)); }
-      rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
+      if (shaped) rule(`${s.name} takes the shape of its ${s.blobs.length} blobs at ${areaLabel(footprint.area * kmPx * kmPx)} km² (population ${size.population.toLocaleString("en-US")}, density ${densityLabel(size.density)}).`, s.id);
+      else rule(`${s.name} spreads over easier ground; water, slopes and uneven growth shape its outline.`);
       if (growth) rule(`${s.name} grew to ${(Math.round(growth.factor * 10) / 10).toLocaleString("en-US", { minimumFractionDigits: 1 })}× its population size to hold ${growth.names[0]}${growth.names.length > 1 ? ` and ${growth.names.length - 1} more` : ""}.`, s.id);
     } else {
       lay.hulls.delete(s.id); lay.regions.delete(s.id);
       warn(`${s.name} has no nearby land to build on. Its marker stays where you placed it; move it nearer the shore to form a city.`, s.id);
     }
-    const areaLabel = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 5 });
     rule(`${s.name}: ${size.population.toLocaleString("en-US")} people at ${size.density.toLocaleString("en-US")} per km² need ${areaLabel(size.areaKm2)} km²; ${areaLabel(areaKm2)} km² formed.`, s.id);
     if (areaKm2 < size.areaKm2 * 0.95) warn(`${s.name} has too little connected dry ground within reach: about ${Math.floor(areaKm2 * size.density).toLocaleString("en-US")} people fit at the chosen density. Add land, move the marker, or adjust population or density.`, s.id);
     if (circles.slice(1).some((c) => !footprint.has(c.x, c.y))) warn(`${s.name} cannot include every shape guide or saved inner location within its population and density budget. Saved positions have not moved.`, s.id);

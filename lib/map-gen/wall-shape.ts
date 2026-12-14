@@ -1,4 +1,4 @@
-import { polygonArea, polygonHull } from "d3-polygon";
+import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { region, segX, type Pt } from "./geometry";
 import type { SettlementFootprint } from "./settlement";
 import type { MapPlace } from "./types";
@@ -157,4 +157,41 @@ export function reshapeFootprint(fp: SettlementFootprint, o: { centre: Pt; shape
   const zone = region(outline), holes = fp.holes.filter((hole) => zone.has(hole[0][0], hole[0][1])), holeZones = holes.map(region);
   const area = Math.max(0, polyArea(outline) - holes.reduce((sum, hole) => sum + polyArea(hole), 0));
   return { ...fp, outline, holes, area, has: (x, y) => zone.has(x, y) && !holeZones.some((hole) => hole.has(x, y)) && o.elevation(x, y) >= 0 };
+}
+
+/**
+ * A town shaped by its blobs, with places on its wall: the outline bends locally along its own normal to run through each pin, with a cosine window along the line (wider the further it moves).
+ * Pins farther than `reach` from the outline are left alone. The line runs a hair beyond a pin it takes in, so the place stays inside.
+ */
+export function bendOutline(fp: SettlementFootprint, pins: Pt[], o: { pad: number; reach: number; elevation: (x: number, y: number) => number }): SettlementFootprint {
+  const n = fp.outline.length;
+  if (!pins.length || n < 8) return fp;
+  const pts = fp.outline.map((p): Pt => [p[0], p[1]]), cum = [0];
+  for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i % n][0] - pts[i - 1][0], pts[i % n][1] - pts[i - 1][1]));
+  const total = cum[n], hair = o.pad * 0.05;
+  const normal = (at: Pt[], i: number): Pt => {
+    const a = at[(i - 2 + n) % n], b = at[(i + 2) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+  };
+  // which way is out: at the leftmost vertex the normal must point left
+  let left = 0;
+  for (let i = 1; i < n; i++) if (pts[i][0] < pts[left][0]) left = i;
+  const out = normal(pts, left)[0] < 0 ? 1 : -1;
+  for (let pass = 0; pass < 3; pass++) for (const pin of pins) {
+    let at = 0, d = Infinity;
+    for (let i = 0; i < n; i++) { const e = Math.hypot(pts[i][0] - pin[0], pts[i][1] - pin[1]); if (e < d) { d = e; at = i; } }
+    if (d > o.reach) continue;
+    const inside = polygonContains(pts, pin), delta = inside ? -Math.max(0, d - hair) : d + hair;
+    if (Math.abs(delta) < hair) continue;
+    const half = Math.max(Math.abs(delta) * 3, o.pad * 1.5), normals = pts.map((_, i) => normal(pts, i));
+    for (let i = 0; i < n; i++) {
+      const gap = Math.min(Math.abs(cum[i] - cum[at]), total - Math.abs(cum[i] - cum[at]));
+      if (gap >= half) continue;
+      const w = delta * 0.5 * (1 + Math.cos((Math.PI * gap) / half)) * out;
+      pts[i] = [pts[i][0] + normals[i][0] * w, pts[i][1] + normals[i][1] * w];
+    }
+  }
+  const zone = region(pts), holes = fp.holes.filter((hole) => zone.has(hole[0][0], hole[0][1])), holeZones = holes.map(region);
+  const area = Math.max(0, polyArea(pts) - holes.reduce((sum, hole) => sum + polyArea(hole), 0));
+  return { ...fp, outline: pts, holes, area, has: (x, y) => zone.has(x, y) && !holeZones.some((hole) => hole.has(x, y)) && o.elevation(x, y) >= 0 };
 }
