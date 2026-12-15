@@ -5,6 +5,7 @@ export const placeTypes = [
   "land", "sea", "lake", "forest", "mountains", "hills", "marsh",
   "city", "town", "village", "port", "castle",
   "crossroads",
+  "poi", "monument", "fountain", "statue",
   "district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room",
 ] as const;
 export type PlaceType = typeof placeTypes[number];
@@ -26,6 +27,7 @@ export const placeTypeLabels: Record<PlaceType, string> = {
   land: "Land", sea: "Sea", lake: "Lake", forest: "Forest", mountains: "Mountains", hills: "Hills", marsh: "Marsh",
   city: "City", town: "Town", village: "Village", port: "Port", castle: "Castle",
   crossroads: "Crossroads",
+  poi: "Point of interest", monument: "Monument or landmark", fountain: "Fountain", statue: "Statue",
   district: "District", inn: "Inn or tavern", temple: "Temple", market: "Market square", harbour: "Harbour", park: "Park or garden", gate: "Gate", building: "Building", room: "Room",
 };
 
@@ -34,6 +36,7 @@ export const placeTypeGroups: [string, PlaceType[]][] = [
   ["Terrain", ["land", "sea", "lake", "forest", "mountains", "hills", "marsh"]],
   ["Settlements", ["city", "town", "village", "port", "castle"]],
   ["Road network", ["crossroads"]],
+  ["Sights", ["poi", "monument", "fountain", "statue"]],
   ["Inside a place", ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room"]],
 ];
 

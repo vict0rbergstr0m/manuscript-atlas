@@ -43,7 +43,7 @@ const noFeatures: MapFeature[] = [];
 const featureName = (type: FeatureType) => `Unnamed ${placeTypeLabels[type].toLowerCase()}`;
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The types that live inside a settlement: dropping one near a city or town makes it part of it, if it has no parent yet, and only these can be dropped in a city view. */
-const joiners: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room", "castle"];
+const joiners: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room", "castle", "poi", "monument", "fountain", "statue"];
 /** What a new blob of a district starts at, in the city view's units of 10 px. */
 const DISTRICT_SIZE = 6;
 /** A district's Size slider runs in metres of radius, 10 at a time, from this to a share of the city's radius. */

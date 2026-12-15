@@ -36,7 +36,8 @@ Propose a `type` and a `parentId` where the text says what a place is and what i
 
 - `realm` (kingdom, empire) and `region` (duchy, province, county): territories.
 - `city`, `town`, `village`, `port`, `castle`: settlements. A `castle` may lie inside a city.
-- `crossroads`: a road junction. `district`, `inn`, `temple`, `market`, `harbour`, `park`, `gate`, `building`, `room`: places inside another place.
+- `crossroads`: a road junction. `poi` (a point of interest), `monument` (any monument or landmark), `fountain`, `statue`: sights, in a settlement or out in the land.
+- `district`, `inn`, `temple`, `market`, `harbour`, `park`, `gate`, `building`, `room`: places inside another place.
 - `land`, `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
 
 `parentId` is the place this one lies inside; it must be another place in `locations` (not itself), and parents must not form a loop. For a `city`, `town`, `port` or `village` you may add `population`, a rounded whole number from 50 to 1,000,000: an explicit count when the text gives one, otherwise a cautious estimate from its described extent, crowds and institutions, or leave it out.

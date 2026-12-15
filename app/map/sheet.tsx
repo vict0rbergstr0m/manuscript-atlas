@@ -24,6 +24,7 @@ export const typeIcons: Record<PlaceType, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   crossroads: "g-crossroads",
   district: "g-district", inn: "g-inn", temple: "g-temple", market: "g-market", harbour: "g-harbour", park: "g-park", gate: "g-gate", building: "g-house", room: "g-house",
+  poi: "g-poi", monument: "g-monument", fountain: "g-fountain", statue: "g-statue",
 };
 
 export function TypeIcon({ type }: { type: PlaceType }) {

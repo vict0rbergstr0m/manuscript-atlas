@@ -9,7 +9,7 @@ export const terrainTypes = ["land", "sea", "lake", "forest", "mountains", "hill
 export type TerrainType = typeof terrainTypes[number];
 export const settlementTypes: PlaceType[] = ["city", "town", "village", "port", "castle"];
 /** Drawn inside a settlement. Rooms are listed in the city view but have no map spot of their own. */
-export const innerTypes: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room"];
+export const innerTypes: PlaceType[] = ["district", "inn", "temple", "market", "harbour", "park", "gate", "building", "room", "poi", "monument", "fountain", "statue"];
 export const isTerrain = (t: PlaceType) => (terrainTypes as readonly string[]).includes(t);
 export const isSettlement = (t: PlaceType) => settlementTypes.includes(t);
 export const isInner = (t: PlaceType) => innerTypes.includes(t);

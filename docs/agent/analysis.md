@@ -127,6 +127,7 @@ Types, by `id`:
 - `realm` (kingdom, empire) and `region` (duchy, province, county): territories. Realms hold regions, regions hold settlements.
 - `city`, `town`, `village`, `port`, `castle`: settlements. A `castle` may also lie inside a city (its parent), where the city view draws it as a keep with towers and a curtain wall.
 - `crossroads`: a road junction, used as a preferred routing point. It is not a bridge or ford and does not imply a settlement.
+- `poi`, `monument`, `fountain`, `statue`: sights. A point of interest, or a monument (an obelisk, a memorial, a standing stone; use `fountain` or `statue` when it is one of those). They may stand inside a settlement or out in the land, and are drawn as a marker.
 - `district`, `inn`, `temple`, `market`, `harbour`, `park`, `gate`, `building`, `room`: places inside another place (a quarter, a tavern, a cathedral or chapel, a market square, a harbour, a park or garden, a city gate, a house, a chamber). Their parent is usually a settlement, or a district or building. In the city view the temple, market, harbour, park and gate (and a castle) are drawn as buildings or areas of their own.
 - `land`, `sea`, `lake`, `forest`, `mountains`, `hills`, `marsh`: terrain.
 

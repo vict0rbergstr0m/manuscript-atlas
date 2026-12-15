@@ -22,6 +22,7 @@ export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
   crossroads: "g-crossroads",
   district: "g-district", inn: "g-inn", temple: "g-temple", market: "g-market", harbour: "g-harbour", park: "g-park", gate: "g-gate",
+  poi: "g-poi", monument: "g-monument", fountain: "g-fountain", statue: "g-statue",
 };
 /** A settlement grows to hold what is placed inside it, to at most this many times the area its population needs, in this many steps. */
 export const GROWTH_CAP = 3, GROWTH_STEPS = 5;
