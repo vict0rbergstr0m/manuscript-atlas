@@ -153,19 +153,23 @@ export const VIEW_STEP = 50;
  * The part of a sheet to draw glyphs over: what a viewport shows of it, with half a viewport more on each side, clipped to the sheet and rounded outward.
  * `x` and `y` move the sheet from the middle of the viewport; `width` and `height` are its size on screen.
  */
-export function visibleView({ x, y, width, height, viewport, sheet }: {
+export function visibleView({ x, y, width, height, viewport, sheet, margin = 0.5 }: {
   x: number; y: number; width: number; height: number; viewport: { width: number; height: number }; sheet: { width: number; height: number };
+  /** How much more than the viewport to take on each side, in viewports. */ margin?: number;
 }): View {
   const scale = width / sheet.width;
   if (!(scale > 0) || !(viewport.width > 0) || !(viewport.height > 0)) return { x0: 0, y0: 0, x1: sheet.width, y1: sheet.height };
   const left = (viewport.width - width) / 2 + x, top = (viewport.height - height) / 2 + y;
-  const marginX = viewport.width / 2 / scale, marginY = viewport.height / 2 / scale;
+  const marginX = viewport.width * margin / scale, marginY = viewport.height * margin / scale;
   const down = (v: number) => Math.floor(v / VIEW_STEP) * VIEW_STEP, up = (v: number) => Math.ceil(v / VIEW_STEP) * VIEW_STEP;
   const x0 = Math.max(0, down(-left / scale - marginX)), x1 = Math.min(sheet.width, up((viewport.width - left) / scale + marginX));
   const y0 = Math.max(0, down(-top / scale - marginY)), y1 = Math.min(sheet.height, up((viewport.height - top) / scale + marginY));
   // Entirely off the sheet: keep a sliver, so the canvas still has a size.
   return { x0: Math.min(x0, sheet.width), y0: Math.min(y0, sheet.height), x1: Math.max(x1, Math.min(x0, sheet.width)), y1: Math.max(y1, Math.min(y0, sheet.height)) };
 }
+
+/** Whether `outer` holds all of `inner`. */
+export const covers = (outer: View, inner: View) => outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
 
 export const MAX_SIDE = 8192;
 export const MAX_PIXELS = 16_777_216;

@@ -9,7 +9,7 @@ import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
-import { visibleView } from "./glyph-canvas";
+import { covers, visibleView, type View as GlyphView } from "./glyph-canvas";
 import { Compass, curve } from "./sheet";
 import { ViewControls } from "./view-controls";
 
@@ -493,8 +493,16 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12);
   const symbolScale = iconScale(camera.zoom, iconSize);
   // The glyphs are one canvas over the part of the sheet near the view (half a viewport more on each side), drawn again when the camera commits, not on each frame of a gesture.
-  const edges = visibleView({ x: camera.x, y: camera.y, width, height, viewport: size, sheet });
-  const glyphView = useMemo(() => edges, [edges.x0, edges.y0, edges.x1, edges.y1]); // eslint-disable-line react-hooks/exhaustive-deps -- the same object until an edge moves
+  // A pan that still shows only what is drawn keeps the canvas as it is; one that reaches past it, or a zoom, draws it again.
+  const drawn = useRef<{ view: GlyphView; scale: number; sheet: unknown }>(undefined);
+  const glyphView = useMemo(() => {
+    const at = { x: camera.x, y: camera.y, width, height, viewport: size, sheet };
+    const last = drawn.current;
+    if (last && last.scale === scale && last.sheet === sheet && covers(last.view, visibleView({ ...at, margin: 0 }))) return last.view;
+    const view = visibleView(at);
+    drawn.current = { view, scale, sheet };
+    return view;
+  }, [camera, size, width, height, sheet, scale]);
   const iconHandle = (type: PlaceType) => handleOf(type, handle, symbolScale);
   // Detail by rank: what each rank shows at this zoom goes to the stylesheet as variables, so the drawn sheet is not redrawn.
   const view = city ? "city" : "world";

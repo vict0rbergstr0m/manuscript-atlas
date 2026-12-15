@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasSize, compileGlyph, inView, IDENTITY, MAX_PIXELS, MAX_SIDE, multiply, parseTransform, visibleView, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
+import { canvasSize, compileGlyph, inView, IDENTITY, MAX_PIXELS, MAX_SIDE, multiply, parseTransform, visibleView, covers, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
 
 /** An element tree as a plain object, with the attributes as SVG writes them. */
 const el = (tagName: string, attrs: Record<string, string | number> = {}, ...children: ElementLike[]): ElementLike => ({
@@ -145,5 +145,20 @@ describe("canvas size", () => {
     const huge = canvasSize(1e5, 1e5, 100, 3);
     expect(huge.width * huge.height).toBeLessThanOrEqual(MAX_PIXELS);
     expect(huge.width).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("keeping the drawn canvas", () => {
+  const at = { x: 0, y: 0, width: 1000, height: 700, viewport: { width: 1000, height: 700 }, sheet: { width: 1000, height: 700 } };
+  it("takes no margin when asked for none, and the margined view covers the bare one", () => {
+    const bare = visibleView({ ...at, width: 4000, height: 2800, margin: 0 }), wide = visibleView({ ...at, width: 4000, height: 2800 });
+    expect(bare.x1 - bare.x0).toBeLessThan(wide.x1 - wide.x0);
+    expect(covers(wide, bare)).toBe(true);
+    expect(covers(bare, wide)).toBe(false);
+  });
+  it("still covers what a small pan shows, but not a pan past the margin", () => {
+    const zoomed = { ...at, width: 4000, height: 2800 }, drawn = visibleView(zoomed);
+    expect(covers(drawn, visibleView({ ...zoomed, x: 200, margin: 0 }))).toBe(true);
+    expect(covers(drawn, visibleView({ ...zoomed, x: 1500, margin: 0 }))).toBe(false);
   });
 });
