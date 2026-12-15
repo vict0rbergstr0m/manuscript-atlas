@@ -122,7 +122,7 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
               </dd>
             </div>
           </dl>
-          {mapHref && <p><Link href={mapHref}>Find on map</Link></p>}
+          {mapHref && <p><Link className="find-on-map" href={mapHref}><FoldedMap />Find on map</Link></p>}
           {editing.editor ? (
             <>
               <RecordForm editor={editing.editor} target={{ key }} summary="Edit location"
@@ -174,5 +174,20 @@ export default async function PlacePage({ params, searchParams }: PageProps<"/pl
         </div>
       </div>
     </div>
+  );
+}
+
+/** A folded parchment map with a dotted route to a red pin, for the "Find on map" button. */
+function FoldedMap() {
+  return (
+    <svg className="find-on-map-icon" viewBox="0 0 26 22" width="26" height="22" aria-hidden="true">
+      <path d="M2 6L8.5 3.5L15 6L22 3.5V17L15 19.5L8.5 17L2 19.5Z" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M8.5 3.5V17M15 6V19.5" stroke="#3b2f23" strokeWidth=".8" opacity=".55" />
+      <path d="M4.5 16Q7 11 10.5 13.5T15.5 10" fill="none" stroke="#3b2f23" strokeWidth="1" strokeDasharray="1.4 1.6" strokeLinecap="round" />
+      <g className="find-on-map-pin">
+        <path d="M18 13.5C17 10.5 14.5 9 14.5 6.5A3.5 3.5 0 0 1 21.5 6.5C21.5 9 19 10.5 18 13.5Z" fill="#b3261e" stroke="#3b2f23" strokeWidth="1" strokeLinejoin="round" />
+        <circle cx="18" cy="6.5" r="1.3" fill="#efe6d2" />
+      </g>
+    </svg>
   );
 }

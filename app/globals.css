@@ -1558,6 +1558,13 @@ body:has(.wide) .shell { width: min(100rem, calc(100% - 3rem)); }
 .detail-columns .stack { gap: 1rem; }
 .detail-side { overflow-wrap: anywhere; }
 .detail-side > p { margin-top: .8rem; }
+.find-on-map { display: inline-flex; align-items: center; gap: .5rem; padding: .45rem .95rem .45rem .6rem; border-radius: .45rem; background: var(--accent); color: #fff; font-weight: 650; text-decoration: none; box-shadow: 0 1px 0 #193e33, 0 2px 6px rgb(40 84 71 / .25); transition: background .15s, transform .15s; }
+.find-on-map:hover { background: #193e33; transform: translateY(-1px); }
+.find-on-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.find-on-map-icon { flex: none; overflow: visible; }
+.find-on-map-pin { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .2s; }
+.find-on-map:hover .find-on-map-pin { transform: translateY(-2px) scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .find-on-map, .find-on-map-pin { transition: none; } .find-on-map:hover, .find-on-map:hover .find-on-map-pin { transform: none; } }
 .detail-columns .panel > .record-edit:first-child { margin-top: 0; }
 .row-label > .row-meta { font-weight: 400; }
 .beat-list { padding: 0; list-style: none; }
