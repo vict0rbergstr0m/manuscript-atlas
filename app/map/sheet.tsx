@@ -106,7 +106,7 @@ function tiles(glyphs: Glyph[], width: number, height: number) {
   return [...bands].sort(([a], [b]) => a - b).map(([band, inside]) => {
     const top = Math.max(0, band * BAND - reach), bottom = Math.min(height, (band + 1) * BAND + reach);
     return (
-      <svg key={band} className="atlas-sheet" aria-hidden="true" viewBox={`0 ${top} ${width} ${bottom - top}`} style={{ top: `${top / height * 100}%`, height: `${(bottom - top) / height * 100}%` }}>
+      <svg key={band} className="atlas-sheet" data-layer="glyphs" aria-hidden="true" viewBox={`0 ${top} ${width} ${bottom - top}`} style={{ top: `${top / height * 100}%`, height: `${(bottom - top) / height * 100}%` }}>
         <Glyphs glyphs={inside} />
       </svg>
     );

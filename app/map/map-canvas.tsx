@@ -293,6 +293,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }, []);
 
   const carrying = ghost?.id;
+  // `?bench` measures the map in the browser; the script loads only then.
+  useEffect(() => { if (location.search.includes("bench")) void import("./bench").then(({ runBench }) => runBench()); }, []);
   useEffect(() => { onCarry?.(carrying); }, [carrying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -355,7 +357,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       return;
     }
     touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // A scripted pointer (the bench's) is not active, so the browser refuses to capture it.
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pan still follows the pointer over the map */ }
     const [a, b] = [...touches.current.values()];
     if (b) {
       pan.current = null;
