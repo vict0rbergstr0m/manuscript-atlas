@@ -9,6 +9,7 @@ import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
+import { visibleView } from "./glyph-canvas";
 import { Compass, curve } from "./sheet";
 import { ViewControls } from "./view-controls";
 
@@ -491,6 +492,9 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   // Screen pixels per sheet pixel. Handles shrink as the map grows.
   const scale = width / sheet.width, handle = clamp(10 / (scale || 1), 5, 12);
   const symbolScale = iconScale(camera.zoom, iconSize);
+  // The glyphs are one canvas over the part of the sheet near the view (half a viewport more on each side), drawn again when the camera commits, not on each frame of a gesture.
+  const edges = visibleView({ x: camera.x, y: camera.y, width, height, viewport: size, sheet });
+  const glyphView = useMemo(() => edges, [edges.x0, edges.y0, edges.x1, edges.y1]); // eslint-disable-line react-hooks/exhaustive-deps -- the same object until an edge moves
   const iconHandle = (type: PlaceType) => handleOf(type, handle, symbolScale);
   // Detail by rank: what each rank shows at this zoom goes to the stylesheet as variables, so the drawn sheet is not redrawn.
   const view = city ? "city" : "world";
@@ -683,8 +687,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
-              ? <GeneratedCity city={city} borders={borders} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
-              : <GeneratedMap world={world} borders={borders} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
         </div>

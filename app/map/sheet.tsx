@@ -1,5 +1,5 @@
 import { curveBasis, curveCatmullRom, curveCatmullRomClosed, line } from "d3-shape";
-import { memo, type CSSProperties, type SVGProps } from "react";
+import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 
@@ -31,7 +31,7 @@ export function TypeIcon({ type }: { type: PlaceType }) {
   return <svg className="atlas-sheet type-icon" viewBox="-13 -13 26 26" aria-hidden="true"><use href={`#${typeIcons[type]}`} /></svg>;
 }
 
-/** Paper with grain; whatever it holds is clipped to the sheet. A sheet drawn in several layers (see `GlyphTiles`) has the paper only in its lowest. */
+/** Paper with grain; whatever it holds is clipped to the sheet. A sheet drawn in several layers (the glyphs between them are a `GlyphCanvas`) has the paper only in its lowest. */
 export function Sheet({ width, height, children, paper = true, ...rest }: { width: number; height: number; paper?: boolean } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
   return (
     <svg className="atlas-sheet" viewBox={`0 0 ${width} ${height}`} {...rest}>
@@ -90,35 +90,6 @@ export function Markers({ markers, ranks }: { markers: Marker[]; ranks: Record<s
     {marker.box && <rect className="lm-box" x={-marker.box} y={-marker.box} width={marker.box * 2} height={marker.box * 2} />}
   </g>);
 }
-
-/** The glyphs of a sheet, stacked in bands of its height, each band an <svg> of its own over the sheet. Firefox hit-tests everything inside an element on each
- * pointer event, thousands of shapes for the trees of a crowded map, but passes by the elements the pointer is not over, so this keeps the cost to a band.
- * The glyphs lie sorted by y, so the bands stack as the glyphs did. Like the sheet, this is only drawn: its bands answer no pointer. */
-const BAND = 60;
-function tiles(glyphs: Glyph[], width: number, height: number) {
-  const bands = new Map<number, Glyph[]>();
-  for (const glyph of glyphs) {
-    const band = Math.max(0, Math.floor(glyph.y / BAND));
-    bands.set(band, [...bands.get(band) ?? [], glyph]);
-  }
-  // A glyph reaches about 20 units from its place at scale 1.
-  const reach = Math.ceil(glyphs.reduce((far, { scale }) => Math.max(far, scale), 1) * 20) + 2;
-  return [...bands].sort(([a], [b]) => a - b).map(([band, inside]) => {
-    const top = Math.max(0, band * BAND - reach), bottom = Math.min(height, (band + 1) * BAND + reach);
-    return (
-      <svg key={band} className="atlas-sheet" data-layer="glyphs" aria-hidden="true" viewBox={`0 ${top} ${width} ${bottom - top}`} style={{ top: `${top / height * 100}%`, height: `${(bottom - top) / height * 100}%` }}>
-        <Glyphs glyphs={inside} />
-      </svg>
-    );
-  });
-}
-export const GlyphTiles = memo(function GlyphTiles({ glyphs, width, height }: { glyphs: Glyph[]; width: number; height: number }) {
-  return <>{tiles(glyphs, width, height)}</>;
-});
-/** The houses of a world, the same way: they are glyphs of g-house. */
-export const HouseTiles = memo(function HouseTiles({ houses, width, height }: { houses: Spot[]; width: number; height: number }) {
-  return <>{tiles(houses.map(({ x, y, angle, scale = 1 }): Glyph => ({ x, y, angle, scale, icon: "g-house" })), width, height)}</>;
-});
 
 /** A bridge: two short strokes across the road. */
 export function Bridges({ bridges }: { bridges: Spot[] }) {

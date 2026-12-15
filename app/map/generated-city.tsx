@@ -1,7 +1,8 @@
-import { memo, type ReactNode, type SVGProps } from "react";
+import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import type { CityMap, Landmark } from "../../lib/map-gen";
 import { tintColors } from "../../lib/schema/tints";
-import { curve, GlyphTiles, Glyphs, Labels, Markers, shapes, Sheet } from "./sheet";
+import { GlyphCanvas, type View } from "./glyph-canvas";
+import { curve, Glyphs, Labels, Markers, shapes, Sheet } from "./sheet";
 
 const f = (v: number) => Math.round(v * 10) / 10;
 const polys = (list: [number, number][][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
@@ -136,15 +137,18 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
 });
 
 /** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, borders = true, children, ...rest }: {
+export function GeneratedCity({ city, borders = true, view, pixelScale, children, ...rest }: {
   city: CityMap; children?: ReactNode;
+  /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
+  view?: View; pixelScale?: number;
   /** Draw the districts' tints and borders. */
   borders?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+  const layers = useMemo(() => [city.glyphs], [city]);
   return (
     <>
       <Sheet width={city.width} height={city.height} {...rest}><CityBase city={city} borders={borders} /></Sheet>
-      <GlyphTiles glyphs={city.glyphs} width={city.width} height={city.height} />
+      <GlyphCanvas layers={layers} width={city.width} height={city.height} view={view} pixelScale={pixelScale} />
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
         <CityTop city={city} />
         {children}

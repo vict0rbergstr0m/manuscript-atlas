@@ -1,6 +1,7 @@
-import { memo, type ReactNode, type SVGProps } from "react";
-import type { World } from "../../lib/map-gen";
-import { Bridges, curve, GlyphTiles, HouseTiles, Labels, Markers, shapes, Sheet } from "./sheet";
+import { memo, useMemo, type ReactNode, type SVGProps } from "react";
+import type { Glyph, World } from "../../lib/map-gen";
+import { GlyphCanvas, type View } from "./glyph-canvas";
+import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
 
 /** What the world is drawn with, under its houses and glyphs. It does not change while the view zooms or something is dragged, so it is not drawn again. */
 const WorldBase = memo(function WorldBase({ world, borders }: { world: World; borders: boolean }) {
@@ -48,16 +49,19 @@ const WorldTop = memo(function WorldTop({ world, borders }: { world: World; bord
 });
 
 /** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
-export function GeneratedMap({ world, borders = true, children, ...rest }: {
+export function GeneratedMap({ world, borders = true, view, pixelScale, children, ...rest }: {
   world: World; children?: ReactNode;
+  /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
+  view?: View; pixelScale?: number;
   /** Draw the realms' tints and borders. */
   borders?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
+  // The houses are glyphs of g-house, under the rest.
+  const layers = useMemo<Glyph[][]>(() => [world.houses.map(({ x, y, angle, scale = 1 }): Glyph => ({ x, y, angle, scale, icon: "g-house" })), world.glyphs], [world]);
   return (
     <>
       <Sheet width={world.width} height={world.height} {...rest}><WorldBase world={world} borders={borders} /></Sheet>
-      <HouseTiles houses={world.houses} width={world.width} height={world.height} />
-      <GlyphTiles glyphs={world.glyphs} width={world.width} height={world.height} />
+      <GlyphCanvas layers={layers} width={world.width} height={world.height} view={view} pixelScale={pixelScale} />
       <Sheet width={world.width} height={world.height} paper={false} aria-hidden="true">
         <WorldTop world={world} borders={borders} />
         {children}
