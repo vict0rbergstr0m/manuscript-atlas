@@ -673,7 +673,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
           {width > 0 && (() => {
             const overlay = <>
               <RoadHits roads={city ? none : roadPaths} selectedRoad={selectedRoad} onSelect={selectRoad} />
-              {zone && !city && <path className="zone" d={zone} />}
+              {zone && <path className="zone" d={zone} fillRule="evenodd" />}
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={iconHandle(selected.type) * 1.25} />}
               {selectionBox && <rect className="selection-box" x={selectionBox.x * kx} y={selectionBox.y * ky} width={selectionBox.width * kx} height={selectionBox.height * ky} />}
               {startOf && <circle className="sel" cx={startOf.x * kx} cy={startOf.y * ky} r={iconHandle(startOf.type) * 1.6} />}

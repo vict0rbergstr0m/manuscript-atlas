@@ -1,6 +1,6 @@
 import { polygonArea, polygonContains } from "d3-polygon";
 import { describe, expect, it, vi } from "vitest";
-import { buildCity, toCity, type CityMap, type MapInput, type MapPlace } from "../lib/map-gen";
+import { buildCity, clampIntoRings, toCity, type CityMap, type MapInput, type MapPlace } from "../lib/map-gen";
 import { reachOfMetres, sizeMetres } from "../lib/map-gen/district-area";
 import type { Pt } from "../lib/map-gen/geometry";
 import { townInput } from "./city-plan-fixtures";
@@ -117,5 +117,70 @@ describe("a district's Size in metres", () => {
     expect(sizeMetres(undefined, 400)).toBe(0);
     expect(reachOfMetres(240, 400)).toBe(0.06);
     expect(sizeMetres(reachOfMetres(330, 120), 120)).toBe(330);
+  });
+});
+
+describe("a district inside another stays on its parent's ground", () => {
+  const inner = (more: Partial<MapPlace> = {}): Partial<MapPlace> => ({ id: "inner", name: "Inner Ward", x: 50.2, y: 50, ...more });
+  /** Points of the 5 px grid that the child holds and the parent does not. */
+  const outside = (child: Pt[][], parent: Pt[][]) => {
+    const xs = child.flat().map((p) => p[0]), ys = child.flat().map((p) => p[1]);
+    let out = 0;
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 5) for (let y = Math.min(...ys); y < Math.max(...ys); y += 5) if (holds(child, [x, y]) && !holds(parent, [x, y])) out++;
+    return out;
+  };
+  const shapes: [string, Partial<MapPlace>[], Partial<MapPlace>][] = [
+    ["a large Size", [inner({ reach: reachOf(30) })], { reach: reachOf(8) }],
+    ["blobs far outside", [inner({ reach: reachOf(4), blobs: [{ x: 50.8, y: 50.4, reach: reachOf(5) }, { x: 49.4, y: 49.6, reach: reachOf(5) }] })], { reach: reachOf(8) }],
+    ["a wall shape and a large Size", [inner({ reach: reachOf(30), wallShape: 80, walled: true })], { reach: reachOf(8), wallShape: 40, walled: true }],
+    ["a place far away in it", [inner({ reach: reachOf(3) }), { id: "inn", name: "Crow Inn", type: "inn", parentId: "inner", x: 49.3, y: 49.2 }], { reach: reachOf(8) }],
+    ["a district inside it, inside the first", [inner({ reach: reachOf(5) }), inner({ id: "deep", name: "Deep Ward", parentId: "inner", x: 50.9, y: 50.5, reach: reachOf(12) })], { reach: reachOf(8) }],
+  ];
+
+  it.each(shapes)("keeps a sub-district with %s inside its parent, and the parent's ground does not change", (_, extra, old) => {
+    // at one zoom: the view keeps its zoom while a district is edited
+    const alone = buildCity(town(old), "city")!, city = buildCity(town(old, {}, extra), "city", alone.zoom)!;
+    expect(ringsOf(city, "inner").length).toBeGreaterThan(0);
+    expect(outside(ringsOf(city, "inner"), ringsOf(city, "old"))).toBe(0);
+    if (extra[1]?.parentId === "inner" && extra[1].type === "district") expect(outside(ringsOf(city, "deep"), ringsOf(city, "inner"))).toBe(0);
+    // the parent is drawn as if the sub-district were not there
+    expect(ringsOf(city, "old")).toEqual(ringsOf(alone, "old"));
+    expect(areaOf(ringsOf(city, "old"))).toBe(areaOf(ringsOf(alone, "old")));
+    expect(city.innerWalls.filter(({ id }) => id === "old")).toEqual(alone.innerWalls.filter(({ id }) => id === "old"));
+  });
+
+  it("pulls a place in a sub-district that is dropped outside the parent back inside, and says so", () => {
+    const inn = { id: "inn", name: "Crow Inn", type: "inn" as const, parentId: "inner", x: 49.3, y: 49.2 };
+    const city = buildCity(town({ reach: reachOf(8) }, {}, [inner({ reach: reachOf(3) }), inn]), "city")!;
+    const marker = city.markers.find(({ id }) => id === "inn")!;
+    expect(holds(ringsOf(city, "old"), [marker.x, marker.y])).toBe(true);
+    expect(city.log.some(({ text }) => /Crow Inn lies outside Old Town/.test(text))).toBe(true);
+    // and a sub-district dropped outside is pulled in the same way
+    const far = buildCity(town({ reach: reachOf(8) }, {}, [inner({ x: 49.3, y: 49.2 })]), "city")!;
+    expect(far.log.some(({ text }) => /Inner Ward lies outside Old Town/.test(text))).toBe(true);
+    expect(holds(ringsOf(far, "old"), ringsOf(far, "inner")[0][0])).toBe(true);
+    // one already inside is left alone
+    expect(buildCity(town({ reach: reachOf(8) }, {}, [inner({ reach: reachOf(3) })]), "city")!.log.some(({ text }) => /lies outside/.test(text))).toBe(false);
+  });
+
+  it("starts an unplaced sub-district inside its parent", () => {
+    const city = buildCity(town({ reach: reachOf(8) }, {}, [inner({ x: undefined, y: undefined })]), "city")!, at = city.autoPlaced.inner;
+    expect(at).toBeDefined();
+    expect(holds(ringsOf(city, "old"), spot(city, at.x, at.y))).toBe(true);
+    expect(holds(ringsOf(city, "inner"), spot(city, at.x, at.y))).toBe(true);
+  });
+
+  it("clamps a drop outside the parent's rings to the nearest point inside them", () => {
+    const rings: Pt[][] = [[[0, 0], [100, 0], [100, 100], [0, 100]], [[40, 40], [60, 40], [60, 60], [40, 60]]];
+    expect(clampIntoRings(rings, 20, 20)).toEqual({ x: 20, y: 20, moved: false });
+    const out = clampIntoRings(rings, 160, 50);
+    expect(out.moved).toBe(true);
+    expect(out.x).toBeGreaterThan(90);
+    expect(out.x).toBeLessThanOrEqual(100);
+    expect(holds(rings, [out.x, out.y])).toBe(true);
+    // a drop into the hole goes to its edge
+    const hole = clampIntoRings(rings, 50, 50);
+    expect(hole.moved).toBe(true);
+    expect(holds(rings, [hole.x, hole.y])).toBe(true);
   });
 });

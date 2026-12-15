@@ -4,7 +4,7 @@ export { buildCity, toCity, toWorld, ZOOM } from "./city";
 export { landmarkRadius, landmarkSize, SIZE_UNIT, sizeRange } from "./landmark";
 export { iconScale, labelScale, opacityAt, rankOf, ranksOf, thresholds, type View } from "./detail";
 export { keepOnSheet, labelWidth } from "./labels";
-export { allowedArea, allowedZone, clampInto, conditionGaps, joinTarget } from "./containment";
+export { allowedArea, allowedZone, clampInto, clampIntoRings, conditionGaps, joinTarget } from "./containment";
 export { kmPerDay, travelDays, scaleBar, roundLength, daysPhrase, dayCount, type TravelMode } from "./travel";
 export { featureInput } from "./features";
 export { sheetHeight } from "./geometry";

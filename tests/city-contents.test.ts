@@ -82,7 +82,9 @@ describe("places placed in a district", () => {
   it("wrap a district inside a district, inner first", () => {
     const sub = { id: "sub", name: "Ward", type: "district" as const, parentId: "old", x: 49.8, y: 49.9 };
     const city = buildCity(town({ walled: true }, [sub]), "city")!;
-    expect(crossings(city, "old", spot(city, 50.1, 50), spot(city, 49.8, 49.9)) % 2).toBe(0);
+    // a district inside another stands within its parent's wall: dropped outside, it is pulled to the edge
+    const ring = city.districts.find(({ id }) => id === "sub")!.rings[0], middle: Pt = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
+    expect(crossings(city, "old", spot(city, 50.1, 50), middle) % 2).toBe(0);
   });
 
   it("are not claimed while they have no spot of their own", () => {

@@ -1,3 +1,4 @@
+import { polygonContains } from "d3-polygon";
 import { nearestOnOutline, sheetHeight, toSheet, type Pt } from "./geometry";
 import { areaOf, buildTree, inArea, isSettlement, isTerritory, layout, type Area } from "./layout";
 import { conditionGaps as gapsAt, conditionZone } from "./conditions";
@@ -51,6 +52,18 @@ export function clampInto(area: Area, x: number, y: number, h?: number) {
     to = candidates[0];
   }
   return { x: +(to[0] / 10).toFixed(8), y: +((to[1] * 100) / (h ?? 700)).toFixed(8), moved: true };
+}
+
+/** The nearest point inside a district's rings (city px, even-odd, so holes stay out), and whether it had to move. Empty rings allow anywhere. */
+export function clampIntoRings(rings: Pt[][], x: number, y: number) {
+  const holds = (p: Pt) => rings.filter((ring) => polygonContains(ring, p)).length % 2 === 1;
+  if (!rings.length || holds([x, y])) return { x, y, moved: false };
+  const edge = rings.filter((ring) => ring.length > 1).map((ring) => nearestOnOutline(ring, x, y)).sort((a, b) => a.d - b.d)[0]?.at;
+  if (!edge) return { x, y, moved: false };
+  // a step in from the edge, so the point stands inside rather than on it
+  const near = Array.from({ length: 32 }, (_, i): Pt => [edge[0] + Math.cos(i * Math.PI / 16) * 3, edge[1] + Math.sin(i * Math.PI / 16) * 3])
+    .filter(holds).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0] ?? edge;
+  return { x: near[0], y: near[1], moved: true };
 }
 
 /** Joining by dropping. For a settlement: the region, else the realm, whose land holds the point (the place itself no longer counts). Otherwise the city, town or port whose walls or ground hold the point or lie within 40 px of it. */

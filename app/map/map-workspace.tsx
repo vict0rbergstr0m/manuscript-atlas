@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { cityOf } from "../../lib/city-of";
-import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
+import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, clampIntoRings, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
 import { isInner } from "../../lib/map-gen/layout";
 import { reachOfMetres, sizeMetres } from "../../lib/map-gen/district-area";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
@@ -161,6 +161,16 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     if (city && cityId && cityFit?.id !== cityId) setCityFit({ id: cityId, zoom: city.zoom });
   }, [city, cityId, cityFit]);
   const cityPlace = city ? byId.get(cityId!) : undefined;
+  /** The district a place must stay inside in the city view: the one round a district, or round the district a place stands in. Only a district inside another has one. */
+  const holderOf = (id: string) => {
+    const place = byId.get(id);
+    if (!city || !place) return undefined;
+    const chain = [...ancestorsOf(place)].filter((up) => up.type === "district");
+    return place.type === "district" ? chain[0] : chain[1];
+  };
+  const holderRings = (id: string) => { const holder = holderOf(id); return holder && city?.districts.find((district) => district.id === holder.id)?.rings; };
+  // While such a place is dragged, its parent's ground is shaded: it can be dropped only there.
+  const holderZone = holding && city ? holderRings(holding)?.map((ring) => `M${ring.map(([x, y]) => `${x},${y}`).join("L")}Z`).join("") : undefined;
   /** What the side list shows: everything, or in a city view the city and what lies inside it. */
   const shown = useMemo(() => {
     if (!city) return list;
@@ -390,6 +400,15 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       if (target !== undefined && target !== id) {
         parentId = target;
         message = `Now inside ${byId.get(target)?.name ?? "it"}`;
+      }
+    }
+    // a district inside another, and what stands in it, stays on its parent's ground
+    const rings = city ? holderRings(id) : undefined;
+    if (city && rings) {
+      const [cx, cy] = toCity(city, x, y), to = clampIntoRings(rings, cx * 10, cy * 7);
+      if (to.moved) {
+        [x, y] = toWorld(city, to.x / 10, to.y / 7).map((value) => +Math.max(0, Math.min(100, value)).toFixed(8));
+        message = `Kept inside ${holderOf(id)?.name}`;
       }
     }
     // Dropping outside what the text says is allowed, and says so.
@@ -892,7 +911,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
-    reachDraft={reachDraft && reachDraft.id === placeId ? (inDistrict ? reachDraft.value / metresPerReach : reachDraft.value) : undefined} zone={zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}
+    reachDraft={reachDraft && reachDraft.id === placeId ? (inDistrict ? reachDraft.value / metresPerReach : reachDraft.value) : undefined} zone={city ? holderZone : zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}
     editable={Boolean(editor) && !edit.busy} roadMode={roadMode} roadFrom={roadFrom} focus={focus}
     selectedIds={selectedIds} selectionMode={selectionMode}
     onToggleSelection={toggleSelection} onSelectionBox={selectBox}
