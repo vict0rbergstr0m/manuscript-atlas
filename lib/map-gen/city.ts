@@ -26,8 +26,23 @@ type View = Pick<CityMap, "center" | "zoom" | "ky">;
 export const toCity = (v: View, x: number, y: number): [number, number] => [(x - v.center.x) * v.zoom + 50, (y - v.center.y) * v.zoom * v.ky + 50];
 export const toWorld = (v: View, x: number, y: number): [number, number] => [(x - 50) / v.zoom + v.center.x, (y - 50) / (v.zoom * v.ky) + v.center.y];
 
+/** Cities already built from a world, by ID and zoom: the view asks again with the zoom it was fitted to, and should get the same map. */
+const built = new WeakMap<object, Map<string, CityMap | null>>();
+
 /** A city, town or port fitted to its real footprint. An explicit zoom retains the view during edits. */
 export function buildCity(input: MapInput, cityId: string, viewZoom?: number): CityMap | null {
+  const solvedWorld = solveWorld(input);
+  let cities = built.get(solvedWorld);
+  if (!cities) built.set(solvedWorld, cities = new Map());
+  const key = `${cityId}:${viewZoom ?? "fit"}`;
+  if (cities.has(key)) return cities.get(key)!;
+  const city = makeCity(input, cityId, viewZoom);
+  cities.set(key, city);
+  if (city) cities.set(`${cityId}:${city.zoom}`, city);
+  return city;
+}
+
+function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap | null {
   const { lay, mesh: wm, e: we, fw: wfw, world, outlines, footprints } = solveWorld(input);
   const c = lay.byId.get(cityId);
   if (!c || !OPENABLE.includes(c.type)) return null;

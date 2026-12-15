@@ -43,12 +43,22 @@ const solved = new WeakMap<MapInput, Solved>();
 
 export function buildWorld(input: MapInput): World { return solveWorld(input).world; }
 
+/** The last worlds by what their input says: a page that mounts again (opening a city) makes an equal input that is a new object. */
+const recent: { key: string; out: Solved }[] = [];
+
 export function solveWorld(input: MapInput): Solved {
   const hit = solved.get(input);
   if (hit) return hit;
+  const key = JSON.stringify(input), same = recent.find((entry) => entry.key === key);
+  if (same) {
+    solved.set(input, same.out);
+    return same.out;
+  }
   // Places with conditions and no spot get one in the zone that meets them, from a first pass without them.
   const out = solve(withConditionSpots(input, solve));
   solved.set(input, out);
+  recent.unshift({ key, out });
+  recent.length = Math.min(recent.length, 2);
   return out;
 }
 
