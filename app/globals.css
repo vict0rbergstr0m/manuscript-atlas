@@ -454,7 +454,10 @@ body:has(.map-page) .site-footer { display: none; }
   touch-action: pan-y;
   cursor: grab;
   background: #e7eee7;
+  /* A pan selects nothing, so the browser has no selection to work out on each release. */
+  user-select: none;
 }
+.map-window .map-overlay { user-select: text; }
 .map-window:active { cursor: grabbing; }
 .map-window[data-zoomed] { touch-action: none; }
 .map-window[data-road] { cursor: crosshair; }
