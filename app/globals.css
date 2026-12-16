@@ -383,10 +383,13 @@ body:has(.map-page) .site-footer { display: none; }
 .map-view { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 .map-topbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .9rem; padding: .4rem .9rem; border-bottom: 1px solid var(--line); background: var(--panel); }
 .map-topbar .map-control { min-height: 2rem; padding: .15rem .55rem; }
-.map-topbar-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; min-width: 0; }
+.map-topbar-title { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 0 .6rem; flex: 1 0 100%; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* One line of its own whatever the chapter's title, so the chapter buttons under it never move. */
+.map-topbar-title h2 { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.map-topbar-title .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .map-topbar-title h2 { font-size: 1.1rem; line-height: 1.3; }
 .map-topbar-title .muted { font-size: .82rem; }
-.map-chapters { display: flex; align-items: center; gap: .3rem; min-width: 0; max-width: 100%; }
+.map-chapters { display: flex; flex: none; align-items: center; gap: .3rem; min-width: 0; max-width: 100%; }
 .map-chapter-strip { display: flex; flex-wrap: nowrap; gap: .25rem; padding: 2px; max-width: min(36rem, 52vw); overflow-x: auto; scrollbar-width: thin; }
 .map-chapter-strip button { flex: 0 0 2.1rem; padding-inline: 0; }
 .map-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: var(--muted); font-size: .88rem; }
@@ -501,18 +504,26 @@ body:has(.map-page) .site-footer { display: none; }
   line-height: 1;
   overflow: hidden;
   box-shadow: 0 0 0 1px #3b584e, 0 1px 4px #173a3a33;
-  transition: transform .15s ease, opacity .15s ease;
+  /* Every change of spot, in or out, runs on this one curve; a new target starts from where the dot is on screen now. */
+  --marker-ease: cubic-bezier(.33, 1, .68, 1);
+  transition: left .45s var(--marker-ease), top .45s var(--marker-ease), transform .45s var(--marker-ease), opacity .45s var(--marker-ease), scale .45s var(--marker-ease);
 }
-.map-marker[data-status="known"] { transition: top .4s ease, left .4s ease, transform .15s ease, opacity .15s ease; }
 .map-marker[data-status="last-known"] { border-style: dashed; filter: saturate(.35); }
-.map-marker[data-hidden] { opacity: 0; pointer-events: none; }
+/* Past the stacked coins: shrunk and clear, but still travelling with its cluster, so it comes out of it rather than appearing. */
+.map-marker[data-hidden] { opacity: 0; scale: .6; pointer-events: none; }
+/* A newcomer grows in; one leaving the map shrinks away (see EXIT_MS in marker-motion.ts). */
+.map-marker[data-entering], .map-marker[data-exiting] { opacity: 0; scale: .4; pointer-events: none; }
+.map-marker[data-exiting] { transition-duration: .45s, .45s, .45s, .3s, .3s; }
+.map-cluster[data-exiting] { transition-duration: .45s, .45s, .45s, .45s, .3s, .3s; pointer-events: none; }
 .map-marker img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .map-marker[aria-pressed="true"] { z-index: 20; box-shadow: 0 0 0 2px #56402d, 0 1px 4px #173a3a33; }
 /* One button over a collapsed cluster (and a small one at the centre of an open one) to open and close it. */
 .map-cluster {
   position: absolute; z-index: 30; height: 1.6rem; min-height: 0; padding: 0; background: transparent; border: 0; border-radius: 999px;
-  transition: transform .15s ease;
+  transition: left .45s var(--marker-ease, ease), top .45s var(--marker-ease, ease), width .45s var(--marker-ease, ease), transform .45s var(--marker-ease, ease), opacity .45s var(--marker-ease, ease), scale .45s var(--marker-ease, ease);
+  --marker-ease: cubic-bezier(.33, 1, .68, 1);
 }
+.map-cluster[data-entering], .map-cluster[data-exiting] { opacity: 0; scale: .4; }
 .map-cluster[data-open] { width: .9rem; height: .9rem; border: 1.5px solid #56402d; background: #fffefacc; }
 .map-cluster-badge {
   position: absolute; left: 100%; top: -.25rem; margin-left: -.55rem; padding: .1rem .3rem; border-radius: 999px;
@@ -574,7 +585,8 @@ body:has(.map-page) .site-footer { display: none; }
   .map-hint { bottom: 4.3rem; max-width: calc(100% - 7rem); left: .5rem; translate: none; text-align: left; border-radius: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .map-marker, .map-marker[data-status="known"], .map-cluster { transition: none; }
+  /* No travel or growing; a short cross-fade instead of popping. */
+  .map-marker, .map-cluster, .map-marker[data-exiting], .map-cluster[data-exiting] { transition: opacity .2s linear; scale: none !important; }
 }
 
 .map-edit-buttons {

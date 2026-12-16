@@ -22,10 +22,13 @@ export function TopBar({ frames, index, onChapter, city, worldHref, openCity, pa
 }) {
   const frame = frames[index];
   const strip = useRef<HTMLElement>(null);
-  // The strip scrolls by itself, so the page keeps still.
+  // The strip scrolls by itself, so the page keeps still; only as far as shows the chapter, so a button keeps its place under the pointer.
   useEffect(() => {
     const element = strip.current, current = element?.querySelector<HTMLElement>("[aria-pressed='true']");
-    if (element && current) element.scrollLeft = current.offsetLeft - (element.clientWidth - current.offsetWidth) / 2;
+    if (!element || !current) return;
+    const start = current.offsetLeft - element.offsetLeft, end = start + current.offsetWidth;
+    if (start < element.scrollLeft) element.scrollLeft = start - current.offsetWidth;
+    else if (end > element.scrollLeft + element.clientWidth) element.scrollLeft = end - element.clientWidth + current.offsetWidth;
   }, [index]);
 
   return (

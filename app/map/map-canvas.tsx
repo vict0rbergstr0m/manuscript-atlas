@@ -7,6 +7,7 @@ import type { CharacterPosition } from "../map-data";
 import { boxOf, CITY_SLOTS, loadLabelSize, placeLabels, SHRINK, type LabelSpec, type Rect } from "./label-layout";
 import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click";
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
+import { useTracked, type Entry } from "./marker-motion";
 import { GeneratedCity } from "./generated-city";
 import { GeneratedMap } from "./generated-map";
 import { visibleView } from "./glyph-canvas";
@@ -103,30 +104,65 @@ const SpotHandles = memo(function SpotHandles({ spots, visible, city, editable, 
 
 type Layout = { dots: Dot<Member & Standing>[]; clusters: Cluster<Member & Standing>[]; zoomed: boolean };
 
+type DotEntry = Entry<Dot<Member & Standing>>;
+type ClusterEntry = Entry<Cluster<Member & Standing>>;
+
+/** One character's dot. Its element lives as long as the character is on the map, so every change of spot is a transition from where the dot is now. */
+function Marker({ entry, selected, onSelect }: { entry: DotEntry; selected: boolean; onSelect: (id: string) => void }) {
+  const { value: { item: { character, x, y, placeName }, cluster, offsetX, offsetY, z, shown, folded }, exiting, fresh, from } = entry;
+  const ref = useRef<HTMLButtonElement>(null);
+  const [entered, setEntered] = useState(!fresh);
+  // A newcomer is laid out once at its start (small and clear, at its last spot if it had one), then let go to its place.
+  useLayoutEffect(() => {
+    if (entered) return;
+    ref.current?.getBoundingClientRect();
+    setEntered(true);
+  }, [entered]);
+  const at = entered ? { x, y, offsetX, offsetY } : from ?? { x, y, offsetX, offsetY };
+  const live = shown && !folded && !exiting;
+  return (
+    <button type="button" className="map-marker" ref={ref}
+      data-status={character.status} data-portrait={character.look.portrait ? "" : undefined} data-cluster={cluster}
+      data-hidden={(!shown && !exiting) || undefined} data-exiting={exiting || undefined} data-entering={!entered || undefined}
+      style={{ left: `${at.x}%`, top: `${at.y}%`, transform: `translate(calc(-50% + ${at.offsetX}px), calc(-50% + ${at.offsetY}px))`, "--z": z, background: character.look.color, color: character.look.ink } as CSSProperties}
+      tabIndex={live ? undefined : -1} aria-hidden={live ? undefined : true}
+      aria-pressed={selected} aria-controls="map-character-card"
+      aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
+      title={`${character.name} · ${statusLabel(character)}`}
+      onClick={() => { if (!exiting) onSelect(character.id); }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
+      {character.look.portrait ? <img src={character.look.portrait} alt="" draggable={false} /> : <span>{character.short}</span>}
+    </button>
+  );
+}
+
+/** The badge button of a cluster; it grows in and shrinks away like the dots. */
+function ClusterButton({ entry, onToggle }: { entry: ClusterEntry; onToggle: (id: string, byKeyboard: boolean) => void }) {
+  const { value: { id, x, y, items, open, width, badge }, exiting, fresh } = entry;
+  const ref = useRef<HTMLButtonElement>(null);
+  const [entered, setEntered] = useState(!fresh);
+  useLayoutEffect(() => {
+    if (entered) return;
+    ref.current?.getBoundingClientRect();
+    setEntered(true);
+  }, [entered]);
+  return (
+    <button type="button" className="map-cluster" ref={ref} data-cluster={id} data-open={open || undefined} data-exiting={exiting || undefined} data-entering={!entered || undefined}
+      style={{ left: `${x}%`, top: `${y}%`, width: open ? undefined : width, transform: `translate(-50%, -50%) translateY(${open ? 0 : -LIFT}px)` }}
+      aria-expanded={open} tabIndex={exiting ? -1 : undefined} aria-hidden={exiting || undefined}
+      aria-label={`${open ? "Close" : "Open"} ${items.length} characters at ${items[0].spotName || "this place"}`}
+      onClick={(event) => { if (!exiting) onToggle(id, event.detail === 0); }}>
+      {badge > 0 && !open && <span className="map-cluster-badge" aria-hidden="true">+{badge}</span>}
+    </button>
+  );
+}
+
 const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharacter, onSelect, onToggle }: { layout: Layout; selectedCharacter?: string; onSelect: (id: string) => void; onToggle: (id: string, byKeyboard: boolean) => void }) {
+  const dots = useTracked(useMemo(() => layout.dots.map((dot) => ({ key: dot.item.character.id, value: dot, spot: { x: dot.item.x, y: dot.item.y, offsetX: dot.offsetX, offsetY: dot.offsetY } })), [layout]));
+  const buttons = useTracked(useMemo(() => layout.clusters.filter(({ items, open }) => items.length > 1 && (open ? !layout.zoomed : true)).map((cluster) => ({ key: cluster.id, value: cluster })), [layout]));
   return <>
-    {layout.dots.map(({ item: { character, x, y, placeName }, cluster, offsetX, offsetY, z, shown, folded }) => (
-      <button type="button" className="map-marker" key={`${character.id}:${character.status}`}
-        data-status={character.status} data-portrait={character.look.portrait ? "" : undefined} data-cluster={cluster} data-hidden={!shown || undefined}
-        style={{ left: `${x}%`, top: `${y}%`, transform: `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px))`, "--z": z, background: character.look.color, color: character.look.ink } as CSSProperties}
-        tabIndex={shown && !folded ? undefined : -1} aria-hidden={shown && !folded ? undefined : true}
-        aria-pressed={selectedCharacter === character.id} aria-controls="map-character-card"
-        aria-label={`${character.name} · ${placeName} · ${statusLabel(character)}`}
-        title={`${character.name} · ${statusLabel(character)}`}
-        onClick={() => onSelect(character.id)}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- a local file served by the app */}
-        {character.look.portrait ? <img src={character.look.portrait} alt="" draggable={false} /> : <span>{character.short}</span>}
-      </button>
-    ))}
-    {layout.clusters.filter(({ items, open }) => items.length > 1 && (open ? !layout.zoomed : true)).map(({ id, x, y, items, open, width, badge }) => (
-      <button type="button" className="map-cluster" key={id} data-cluster={id} data-open={open || undefined}
-        style={{ left: `${x}%`, top: `${y}%`, width: open ? undefined : width, transform: `translate(-50%, -50%) translateY(${open ? 0 : -LIFT}px)` }}
-        aria-expanded={open}
-        aria-label={`${open ? "Close" : "Open"} ${items.length} characters at ${items[0].spotName || "this place"}`}
-        onClick={(event) => onToggle(id, event.detail === 0)}>
-        {badge > 0 && !open && <span className="map-cluster-badge" aria-hidden="true">+{badge}</span>}
-      </button>
-    ))}
+    {dots.map((entry) => <Marker key={entry.key} entry={entry} selected={selectedCharacter === entry.key} onSelect={onSelect} />)}
+    {buttons.map((entry) => <ClusterButton key={entry.key} entry={entry} onToggle={onToggle} />)}
   </>;
 });
 
@@ -563,7 +599,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       iconBoxes.set(element.dataset.id!, box);
       obstacles.push(box);
     }
-    for (const dot of root.querySelectorAll<HTMLElement>(".map-marker:not([data-hidden]), .map-cluster")) obstacles.push(rel(dot.getBoundingClientRect()));
+    for (const dot of root.querySelectorAll<HTMLElement>(".map-marker:not([data-hidden], [data-exiting]), .map-cluster")) obstacles.push(rel(dot.getBoundingClientRect()));
     const specs: LabelSpec[] = [], entries: { element: SVGElement; id: string; ok: boolean }[] = [];
     for (const element of elements) {
       if (!element.classList.contains("lbl")) continue;
@@ -691,7 +727,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
               ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
-          {width > 0 && people && <CharacterMarkers layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
+          {width > 0 && people && <CharacterMarkers key={city ? "city" : "world"} layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
         </div>
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />
