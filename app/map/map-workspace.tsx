@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { cityOf } from "../../lib/city-of";
-import { allowedArea, allowedZone, conditionGaps, buildCity, buildWorld, canRouteRoad, clampInto, clampIntoRings, defaultReach, joinTarget, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
+import { clampInto, clampIntoRings, defaultReach, landmarkSize, mapInput, settlementTypes, sizeRange, toCity, toWorld } from "../../lib/map-gen";
+import { useMapEngine } from "./use-map-engine";
 import { isInner } from "../../lib/map-gen/layout";
 import { reachOfMetres, sizeMetres } from "../../lib/map-gen/district-area";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
@@ -165,12 +166,20 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   const featureById = useMemo(() => new Map(featureList.flatMap((feature) => feature.type === "road" ? [] : [[feature.id, feature] as const])), [featureList]);
   // The engine caches on the identity of its input, so a change must make a new object.
   const input = useMemo(() => mapInput(list, featureList, seed, widthKm, heightKm), [list, seed, widthKm, heightKm, featureList]);
-  const world = useMemo(() => buildWorld(input), [input]);
   // While a place with conditions is dragged, the ground that meets them is shaded.
   const holding = carrying ?? (listDrag.carry?.source.kind === "place" ? listDrag.carry.source.id : placing?.kind === "place" ? placing.id : undefined);
-  const zone = useMemo(() => holding && byId.has(holding) ? allowedZone(input, holding) : null, [input, holding, byId]);
   // A place that is not a placed city, town or port has no map of its own, and the world shows instead.
-  const city = useMemo(() => cityId ? buildCity(input, cityId, cityFit?.id === cityId ? cityFit.zoom : undefined) : null, [input, cityId, cityFit]);
+  // The engine builds off the main thread: until a build lands, the map before the edit stays.
+  const { world, city, pending: stale, ask } = useMapEngine(input, cityId, cityFit?.id === cityId ? cityFit?.zoom : undefined);
+  const [zoneOf, setZoneOf] = useState<{ id: string; d: string; cells: number } | null>(null);
+  const holdingHere = holding && byId.has(holding) ? holding : undefined;
+  useEffect(() => {
+    if (!holdingHere) return;
+    let live = true;
+    ask({ kind: "zone", input, id: holdingHere }).then((found) => live && setZoneOf(found && { id: holdingHere, ...found }), () => {});
+    return () => { live = false; };
+  }, [ask, input, holdingHere]);
+  const zone = zoneOf && zoneOf.id === holdingHere ? zoneOf : null;
   useEffect(() => {
     if (city && cityId && cityFit?.id !== cityId) setCityFit({ id: cityId, zoom: city.zoom });
   }, [city, cityId, cityFit]);
@@ -312,12 +321,17 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     return sent;
   };
   /** Shows an edit at once and keeps showing it until the project that has it arrives. If it is not saved, only it is taken back. */
-  async function optimistic(change: { places?: Record<string, Override>; features?: FeatureChange }, sent: ReturnType<typeof send>) {
-    const key = ++layerKey.current;
-    setLayers((previous) => [...previous, { key, ...change }]);
+  async function optimistic(change: { places?: Record<string, Override>; features?: FeatureChange }, sent: ReturnType<typeof send>, key = ++layerKey.current) {
+    setLayers((previous) => previous.some((layer) => layer.key === key) ? previous.map((layer) => layer.key === key ? { key, ...change } : layer) : [...previous, { key, ...change }]);
     const saved = await sent;
     setLayers((previous) => saved && saved.revision ? confirmed(previous, key, saved.revision) : rolledBack(previous, key));
     return saved;
+  }
+  /** Shows a change at once while what it waits for is worked out; `optimistic` with the same key then takes it over, or `rolledBack` takes it away. */
+  function provisional(places: Record<string, Override>) {
+    const key = ++layerKey.current;
+    setLayers((previous) => [...previous, { key, places }]);
+    return key;
   }
   /** What comes of all the saves on their way, after what they were saved for has been done. */
   async function allSaved() {
@@ -410,15 +424,18 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     let { x, y } = point;
     // On a city's sheet the drop is in the city's coordinates; places keep world percentages.
     if (city) [x, y] = toWorld(city, x, y).map((value) => +Math.max(0, Math.min(100, value)).toFixed(8));
+    // The engine's answers below can wait behind a build, so the place stands where it was dropped meanwhile.
+    const shown = provisional({ [id]: { x, y, hidden: false } });
     let message = "Location saved.";
     let parentId: string | undefined;
     const parent = place.parentId ? byId.get(place.parentId) : undefined;
     // A place without a parent dropped in a city view becomes part of that city, when the project can hold parents.
     const adopt = !parent && city && editor.records ? cityId : undefined;
     if (parent || adopt) {
-      const area = allowedArea(adopt ? { ...input, places: input.places.map((other) => other.id === id ? { ...other, parentId: adopt } : other) } : input, id);
+      const area = await ask({ kind: "area", id, input: adopt ? { ...input, places: input.places.map((other) => other.id === id ? { ...other, parentId: adopt } : other) } : input });
       if (area?.kind === "polygon" && !area.points.length) {
         edit.setNotice({ text: "There is no dry settlement footprint to place this inside. Add land or move the settlement first.", error: true });
+        setLayers((previous) => rolledBack(previous, shown));
         return;
       }
       const kept = area && clampInto(area, x, y, world.height);
@@ -431,7 +448,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       parentId = adopt;
     } else if (!city && editor.records && (joiners.includes(place.type) || settlementTypes.includes(place.type))) {
       // A settlement joins the realm or region whose land it is dropped in.
-      const target = joinTarget(input, x, y, { id, type: place.type });
+      const target = await ask({ kind: "join", input, x, y, drop: { id, type: place.type } });
       if (target !== undefined && target !== id) {
         parentId = target;
         message = `Now inside ${byId.get(target)?.name ?? "it"}`;
@@ -447,11 +464,11 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
       }
     }
     // Dropping outside what the text says is allowed, and says so.
-    const gaps = conditionGaps(input, id, x, y);
+    const gaps = await ask({ kind: "gaps", input, id, x, y });
     if (gaps.length) message += ` ${gaps.join(" ")}`;
     const before = stoodAt(place);
     selectPlace(id);
-    const saved = await optimistic({ places: { [id]: { x, y, hidden: false } } }, send("/map-places", { placeId: id, x, y, parentId }, message));
+    const saved = await optimistic({ places: { [id]: { x, y, hidden: false } } }, send("/map-places", { placeId: id, x, y, parentId }, message), shown);
     if (saved) remember(placeEntry(id, place.name, before, { x, y, parentId }));
   }
 
@@ -711,7 +728,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
     }
     const from = roadFrom;
     setRoadFrom(undefined);
-    if (!canRouteRoad(input, from, id)) {
+    if (!await ask({ kind: "route", input, from, to: id })) {
       return edit.setNotice({ text: `No land route between ${nameOf(from)} and ${nameOf(id)}. Choose two places connected by land.`, error: true });
     }
     const fromId = roadEnd(from)!, toId = roadEnd(id)!;
@@ -888,8 +905,9 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   // What an undo, a redo or another tab took off the map cannot stay selected.
   useEffect(() => {
     if (placeId && !byId.has(placeId) && !featureById.has(placeId)) selectPlace(undefined);
-    if (roadId && !world.roads.some((entry) => entry.roadId === roadId)) selectRoad(undefined);
-  }, [placeId, roadId, byId, featureById, world]);
+    // A road just added is not in the map until its build lands.
+    if (roadId && !stale && !world.roads.some((entry) => entry.roadId === roadId)) selectRoad(undefined);
+  }, [placeId, roadId, byId, featureById, world, stale]);
   /** A click on a Place button or a tile of the tray: the next click on the map puts it there. A second click cancels. */
   function armPlacing(source: Carried) {
     if (!editor) return;
