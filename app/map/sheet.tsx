@@ -31,14 +31,11 @@ export function TypeIcon({ type }: { type: PlaceType }) {
   return <svg className="atlas-sheet type-icon" viewBox="-13 -13 26 26" aria-hidden="true"><use href={`#${typeIcons[type]}`} /></svg>;
 }
 
-/** Paper with grain; whatever it holds is clipped to the sheet. A sheet drawn in several layers (the glyphs between them are a `GlyphCanvas`) has the paper only in its lowest. */
+/** Paper; whatever it holds is clipped to the sheet. The grain is the terrain's background (see `useGrain`). A sheet drawn in several layers (the glyphs between them are a `GlyphCanvas`) has the paper only in its lowest. */
 export function Sheet({ width, height, children, paper = true, ...rest }: { width: number; height: number; paper?: boolean } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
   return (
     <svg className="atlas-sheet" viewBox={`0 0 ${width} ${height}`} {...rest}>
-      {paper && <>
-        <rect width={width} height={height} className="paper" />
-        <rect width={width} height={height} filter="url(#map-grain)" opacity=".35" />
-      </>}
+      {paper && <rect width={width} height={height} className="paper" />}
       {paper ? <g clipPath="url(#map-clip)">{children}</g> : children}
     </svg>
   );

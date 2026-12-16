@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasSize, compileGlyph, inView, IDENTITY, MAX_PIXELS, MAX_SIDE, multiply, parseTransform, visibleView, covers, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
+import { compileGlyph, inView, IDENTITY, multiply, nearestFirst, parseTransform, tilePixels, tilesAround, tileSpan, tileView, TILE, visibleView, covers, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
 
 /** An element tree as a plain object, with the attributes as SVG writes them. */
 const el = (tagName: string, attrs: Record<string, string | number> = {}, ...children: ElementLike[]): ElementLike => ({
@@ -128,23 +128,40 @@ describe("what is in the view", () => {
   });
 });
 
-describe("canvas size", () => {
-  it("is the area at the screen's resolution when that fits", () => {
-    expect(canvasSize(100, 50, 2, 2)).toMatchObject({ width: 400, height: 200, resolution: 4 });
+describe("tiles", () => {
+  const sheet = { width: 1000, height: 800 };
+  it("are TILE css px square at the scale, clipped to the sheet", () => {
+    expect(tileSpan(2)).toBe(TILE / 2);
+    expect(tileView(1, 0, 256, sheet)).toEqual({ x0: 256, y0: 0, x1: 512, y1: 256 });
+    expect(tileView(3, 3, 256, sheet)).toEqual({ x0: 768, y0: 768, x1: 1000, y1: 800 });
   });
 
-  it("is reduced to the limits, the same in both directions", () => {
-    const wide = canvasSize(1000, 100, 20, 1);
-    expect(wide.width).toBeLessThanOrEqual(MAX_SIDE);
-    expect(wide.width / wide.height).toBeCloseTo(10, 0);
-    const big = canvasSize(1000, 800, 10, 2);
-    expect(big.width * big.height).toBeLessThanOrEqual(MAX_PIXELS);
-    expect(big.width).toBeLessThanOrEqual(MAX_SIDE);
-    expect(big.width / big.height).toBeCloseTo(1.25, 1);
-    expect(big.resolution).toBeLessThan(20);
-    const huge = canvasSize(1e5, 1e5, 100, 3);
-    expect(huge.width * huge.height).toBeLessThanOrEqual(MAX_PIXELS);
-    expect(huge.width).toBeGreaterThanOrEqual(1);
+  it("are the ones that touch the view, and a ring more, within the sheet", () => {
+    const view = { x0: 300, y0: 300, x1: 500, y1: 400 };
+    expect(tilesAround(view, 256, sheet, 0)).toEqual([[1, 1]]);
+    expect(tilesAround(view, 256, sheet, 1)).toHaveLength(9);
+    // a view edge exactly on a tile edge does not take the next tile
+    expect(tilesAround({ x0: 256, y0: 0, x1: 512, y1: 256 }, 256, sheet, 0)).toEqual([[1, 0]]);
+    // the ring stops at the sheet: 4 × 4 tiles of 256 hold 1000 × 800
+    expect(tilesAround({ x0: 0, y0: 0, x1: 1000, y1: 800 }, 256, sheet, 2)).toHaveLength(16);
+    expect(tilesAround(view, 0, sheet, 1)).toEqual([]);
+  });
+
+  it("move by whole tiles with a pan, so a pan leaves most of them as they are", () => {
+    const at = (x: number) => new Set(tilesAround({ x0: x, y0: 0, x1: x + 400, y1: 300 }, 100, { width: 5000, height: 800 }, 1).map(String));
+    const before = at(1000), after = at(1100);
+    expect([...after].filter((tile) => !before.has(tile))).toHaveLength(4);
+  });
+
+  it("are drawn nearest the middle of the view first", () => {
+    const view = { x0: 0, y0: 0, x1: 300, y1: 100 };
+    expect(nearestFirst([[0, 0], [2, 0], [1, 0], [3, 0]], view, 100).map(([i]) => i)).toEqual([1, 0, 2, 3]);
+  });
+
+  it("have a backing size of whole pixels, not one more for rounding noise", () => {
+    expect(tilePixels(512 / 1.7, 1.7)).toBe(512);
+    expect(tilePixels(100.2, 2)).toBe(201);
+    expect(tilePixels(0, 2)).toBe(1);
   });
 });
 

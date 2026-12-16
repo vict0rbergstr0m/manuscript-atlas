@@ -1,10 +1,10 @@
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import type { Glyph } from "../../lib/map-gen";
 
 /**
  * The trees, peaks and houses of a sheet, drawn on a <canvas>. As SVG each is a <use>, a shadow tree of its own that Firefox walks on every
  * repaint and hit test; thousands of them cost more than all the rest of the map. Here the shapes of each glyph in `MapDefs` are compiled once
- * to canvas paths and drawn at the sheet's resolution whenever the view settles.
+ * to canvas paths and drawn at the sheet's resolution, on tiles, whenever the view settles.
  */
 
 /** [a, b, c, d, e, f] as in SVG's matrix(): x' = a x + c y + e, y' = b x + d y + f. */
@@ -171,23 +171,39 @@ export function visibleView({ x, y, width, height, viewport, sheet, margin = 0.5
 /** Whether `outer` holds all of `inner`. */
 export const covers = (outer: View, inner: View) => outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
 
-export const MAX_SIDE = 8192;
-export const MAX_PIXELS = 16_777_216;
-/**
- * The backing size of a canvas for `units` of sheet at `scale` CSS px per unit on a screen of `ratio` device px per CSS px, and the
- * device px per unit it draws at. A canvas past the limits is drawn at a lower resolution, the same in both directions.
- */
-export function canvasSize(unitsWide: number, unitsHigh: number, scale: number, ratio: number) {
-  const wanted = Math.max(scale * ratio, 1e-6);
-  let resolution = wanted;
-  const w = unitsWide * wanted, h = unitsHigh * wanted;
-  if (w > MAX_SIDE) resolution = Math.min(resolution, MAX_SIDE / unitsWide);
-  if (h > MAX_SIDE) resolution = Math.min(resolution, MAX_SIDE / unitsHigh);
-  if (w * h > MAX_PIXELS) resolution = Math.min(resolution, Math.sqrt(MAX_PIXELS / (unitsWide * unitsHigh)));
-  // Rounding up could push a side or the total past a limit by a pixel; the floor keeps within.
-  const width = Math.max(1, Math.min(MAX_SIDE, Math.floor(unitsWide * resolution + 1e-6))), height = Math.max(1, Math.min(MAX_SIDE, Math.floor(unitsHigh * resolution + 1e-6)));
-  return { width, height, resolution: width / unitsWide > height / unitsHigh ? height / unitsHigh : width / unitsWide };
+/** Whether two views share any area. */
+export const overlaps = (a: View, b: View) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** The side of a tile in CSS px, whatever the zoom. A pan then uploads a few small canvases, not one the size of the view. */
+export const TILE = 512;
+/** Tiles within this many of the view are drawn; tiles past `KEEP` are dropped. The gap stops a pan back and forth over an edge drawing it again. */
+export const RING = 1;
+export const KEEP = 2;
+
+/** The side of a tile in sheet units at `scale` CSS px per unit. */
+export const tileSpan = (scale: number) => TILE / scale;
+/** The part of a sheet tile (i, j) holds, clipped to the sheet. */
+export const tileView = (i: number, j: number, span: number, sheet: { width: number; height: number }): View => ({
+  x0: i * span, y0: j * span, x1: Math.min(sheet.width, (i + 1) * span), y1: Math.min(sheet.height, (j + 1) * span),
+});
+/** The tiles that touch `view` and the `ring` tiles around it, as [i, j] from the sheet's top left. */
+export function tilesAround(view: View, span: number, sheet: { width: number; height: number }, ring: number): [number, number][] {
+  if (!(span > 0)) return [];
+  const last = (size: number) => Math.max(0, Math.ceil(size / span - 1e-9) - 1);
+  const i0 = Math.max(0, Math.floor(view.x0 / span + 1e-9) - ring), i1 = Math.min(last(sheet.width), Math.max(0, Math.ceil(view.x1 / span - 1e-9) - 1) + ring);
+  const j0 = Math.max(0, Math.floor(view.y0 / span + 1e-9) - ring), j1 = Math.min(last(sheet.height), Math.max(0, Math.ceil(view.y1 / span - 1e-9) - 1) + ring);
+  const tiles: [number, number][] = [];
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) tiles.push([i, j]);
+  return tiles;
 }
+/** The tiles nearest the middle of `view` first, so what is on screen is drawn before what is only near it. */
+export function nearestFirst(tiles: [number, number][], view: View, span: number) {
+  const cx = (view.x0 + view.x1) / 2 / span - 0.5, cy = (view.y0 + view.y1) / 2 / span - 0.5;
+  const away = ([i, j]: [number, number]) => (i - cx) ** 2 + (j - cy) ** 2;
+  return [...tiles].sort((a, b) => away(a) - away(b));
+}
+/** The backing size of a tile of `units` of sheet at `resolution` device px per unit; a hair under a whole pixel does not add one. */
+export const tilePixels = (units: number, resolution: number) => Math.max(1, Math.ceil(units * resolution - 1e-6));
 
 /** What a glyph is drawn from, compiled once for the MapDefs element on the page (a render of MapDefs that replaced it compiles afresh). */
 type Compiled = { elements: Map<string, Element>; glyphs: Map<string, DrawOp<Path2D>[]> };
@@ -244,36 +260,62 @@ function draw(canvas: HTMLCanvasElement, layers: readonly Layer[], defs: Element
   context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+/** Milliseconds of tile drawing a frame; one tile is always drawn, so a slow one still gets done. */
+const BUDGET = 6;
+type Tile = { canvas: HTMLCanvasElement; scale: string; view: View };
 /**
- * The glyphs of `layers`, drawn in order, over `view` of a sheet `width` × `height` units (the whole sheet when it is left out). It fills that part of
- * the sheet it sits in, so it goes inside a positioned element the size of the sheet. `pixelScale` is the screen px per unit the sheet is laid out at;
- * without it the canvas measures its parent. It draws again only when one of its inputs changes.
+ * The glyphs of `layers`, drawn in order on tiles of `TILE` CSS px, for the tiles near `view` of a sheet `width` × `height` units (the whole sheet when it is left out).
+ * It fills the sheet it sits in, so it goes inside a positioned element the size of the sheet. `pixelScale` is the screen px per unit the sheet is laid out at;
+ * without it the host measures its parent. Tiles are drawn a few a frame, nearest the middle first, and kept while the scale stays, so a pan draws only the new edge.
+ * After a zoom the old tiles stay (scaled with the sheet) until the new ones are all drawn.
  */
 export const GlyphCanvas = memo(function GlyphCanvas({ layers, width, height, view, pixelScale }: {
   layers: readonly Layer[]; width: number; height: number; view?: View; pixelScale?: number;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const state = useRef<{ layers?: readonly Layer[]; tiles: Map<string, Tile>; frame: number }>({ tiles: new Map(), frame: 0 });
   const x0 = view?.x0 ?? 0, y0 = view?.y0 ?? 0, x1 = view?.x1 ?? width, y1 = view?.y1 ?? height;
   useLayoutEffect(() => {
-    const element = canvas.current;
+    const element = host.current, here = state.current;
     if (!element) return;
-    const area: View = { x0, y0, x1, y1 };
-    const scale = pixelScale ?? (element.parentElement ? element.parentElement.clientWidth / width : 0);
-    if (!(scale > 0) || x1 <= x0 || y1 <= y0) return;
-    const { width: w, height: h, resolution } = canvasSize(x1 - x0, y1 - y0, scale, window.devicePixelRatio || 1);
-    if (element.width !== w) element.width = w;
-    if (element.height !== h) element.height = h;
-    let frame = 0;
-    const paint = () => {
+    const scale = pixelScale ?? element.clientWidth / width;
+    if (!(scale > 0) || !(width > 0) || !(height > 0)) return;
+    const ratio = window.devicePixelRatio || 1, resolution = scale * ratio, current = `${scale}@${ratio}`;
+    const sheet = { width, height }, span = tileSpan(scale), area: View = { x0, y0, x1, y1 };
+    const drop = (key: string) => { here.tiles.get(key)?.canvas.remove(); here.tiles.delete(key); };
+    // New glyphs replace what was drawn; at a new scale the old tiles wait for the new ones.
+    if (here.layers !== layers) for (const key of [...here.tiles.keys()]) drop(key);
+    here.layers = layers;
+    const key = (i: number, j: number) => `${current}/${i},${j}`;
+    const keep = new Set(tilesAround(area, span, sheet, KEEP).map(([i, j]) => key(i, j)));
+    for (const [name, tile] of [...here.tiles]) if (tile.scale === current && !keep.has(name)) drop(name);
+    const queue = nearestFirst(tilesAround(area, span, sheet, RING), area, span).filter(([i, j]) => !here.tiles.has(key(i, j)));
+    cancelAnimationFrame(here.frame);
+    const next = () => {
       const defs = document.querySelector(".map-defs");
-      if (!defs) { frame = requestAnimationFrame(paint); return; }
-      draw(element, layers, defs, area, resolution);
+      if (!defs) { here.frame = requestAnimationFrame(next); return; }
+      const start = performance.now();
+      while (queue.length) {
+        const [i, j] = queue.shift()!, tile = tileView(i, j, span, sheet), canvas = document.createElement("canvas");
+        canvas.width = tilePixels(tile.x1 - tile.x0, resolution);
+        canvas.height = tilePixels(tile.y1 - tile.y0, resolution);
+        draw(canvas, layers, defs, tile, resolution);
+        Object.assign(canvas.style, {
+          position: "absolute", display: "block", pointerEvents: "none", userSelect: "none",
+          left: `${tile.x0 / width * 100}%`, top: `${tile.y0 / height * 100}%`, width: `${(tile.x1 - tile.x0) / width * 100}%`, height: `${(tile.y1 - tile.y0) / height * 100}%`,
+        });
+        element.append(canvas);
+        here.tiles.set(key(i, j), { canvas, scale: current, view: tile });
+        if (performance.now() - start > BUDGET) break;
+      }
+      // An old tile goes once nothing still to draw overlaps it, so glyphs are never shown twice at two scales for longer than that.
+      const waiting = queue.map(([i, j]) => tileView(i, j, span, sheet));
+      for (const [name, tile] of [...here.tiles]) if (tile.scale !== current && !waiting.some((view) => overlaps(view, tile.view))) drop(name);
+      if (queue.length) here.frame = requestAnimationFrame(next);
     };
-    paint();
-    return () => cancelAnimationFrame(frame);
-  }, [layers, width, x0, y0, x1, y1, pixelScale]);
-  return <canvas ref={canvas} data-layer="glyphs" aria-hidden="true" style={{
-    position: "absolute", display: "block", pointerEvents: "none", userSelect: "none",
-    left: `${x0 / width * 100}%`, top: `${y0 / height * 100}%`, width: `${(x1 - x0) / width * 100}%`, height: `${(y1 - y0) / height * 100}%`,
-  }} />;
+    next();
+    return () => cancelAnimationFrame(here.frame);
+  }, [layers, width, height, x0, y0, x1, y1, pixelScale]);
+  useEffect(() => { const here = state.current; return () => { for (const { canvas } of here.tiles.values()) canvas.remove(); here.tiles.clear(); here.layers = undefined; }; }, []);
+  return <div ref={host} data-layer="glyphs" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none", userSelect: "none" }} />;
 });

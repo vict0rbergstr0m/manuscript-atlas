@@ -25,11 +25,7 @@ export function MapDefs() {
         <pattern id="lm-turf" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#b5c98c" /><path d="M2 3L2.6 1.6M2.6 3L3.2 1.7M6.2 7.4L6.8 6M7 7.4L7.5 6.1" stroke="#68854a" strokeWidth=".7" strokeLinecap="round" /></pattern>
         {/* As tall as a sheet can be; the sheet itself clips to its own height. */}
         <clipPath id="map-clip"><rect width="1000" height="2000" /></clipPath>
-        <filter id="map-grain" x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" />
-          <feColorMatrix values="0 0 0 0 .23 0 0 0 0 .18 0 0 0 0 .13 0 0 0 .5 0" />
-        </filter>
-        {/* Soft edge for the hillshade. */}
+        {/* Soft edge for the hillshade, where a browser cannot blur a canvas (see soft-layers.ts). */}
         <filter id="map-soft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4" /></filter>
         {/* Trees: a light crown, a darker shade on the south-east (the hillshade's light is north-west), an ink outline, a short trunk. Broadleaf in three crowns, conifers narrow and broad, a shrub. */}
         <g id="g-tree-b1"><path d="M0 3V7.5" stroke={ink} strokeWidth="1" /><path d="M-5.5 0C-7-5-3-8.5 0-8C3-8.5 7-5 5.5 0C5 2.5 2 3.5 0 3.5C-2 3.5-5 2.5-5.5 0Z" fill="#8fae62" /><path d="M1-8C4-8 7-4.5 5.5 0C5 2.5 2 3.5 0 3.5C3.5 2 4.5-3 1-8Z" fill="#6c8a45" /><path d="M-5.5 0C-7-5-3-8.5 0-8C3-8.5 7-5 5.5 0C5 2.5 2 3.5 0 3.5C-2 3.5-5 2.5-5.5 0Z" fill="none" stroke={ink} strokeWidth=".7" strokeLinejoin="round" /></g>

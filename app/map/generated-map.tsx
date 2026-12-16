@@ -2,20 +2,28 @@ import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import type { Glyph, World } from "../../lib/map-gen";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
+import { useSoftLayers, type SoftImage } from "./soft-layers";
+
+/** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */
+const Soft = ({ image }: { image: SoftImage | null | undefined }) =>
+  image ? <image href={image.href} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="none" /> : null;
 
 /** What the world is drawn with, under its houses and glyphs. It does not change while the view zooms or something is dragged, so it is not drawn again. */
 const WorldBase = memo(function WorldBase({ world, borders }: { world: World; borders: boolean }) {
+  const soft = useSoftLayers(world);
   const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
     <>
       {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
-      <g filter="url(#map-soft)">
-        {world.areas.shade.dark.map((d, index) => <path key={index} className="sd" d={d} />)}
-        {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
-      </g>
+      {soft === null
+        ? <g filter="url(#map-soft)">
+          {world.areas.shade.dark.map((d, index) => <path key={index} className="sd" d={d} />)}
+          {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
+        </g>
+        : <Soft image={soft?.shade} />}
       {world.ridges.map((points, index) => <path key={index} className="rg" d={curve.basis(points)} />)}
       <path className="ft" d={world.areas.forest} />
-      <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" />
+      {soft === null ? <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" /> : <Soft image={soft?.heart} />}
       <path className="fr" d={world.areas.forest} />
       <path className="mt" d={world.areas.marsh} />
       <path className="water" d={world.areas.water} />

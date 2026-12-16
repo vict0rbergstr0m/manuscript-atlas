@@ -44,12 +44,12 @@ describe("the drawn map", () => {
     expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.dtint, \.atlas-sheet \.dline \{ pointer-events: none/);
   });
 
-  it("draws the glyphs on one canvas between the ground and the top, not as shapes of their own", () => {
+  it("draws the glyphs on one canvas layer (of tiles) between the ground and the top, not as shapes of their own", () => {
     const city = buildCity(crowded(), "city")!, html = renderToStaticMarkup(createElement(GeneratedCity, { city }));
     expect(city.glyphs.length).toBeGreaterThan(100);
-    expect(count(html, /<canvas [^>]*data-layer="glyphs"/g)).toBe(1);
+    expect(count(html, /<div [^>]*data-layer="glyphs"/g)).toBe(1);
     // the ground's sheet, the canvas, then the top: the landmarks' own trees are the only glyphs left as <use>
-    const canvas = html.indexOf("<canvas"), top = html.lastIndexOf("<svg ");
+    const canvas = html.indexOf('data-layer="glyphs"'), top = html.lastIndexOf("<svg ");
     expect(html.indexOf('class="dtint"')).toBeLessThan(canvas);
     expect(canvas).toBeLessThan(top);
     expect(count(html.slice(0, canvas), /<use href="#g-/g)).toBe(0);
@@ -59,7 +59,7 @@ describe("the drawn map", () => {
   it("draws the world's houses and glyphs on a canvas too, and keeps the pointer for what can be used", () => {
     const world = buildWorld(sample()), html = renderToStaticMarkup(createElement(GeneratedMap, { world }));
     expect(world.houses.length).toBeGreaterThan(10);
-    expect(count(html, /<canvas /g)).toBe(1);
+    expect(count(html, /<div [^>]*data-layer="glyphs"/g)).toBe(1);
     expect(count(html, /<use href="#g-house"/g)).toBe(0);
     expect(count(html, /<circle class="tower"/g)).toBe(0);
     const css = readFileSync("app/globals.css", "utf8");

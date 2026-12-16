@@ -1,6 +1,6 @@
 /**
  * Measures the map in the browser, for `cli/map-bench.sh`. MapCanvas loads this only when the address has `?bench`;
- * `&ablate=glyphs,filters,...` first takes those layers out of the page, to tell which one a cost comes from.
+ * `&ablate=glyphs,filters,soft,grain,...` first takes those layers out of the page, to tell which one a cost comes from.
  * The result is one console line, `MAP-BENCH {json}`.
  */
 /** The circle the drag follows, in pixels; each frame moves the pointer about 8 along it. */
@@ -21,9 +21,10 @@ function frames(intervals: number[]) {
 }
 
 const ablations: Record<string, (terrain: Element) => void> = {
-  glyphs: (terrain) => terrain.querySelectorAll('svg[data-layer="glyphs"]').forEach((band) => band.remove()),
+  glyphs: (terrain) => terrain.querySelectorAll('[data-layer="glyphs"]').forEach((layer) => layer.remove()),
   filters: (terrain) => terrain.querySelectorAll("[filter]").forEach((element) => element.removeAttribute("filter")),
-  grain: (terrain) => terrain.querySelectorAll('rect[filter="url(#map-grain)"]').forEach((rect) => rect.remove()),
+  soft: (terrain) => terrain.querySelectorAll("image").forEach((picture) => picture.remove()),
+  grain: (terrain) => (terrain as HTMLElement).style.setProperty("--grain", "none"),
   clip: (terrain) => terrain.querySelectorAll("[clip-path]").forEach((element) => element.removeAttribute("clip-path")),
   roadhits: (terrain) => terrain.querySelectorAll(".road-hit").forEach((hit) => hit.remove()),
   labels: (terrain) => terrain.querySelectorAll("text.lbl").forEach((label) => label.remove()),
@@ -86,7 +87,14 @@ export async function runBench() {
     hitTimes.push(performance.now() - start);
   }
   send("pointerup", cx, cy);
-  await wait(500);
+  // The camera commits 120 ms after the last move, and the tiles it needs are drawn then: this second is where the uploads are.
+  const panSettle: number[] = [];
+  last = await frame();
+  for (const end = last + 1000; last < end;) {
+    const now = await frame();
+    panSettle.push(now - last);
+    last = now;
+  }
 
   // Twenty wheel steps, one a frame, and half a second for the zoom to settle.
   const wheelIntervals: number[] = [];
@@ -97,9 +105,12 @@ export async function runBench() {
     wheelIntervals.push(now - last);
     last = now;
   }
-  for (const end = last + 500; last < end;) {
+  // The second after the last step holds the settle; its first half is also in `wheelFrames`.
+  const zoomSettle: number[] = [];
+  for (const end = last + 1000, half = last + 500; last < end;) {
     const now = await frame();
-    wheelIntervals.push(now - last);
+    if (last < half) wheelIntervals.push(now - last);
+    zoomSettle.push(now - last);
     last = now;
   }
 
@@ -110,5 +121,7 @@ export async function runBench() {
     panFrames: frames(panIntervals),
     panHitTest: { median: median(hitTimes), p95: percentile([...hitTimes].sort((a, b) => a - b), 0.95) },
     wheelFrames: frames(wheelIntervals),
+    panSettleFrames: frames(panSettle),
+    zoomSettleFrames: frames(zoomSettle),
   }));
 }

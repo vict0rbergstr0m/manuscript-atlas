@@ -476,9 +476,11 @@ body:has(.map-page) .site-footer { display: none; }
   position: absolute;
   transform-origin: 0 0; /* a gesture moves it with a transform from the corner that left and top place */
   isolation: isolate;
-  background: #efe6d2;
+  /* The paper, with its grain over it (app/map/grain.ts); the sheet's own paper rect is left clear so the grain shows through to the ink. */
+  background: var(--grain, none) 0 0 / 256px 256px, #efe6d2;
   box-shadow: 0 0 0 1px #809c91;
 }
+.map-terrain .atlas-sheet .paper { fill: none; }
 /* The drawn map is only looked at, and the browser tests every shape under the pointer on each move: so only what is interactive answers it. */
 .map-terrain > svg { position: absolute; left: 0; top: 0; display: block; width: 100%; height: 100%; user-select: none; pointer-events: none; }
 /* A wheel, pinch or drag moves the whole terrain with a transform until it settles; nothing on it needs the pointer meanwhile. */
