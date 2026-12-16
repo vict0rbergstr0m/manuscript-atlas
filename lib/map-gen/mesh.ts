@@ -36,6 +36,16 @@ export function makeMesh(seed: number, cols = 64, rows = 44, h = H): Mesh {
   return mesh;
 }
 
+/** The nearest cell to a point, like `del.find`, but each walk starts where the last ended: a run of nearby queries costs a step or two. Make one per loop. */
+export function finder(mesh: Mesh) {
+  let last = 0;
+  return (x: number, y: number) => {
+    const c = mesh.del.find(x, y, last);
+    if (c >= 0) last = c;
+    return c;
+  };
+}
+
 /** SVG path of the given cells, for big area fills. */
 export function cellsPath(mesh: Mesh, list: ArrayLike<number>) {
   let d = "";

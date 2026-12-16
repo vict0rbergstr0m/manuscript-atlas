@@ -5,7 +5,7 @@ import { districtSize, keepOnSheet } from "./labels";
 import { poles } from "./polylabel";
 import { Heap } from "./heap";
 import { isInner, type Placed } from "./layout";
-import { cellsPath, cellsWhere, cheapest, coastSegs, component, edgeSegs, makeMesh } from "./mesh";
+import { cellsPath, cellsWhere, cheapest, coastSegs, component, edgeSegs, finder, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
@@ -58,9 +58,9 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
 
   const m = makeMesh(idNum(c.id) * 101 + S, 46, 32), { pts, n, nb, del } = m, ctr: Pt = [W / 2, H / 2];
   // ground: world elevation and forest, smoothly sampled, plus fine noise
-  const e = new Float32Array(n), fw = new Float32Array(n);
+  const e = new Float32Array(n), fw = new Float32Array(n), nearWorld = finder(wm);
   for (let i = 0; i < n; i++) {
-    const [wx, wy] = toWd(...pts[i]), k = wm.del.find(wx, wy);
+    const [wx, wy] = toWd(...pts[i]), k = nearWorld(wx, wy);
     let sw = 0, se = 0, sf = 0;
     for (const j of [k, ...wm.nb[k]]) {
       const d = Math.hypot(wm.pts[j][0] - wx, wm.pts[j][1] - wy), w = 1 / (d * d + 4);
@@ -203,7 +203,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const inRiver = (p: Pt, gap = 3) => rivers.some(({ points, width }) => points.some((q, k) => k && segDist(p[0], p[1], ...points[k - 1], ...q) < width / 2 + gap));
   /** Water the author chose: the shore, and the river's channel. */
   const wetAt = (p: Pt) => mode !== "auto" && (!!shore?.wet(p, 2) || inRiver(p));
-  const dry = (p: Pt) => { const k = del.find(p[0], p[1]); return !water[k] && !onRiver[k] && !wetAt(p); };
+  const nearDry = finder(m), nearPath = finder(m);
+  const dry = (p: Pt) => { const k = nearDry(p[0], p[1]); return !water[k] && !onRiver[k] && !wetAt(p); };
   const lengthOf = (line: Pt[]) => line.reduce((sum, p, k) => sum + (k ? Math.hypot(p[0] - line[k - 1][0], p[1] - line[k - 1][1]) : 0), 0);
   const longest = gates.reduce<{ g: typeof gates[number]; len: number } | null>((best, g) => {
     const len = Math.max(0, ...roads.filter((r) => (r.fromId === c.id ? r.toId : r.fromId) === g.toId && (r.fromId === c.id || r.toId === c.id)).map((r) => lengthOf(r.points)));
@@ -374,7 +375,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       const a = path[k - 1], b = path[k], steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
       let was = k === 1 ? 0 : 1;
       for (let t = 0; t <= steps; t++) {
-        const cell = del.find(a[0] + ((b[0] - a[0]) * t) / steps, a[1] + ((b[1] - a[1]) * t) / steps);
+        const cell = nearPath(a[0] + ((b[0] - a[0]) * t) / steps, a[1] + ((b[1] - a[1]) * t) / steps);
         if (water[cell]) { wet = true; break; }
         if (onRiver[cell] && !was) found.push({ x: f1(pts[cell][0]), y: f1(pts[cell][1]), angle: f1(deg(Math.atan2(b[1] - a[1], b[0] - a[0]))) });
         was = onRiver[cell];

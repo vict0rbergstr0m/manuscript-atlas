@@ -3,7 +3,7 @@ import { conditionDirections, describeCondition, directionWord, distanceWords, m
 import { percentY, toSheet, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { areaOf, inArea, isInner, isSettlement, isTerrain, isTerritory, nearness } from "./layout";
-import { cellsPath } from "./mesh";
+import { cellsPath, finder } from "./mesh";
 import { hash2, idNum } from "./noise";
 import { daysPhrase, travelDays, type TravelMode } from "./travel";
 import type { ConditionCheck, LogEntry, MapInput, MapPlace } from "./types";
@@ -89,8 +89,9 @@ const coastal = (g: Solved, c: number) => !g.water[c] && g.mesh.nb[c].some((m) =
 function between(g: Solved, a: Pt, b: Pt) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(2, Math.ceil(L / 4));
   let water = 0, peak = false;
+  const near = finder(g.mesh);
   for (let k = 1; k < steps; k++) {
-    const c = g.mesh.del.find(a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps);
+    const c = near(a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps);
     if (g.water[c]) water++;
     else if (g.e[c] > PEAK && k > 1 && k < steps - 1) peak = true;
   }

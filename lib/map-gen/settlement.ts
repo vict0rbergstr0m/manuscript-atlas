@@ -10,6 +10,25 @@ export type SettlementFootprint = {
   has: (x: number, y: number) => boolean;
 };
 
+// Growing a footprint is the costliest step of a world, and most edits leave it unchanged, so the latest ones are kept by everything they read.
+const kept = new Map<string, SettlementFootprint>(), KEPT = 512;
+
+/** `settlementFootprint`, reused when its inputs are equal. `ground` names the terrain behind `elevation` (equal ground gives equal elevation); the footprint is shared, so treat it as immutable. */
+export function cachedFootprint(
+  ground: string, circles: Circle[], id: string, seed: number, elevation: (x: number, y: number) => number,
+  targetArea: number, width: number, heightLimit: number, shape?: Shape,
+): SettlementFootprint {
+  const key = JSON.stringify([ground, circles, id, seed, targetArea, width, heightLimit, shape ?? null]), hit = kept.get(key);
+  if (hit) {
+    kept.delete(key); kept.set(key, hit);
+    return hit;
+  }
+  const made = settlementFootprint(circles, id, seed, elevation, targetArea, width, heightLimit, shape);
+  kept.set(key, made);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  return made;
+}
+
 /** A connected, dry footprint measured in sheet area, never a minimum screen radius. */
 export function settlementFootprint(
   circles: Circle[], id: string, seed: number, elevation: (x: number, y: number) => number,

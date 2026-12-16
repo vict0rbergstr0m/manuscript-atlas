@@ -6,14 +6,14 @@ import { DISTRICT_MIN, keepOnSheet, SPACING } from "./labels";
 import { poles } from "./polylabel";
 import { connect, unionOutline } from "./union";
 import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
-import { cellsPath, cellsWhere, coastSegs, makeMesh, meshRows, type Mesh } from "./mesh";
+import { cellsPath, cellsWhere, coastSegs, finder, makeMesh, meshRows, type Mesh } from "./mesh";
 import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
 import { buildForest } from "./forest";
 import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
-import { settlementFootprint, type SettlementFootprint } from "./settlement";
+import { cachedFootprint, type SettlementFootprint } from "./settlement";
 import { bendOutline, isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
 import { densityExamples, isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
@@ -79,24 +79,15 @@ export function canRouteRoad(input: MapInput, fromId: string, toId: string): boo
   return false;
 }
 
-function solve(input: MapInput): Solved {
-  const lay = layout(input), H = lay.H, mesh = makeMesh(input.seed, 64, meshRows(H), H), S = input.seed;
-  const { pts, del, n, nb, border } = mesh, kmPx = input.widthKm / 1000;
-  const log: LogEntry[] = [];
-  // An unnamed feature is "an unnamed village", which starts a sentence with a capital.
-  const sentence = (text: string) => text.startsWith("an unnamed ") ? text[0].toUpperCase() + text.slice(1) : text;
-  const rule = (text: string, placeId?: string) => log.push({ level: "rule", text: sentence(text), placeId });
-  const warn = (text: string, placeId?: string) => log.push({ level: "warn", text: sentence(text), placeId });
+/** The ground's height and its forest, marsh and mountain weights at every cell, from the terrain places alone. */
+type Field = { e: Float32Array; fw: Float32Array; mw: Float32Array; mt: Float32Array };
+const fields = new Map<string, Field>();
 
-  const P = lay.placed, byId = lay.byId, settle = lay.settle;
-  const terr = P.filter((p) => isTerrain(p.type)), sets = P.filter((p) => isSettlement(p.type)), inner = P.filter((p) => isInner(p.type));
-  const drawn = sets.concat(inner);
-  const nameOf = (id: string) => byId.get(id)?.name ?? id;
-
-  for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
-  for (const p of P) if (p.blobs.length > 1) rule(`${p.name} is shaped from ${p.blobs.length} blobs.`);
-  // elevation, forest and marsh weight from terrain places
-  const e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n), mt = new Float32Array(n);
+/** The field for terrain that is the same as before comes back as it was; it is never written to afterwards. */
+function fieldOf(ground: string, mesh: Mesh, S: number, terr: Placed[]): Field {
+  const hit = fields.get(ground);
+  if (hit) return hit;
+  const { pts, n } = mesh, e = new Float32Array(n), fw = new Float32Array(n), mw = new Float32Array(n), mt = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
     let v = 0.32 + (fbm(x / 170, y / 170, S) - 0.5) * 0.16, land = 0, lake = 0;
@@ -127,6 +118,31 @@ function solve(input: MapInput): Solved {
     if (mw[i] > 0 && v > 0) v += (0.07 - v) * Math.min(1, mw[i] * 1.5);
     e[i] = v;
   }
+  const field = { e, fw, mw, mt };
+  fields.set(ground, field);
+  if (fields.size > 4) fields.delete(fields.keys().next().value!);
+  return field;
+}
+
+function solve(input: MapInput): Solved {
+  const lay = layout(input), H = lay.H, mesh = makeMesh(input.seed, 64, meshRows(H), H), S = input.seed;
+  const { pts, del, n, nb, border } = mesh, kmPx = input.widthKm / 1000;
+  const log: LogEntry[] = [];
+  // An unnamed feature is "an unnamed village", which starts a sentence with a capital.
+  const sentence = (text: string) => text.startsWith("an unnamed ") ? text[0].toUpperCase() + text.slice(1) : text;
+  const rule = (text: string, placeId?: string) => log.push({ level: "rule", text: sentence(text), placeId });
+  const warn = (text: string, placeId?: string) => log.push({ level: "warn", text: sentence(text), placeId });
+
+  const P = lay.placed, byId = lay.byId, settle = lay.settle;
+  const terr = P.filter((p) => isTerrain(p.type)), sets = P.filter((p) => isSettlement(p.type)), inner = P.filter((p) => isInner(p.type));
+  const drawn = sets.concat(inner);
+  const nameOf = (id: string) => byId.get(id)?.name ?? id;
+
+  for (const p of inner) if (p.type === "district" && !settle.has(p.id)) warn(`${p.name} is a district but has no city or town as its parent, so it has nowhere to belong.`);
+  for (const p of P) if (p.blobs.length > 1) rule(`${p.name} is shaped from ${p.blobs.length} blobs.`);
+  // elevation, forest and marsh weight from terrain places; what these are made of also keys the reuse of fields and footprints
+  const ground = JSON.stringify([S, H, terr.map((p) => [p.id, p.type, p.blobs])]);
+  const { e, fw, mw, mt } = fieldOf(ground, mesh, S, terr);
   for (const p of terr.filter((p) => p.type === "land")) rule(`${p.name} raises dry ground through the sea; its reach and blobs shape the shoreline.`);
 
   // Urban outlines follow the ground, whether or not the settlement has walls.
@@ -134,8 +150,9 @@ function solve(input: MapInput): Solved {
   const settlements: World["settlements"] = {};
   const areaLabel = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 5 });
   const densityLabel = (density: number) => densityExamples.find((e) => e.density === density)?.label.toLowerCase() ?? `${density.toLocaleString("en-US")}/km²`;
+  const nearest = finder(mesh);
   const elevation = (x: number, y: number) => {
-    const i = del.find(x, y);
+    const i = nearest(x, y);
     let total = 0, weight = 0;
     for (const j of [i, ...nb[i]]) {
       const w = 1 / (Math.hypot(pts[j][0] - x, pts[j][1] - y) ** 2 + 4);
@@ -153,7 +170,7 @@ function solve(input: MapInput): Solved {
     // With extra blobs the town takes their shape (the wall shape sets how clean its edge is); without, it grows naturally.
     const wallShape = lay.tree.byId.get(s.id)?.wallShape ?? 0, shaped = s.blobs.length > 1;
     const shaping = shaped ? { blobs: [circles[0], ...s.blobs.slice(1)], reach: anchors.map((id) => lay.pos.get(id)!), edge: wallShape / 100 } : undefined;
-    const grow = (area: number) => settlementFootprint(circles, s.id, S, elevation, area, W, H, shaping);
+    const grow = (area: number) => cachedFootprint(ground, circles, s.id, S, elevation, area, W, H, shaping);
     let footprint = grow(targetArea);
     let capped: SettlementFootprint | undefined;
     const cap = () => capped ??= grow(targetArea * GROWTH_CAP);

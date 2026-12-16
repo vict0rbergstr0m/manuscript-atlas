@@ -1,5 +1,6 @@
 import { W, f1 } from "./geometry";
 import { grow, groups, nearLines, RIVER_CLEAR, scatter, type Ground } from "./relief";
+import { finder } from "./mesh";
 import { fbm, hash2, rng } from "./noise";
 import { fieldContours } from "./union";
 
@@ -17,15 +18,18 @@ export type Forest = {
   canopy: string; heart: string;
 };
 
+/** The outlines of the woods for a ground, by its elevation array: equal terrain shares that array. */
+const shapes = new WeakMap<Float32Array, { canopy: string; heart: string }>();
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Woods as trees scattered by Poisson sampling, in stands of one kind, on a smooth outline. All of it comes from one seed. */
 export function buildForest(g: Ground): Forest {
-  const { mesh, e, fw, water, blocked, onRoad, seed } = g, { del, nb, pts, height } = mesh;
-  const nearRiver = nearLines(g.rivers, RIVER_CLEAR), R = rng(seed * 130363 + 29);
+  const { mesh, e, fw, water, blocked, onRoad, seed } = g, { nb, pts, height } = mesh;
+  const nearRiver = nearLines(g.rivers, RIVER_CLEAR), R = rng(seed * 130363 + 29), nearSoft = finder(mesh), nearRoom = finder(mesh);
   /** A field of the cells' values, blurred over the cell and its land neighbours so that outlines do not follow the mesh. */
   const soft = (f: Float32Array, x: number, y: number) => {
-    const c = del.find(x, y);
+    const c = nearSoft(x, y);
     let sum = 0, wt = 0;
     for (const m of [c, ...nb[c]]) {
       if (water[m]) continue;
@@ -40,19 +44,25 @@ export function buildForest(g: Ground): Forest {
     return w === null || h === null || h > TREE_LINE ? null : w - EDGE;
   };
 
-  // The ground: contours of the smoothed weight, on a regular grid whose rim is outside every wood.
-  const cols = Math.ceil(W / STEP) + 3, rows = Math.ceil(height / STEP) + 3, level = new Float32Array(cols * rows).fill(-1), inner = new Float32Array(cols * rows).fill(-1);
-  for (let j = 1; j < rows - 1; j++) for (let i = 1; i < cols - 1; i++) {
-    const x = Math.min(W - 0.01, (i - 1) * STEP), y = Math.min(height - 0.01, (j - 1) * STEP), w = soft(fw, x, y), h = soft(e, x, y);
-    if (w === null || h === null) continue;
-    const v = Math.min(w - EDGE, (TREE_LINE - h) * 1.5);
-    level[j * cols + i] = v; inner[j * cols + i] = Math.min(w - CORE, (TREE_LINE - h) * 1.5);
+  // The ground: contours of the smoothed weight, on a regular grid whose rim is outside every wood. They read only the ground, so they are kept with it.
+  const outlines = shapes.get(e) ?? shapeOf();
+  function shapeOf() {
+    const cols = Math.ceil(W / STEP) + 3, rows = Math.ceil(height / STEP) + 3, level = new Float32Array(cols * rows).fill(-1), inner = new Float32Array(cols * rows).fill(-1);
+    for (let j = 1; j < rows - 1; j++) for (let i = 1; i < cols - 1; i++) {
+      const x = Math.min(W - 0.01, (i - 1) * STEP), y = Math.min(height - 0.01, (j - 1) * STEP), w = soft(fw, x, y), h = soft(e, x, y);
+      if (w === null || h === null) continue;
+      const v = Math.min(w - EDGE, (TREE_LINE - h) * 1.5);
+      level[j * cols + i] = v; inner[j * cols + i] = Math.min(w - CORE, (TREE_LINE - h) * 1.5);
+    }
+    const path = (f: Float32Array) => fieldContours(f, cols, rows, -STEP, -STEP, STEP).map((loop) => `M${loop.map(([x, y]) => `${f1(x)},${f1(y)}`).join("L")}Z`).join("");
+    const made = { canopy: path(level), heart: path(inner) };
+    shapes.set(e, made);
+    return made;
   }
-  const path = (f: Float32Array) => fieldContours(f, cols, rows, -STEP, -STEP, STEP).map((loop) => `M${loop.map(([x, y]) => `${f1(x)},${f1(y)}`).join("L")}Z`).join("");
 
   // Trees: seeded Poisson sampling over the woods, closer in the heart.
   const room = (x: number, y: number) => {
-    const c = del.find(x, y);
+    const c = nearRoom(x, y);
     return !water[c] && !blocked[c] && !onRoad[c] && !nearRiver(x, y);
   };
   const radius = (x: number, y: number) => {
@@ -82,5 +92,5 @@ export function buildForest(g: Ground): Forest {
   for (const cells of dense) { const top = cells.reduce((a, b) => (fw[b] > fw[a] ? b : a)); start(pts[top][0], pts[top][1]); }
   for (const cells of dense) for (const c of cells) start(pts[c][0], pts[c][1]);
 
-  return { glyphs: glyphs.map(([x, y, icon, s]): Forest["glyphs"][number] => [f1(x), f1(y), icon, Math.round(s * 100) / 100]), canopy: path(level), heart: path(inner) };
+  return { glyphs: glyphs.map(([x, y, icon, s]): Forest["glyphs"][number] => [f1(x), f1(y), icon, Math.round(s * 100) / 100]), ...outlines };
 }

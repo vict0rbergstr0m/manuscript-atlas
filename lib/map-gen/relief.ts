@@ -1,6 +1,6 @@
 import { W, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
-import { cellsPath, cellsWhere, type Mesh } from "./mesh";
+import { cellsPath, cellsWhere, finder, type Mesh } from "./mesh";
 import { fbm, hash2, rng } from "./noise";
 
 /** Ground above this, where mountains lend height, is peak country; above FOOT is hill country. */
@@ -185,12 +185,12 @@ function hillshade(g: Ground) {
 
 /** Mountains and hills as the map's relief: ridges first, peaks strung along them, hills fading out from their feet, and the ground shaded. All of it comes from one seed. */
 export function buildRelief(g: Ground): Relief {
-  const { mesh, e, mt, fw, water, blocked, onRoad, seed, elevation } = g, { del, pts, height } = mesh;
+  const { mesh, e, mt, fw, water, blocked, onRoad, seed, elevation } = g, { pts, height } = mesh, nearOpen = finder(mesh), nearPeak = finder(mesh);
   const R = rng(seed * 104729 + 17), glyphs: Relief["glyphs"] = [];
   const high = (c: number) => !water[c] && e[c] > HIGH && mt[c] > 0.25;
   const nearRiver = nearLines(g.rivers, RIVER_CLEAR);
   const variant = (x: number, y: number, k: number, of: number) => 1 + Math.floor(hash2(Math.round(x * 10), Math.round(y * 10), seed + k) * of);
-  const open = (x: number, y: number) => { const c = del.find(x, y); return !water[c] && !blocked[c] && !onRoad[c] && fw[c] <= 0.28 ? c : -1; };
+  const open = (x: number, y: number) => { const c = nearOpen(x, y); return !water[c] && !blocked[c] && !onRoad[c] && fw[c] <= 0.28 ? c : -1; };
 
   // ridges, one range per connected stretch of high ground
   const ranges = groups(mesh, high), spines: Pt[][] = [], reach: number[] = [];
@@ -209,7 +209,7 @@ export function buildRelief(g: Ground): Relief {
   // peaks: big on the spine, smaller towards the edge of the range
   const peaks = scatter(W, height, PEAK_GAP * 1.4);
   const peakScale = (x: number, y: number) => {
-    const c = del.find(x, y);
+    const c = nearPeak(x, y);
     if (!high(c) || blocked[c] || onRoad[c] || (fw[c] > 0.28 && e[c] < 0.68) || nearRiver(x, y)) return null;
     return clamp((0.8 + (elevation(x, y) - HIGH)) * (1 - 0.45 * awayFromSpine(x, y)) * 1.05, 0.55, 1.4);
   };
