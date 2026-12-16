@@ -7,7 +7,7 @@ import { PanelIcon, RedoIcon, UndoIcon } from "./icons";
 import { Shortcuts } from "./shortcuts";
 
 /** One slim row above the map: the chapter, the chapters to go to, the level of the map and how saving goes. */
-export function TopBar({ frames, index, onChapter, city, worldHref, openCity, panelOpen, onPanel, editing, undo, redo, onUndo, onRedo, busy, helpOpen, onHelp, children }: {
+export function TopBar({ frames, index, onChapter, city, worldHref, openCity, panelOpen, onPanel, editing, undo, redo, onUndo, onRedo, helpOpen, onHelp, children }: {
   frames: MapModel["frames"]; index: number; onChapter: (id: string) => void;
   /** The city being shown, with the address of the world map to go back to. */
   city?: string; worldHref: string;
@@ -15,7 +15,7 @@ export function TopBar({ frames, index, onChapter, city, worldHref, openCity, pa
   openCity?: { name: string; href: string };
   panelOpen: boolean; onPanel: () => void;
   /** The map can be edited: undo and redo, naming what they would take back or do again. */
-  editing: boolean; undo?: string; redo?: string; onUndo: () => void; onRedo: () => void; busy: boolean;
+  editing: boolean; undo?: string; redo?: string; onUndo: () => void; onRedo: () => void;
   helpOpen: boolean; onHelp: (open: boolean) => void;
   /** The save status. */
   children?: ReactNode;
@@ -60,8 +60,8 @@ export function TopBar({ frames, index, onChapter, city, worldHref, openCity, pa
         {children}
         {editing && (
           <div className="map-undo" role="group" aria-label="Undo and redo">
-            <button type="button" className="map-control" disabled={busy || !undo} title={undo ? `Undo ${undo} (Ctrl+Z)` : "Nothing to undo"} aria-label={undo ? `Undo ${undo}` : "Undo"} onClick={onUndo}><UndoIcon /></button>
-            <button type="button" className="map-control" disabled={busy || !redo} title={redo ? `Redo ${redo} (Ctrl+Shift+Z)` : "Nothing to redo"} aria-label={redo ? `Redo ${redo}` : "Redo"} onClick={onRedo}><RedoIcon /></button>
+            <button type="button" className="map-control" disabled={!undo} title={undo ? `Undo ${undo} (Ctrl+Z)` : "Nothing to undo"} aria-label={undo ? `Undo ${undo}` : "Undo"} onClick={onUndo}><UndoIcon /></button>
+            <button type="button" className="map-control" disabled={!redo} title={redo ? `Redo ${redo} (Ctrl+Shift+Z)` : "Nothing to redo"} aria-label={redo ? `Redo ${redo}` : "Redo"} onClick={onRedo}><RedoIcon /></button>
           </div>
         )}
         <Shortcuts editing={editing} open={helpOpen} onOpen={onHelp} />

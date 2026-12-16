@@ -28,6 +28,7 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
   editing: boolean;
   /** The project can hold new locations and types. */
   records: boolean;
+  /** A location is being added, so the form and the type pickers wait. */
   busy: boolean;
   /** How many places have a suggested spot that is not pinned. */
   suggested: number;
@@ -70,7 +71,7 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
       <div className="map-places-head">
         <p className="muted">{inCity ? (editing ? "Drag a district, inn or temple onto the city, or press Place and click the city." : `${cityName} and what lies inside it.`)
           : editing ? "Drag a location onto the map, or press Place and click the map." : "Everything on the map, nested like the Locations page."}</p>
-        {editing && suggested > 0 && <button type="button" className="map-control" disabled={busy} onClick={onPinAll}>Pin all suggested spots</button>}
+        {editing && suggested > 0 && <button type="button" className="map-control" onClick={onPinAll}>Pin all suggested spots</button>}
         <div className="map-search" role="search">
           <input ref={search} type="search" placeholder="Search names and aliases (/)" aria-label="Search locations" value={query}
             onChange={(event) => onQuery(event.currentTarget.value)}
@@ -96,7 +97,7 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
             <ul className="map-tray" role="list">
               {featureTypes.map((type) => (
                 <li key={type}>
-                  <button type="button" className="map-tile" disabled={busy} aria-pressed={armed?.kind === "feature" && armed.type === type}
+                  <button type="button" className="map-tile" aria-pressed={armed?.kind === "feature" && armed.type === type}
                     title={`Drag ${featureName(type).toLowerCase()} onto the map, or click it and then the map`}
                     onPointerDown={(event) => grab(event, { kind: "feature", type, label: featureName(type) }, false)}
                     onClick={() => onArm({ kind: "feature", type, label: featureName(type) })}>
@@ -112,7 +113,7 @@ export function PlacesTab({ inCity, cityName, depthBase, editing, records, busy,
       <ul className="map-list" role="list" aria-labelledby="map-places-heading">
         {listed.map((place) => {
           const state = status(place), lock = locked(place);
-          const draggable = editing && !busy && state !== "needs-type" && !lock;
+          const draggable = editing && state !== "needs-type" && !lock;
           const source: Carried = { kind: "place", id: place.id, label: place.name };
           return (
             <li key={place.id} data-status={state} data-locked={lock || undefined} data-context={(filtering && !matched.has(place.id)) || undefined} aria-current={place.id === selectedId}

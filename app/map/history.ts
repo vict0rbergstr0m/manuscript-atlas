@@ -42,6 +42,8 @@ export function useMapHistory(key: string) {
   const current = () => store.key === key ? store.history : emptyHistory;
   return {
     history,
+    /** The history as it is now, for what runs after a wait. */
+    now: current,
     push: useCallback((entry: Entry) => set(key, record(current(), entry)), [key]), // eslint-disable-line react-hooks/exhaustive-deps -- reads the store
     undone: useCallback(() => set(key, undone(current())), [key]), // eslint-disable-line react-hooks/exhaustive-deps
     redone: useCallback(() => set(key, redone(current())), [key]), // eslint-disable-line react-hooks/exhaustive-deps
