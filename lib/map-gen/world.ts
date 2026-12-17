@@ -18,6 +18,7 @@ import { bendOutline, isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId
 import { densityExamples, isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
 import { groundKey, reliefOf, sampleRelief } from "./relief-grid";
+import { inkCoast, inkRivers, lakeAt, ripplesOf, shoreAt, shoreOf } from "./shore";
 
 export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
@@ -27,6 +28,8 @@ export const icons: Record<string, string> = {
 };
 /** A settlement grows to hold what is placed inside it, to at most this many times the area its population needs, in this many steps. */
 export const GROWTH_CAP = 3, GROWTH_STEPS = 5;
+/** Waves stand further than this from the shore (px: past the ripples) and no nearer than the second to one another. */
+const WAVE_OFFSHORE = 36, WAVE_APART = 44;
 const waterPlace = (place: Placed) => place.type === "sea" || place.type === "lake";
 
 /** Everything buildCity needs from the world pass, besides the plain output. */
@@ -410,17 +413,29 @@ function solve(input: MapInput): Solved {
     for (const s of drawn) if (footprints.has(s.id) ? footprints.get(s.id)!.has(x, y) : s.blobs.some((b, k) => Math.hypot(x - b.x, y - b.y) < (k ? Math.max(22, b.r) : 22))) { blocked[i] = 1; break; }
     if (!blocked[i]) for (const [id] of hullList) if (lay.regions.get(id)!.has(x, y)) { blocked[i] = 1; break; }
   }
+  // The coast and the ground sampled on a grid, with the distance to the shore: the waves keep to deep water and the ink follows the coast.
+  const segs = coastSegs(mesh, water), coast = coastLines(chain(segs));
+  const grid = reliefOf(ground, () => sampleRelief(mesh, { e, fw, mw, water, coast: segs }, W, H, groundKey(ground, W, H), S));
   const gl: [number, number, string, number][] = [];
+  const waves: Pt[] = [];
   let treeline = 0;
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i], h = hash2(i, 3, S);
-    if (water[i]) { if (e[i] < -0.4 && h < 0.05) gl.push([x, y, "g-wave", 1]); continue; }
+    if (water[i]) {
+      // A few small waves, of three kinds, in open water only: past the ripples, and never in a lake. No two stand close.
+      if (h < 0.09 && shoreAt(grid, x, y) > WAVE_OFFSHORE && !lakeAt(grid, x, y) && !waves.some((w) => Math.hypot(w[0] - x, w[1] - y) < WAVE_APART)) {
+        waves.push([x, y]);
+        gl.push([x + (hash2(i, 7, S) - 0.5) * 8, y + (hash2(i, 8, S) - 0.5) * 8, `g-wave${1 + Math.floor(hash2(i, 9, S) * 3)}`, 0.85 + hash2(i, 10, S) * 0.4]);
+      }
+      continue;
+    }
     if (blocked[i]) continue;
     if (e[i] > 0.68 && fw[i] > 0.28) treeline++;
     if (e[i] > 0.68) continue;
     if (fw[i] > 0.28) continue;
     if (e[i] > 0.5) continue;
-    if (mw[i] > 0.3 && h < 0.6) gl.push([x, y, "g-tuft", 1]);
+    // Marsh: tufts of reeds, and little pools of water, scattered a little off their cell's middle.
+    if (mw[i] > 0.3 && h < 0.7) gl.push([x + (hash2(i, 11, S) - 0.5) * 9, y + (hash2(i, 12, S) - 0.5) * 9, h < 0.3 ? "g-reed" : "g-bog", 0.85 + hash2(i, 13, S) * 0.35]);
   }
   const mountains = terr.filter((p) => p.type === "mountains");
   for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => p.blobs.some((a) => q.blobs.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)))) rule(`${p.name} thins out where the ground climbs past the tree line.`);
@@ -524,7 +539,8 @@ function solve(input: MapInput): Solved {
     labels.push({ id: p.id, text: p.name, x: f1(p.x), y: f1(p.y + (p.type === "district" ? 3 : 17)), ...(p.type === "district" ? { kind: "district", size: DISTRICT_MIN } : { kind: "inner", at: [p.x, p.y] as Pt }), ...(orphan ? { warn: true } : {}) });
   }
 
-  const coast = coastLines(chain(coastSegs(mesh, water)));
+  const rivered = rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 }));
+  const shore = shoreOf(grid, () => ({ key: grid.key, ripples: ripplesOf(grid, S), coast: inkCoast(coast, grid, S), rivers: inkRivers(rivered, grid, S) }));
   const idx = (f: (i: number) => boolean) => cellsPath(mesh, cellsWhere(n, f));
   const world: World = {
     width: W, height: H,
@@ -535,10 +551,10 @@ function solve(input: MapInput): Solved {
       marsh: idx((i) => !water[i] && mw[i] > 0.3),
       water: idx((i) => !!water[i]),
     },
-    relief: reliefOf(ground, () => sampleRelief(mesh, { e, fw, mw }, W, H, groundKey(ground, W, H), S)),
-    coast,
+    relief: grid,
+    coast, shore,
     ridges: relief.spines,
-    rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),
+    rivers: rivered,
     roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
     markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,

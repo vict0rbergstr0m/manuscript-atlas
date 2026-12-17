@@ -2,7 +2,9 @@ import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import type { Glyph, World } from "../../lib/map-gen";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
+import { InkCoastline, InkRivers, Ripples } from "./shore-ink";
 import { usePaintedBase } from "./painted-base";
+import "./water-sprites";
 import { useSoftLayers, type SoftImage } from "./soft-layers";
 
 /** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */
@@ -12,10 +14,12 @@ const Soft = ({ image }: { image: SoftImage | null | undefined }) =>
 /** What the world is drawn with, under its houses and glyphs. It does not change while the view zooms or something is dragged, so it is not drawn again. */
 const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: World; borders: boolean; painted: boolean }) {
   const base = usePaintedBase(world, painted), soft = useSoftLayers(world, !painted);
-  const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
+  const coast = painted ? "" : world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
     <>
       {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
+      {/* The sea's flat colour; in the painted base the depth glazes are over it. */}
+      {painted && <path className="water" d={world.areas.water} />}
       {painted
         ? base && <image href={base.href} x={0} y={0} width={base.width} height={base.height} preserveAspectRatio="none" />
         : soft === null
@@ -31,11 +35,17 @@ const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: 
         <path className="fr" d={world.areas.forest} />
         <path className="mt" d={world.areas.marsh} />
       </>}
-      <path className="water" d={world.areas.water} />
-      <path className="sh1" d={coast} />
-      <path className="sh2" d={coast} />
-      {world.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
-      <path className="coast" d={coast} />
+      {painted ? <>
+        <Ripples shore={world.shore} />
+        <InkRivers shore={world.shore} />
+        <InkCoastline shore={world.shore} />
+      </> : <>
+        <path className="water" d={world.areas.water} />
+        <path className="sh1" d={coast} />
+        <path className="sh2" d={coast} />
+        {world.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
+        <path className="coast" d={coast} />
+      </>}
       {world.roads.map(({ points, junctionIndex }, index) => <path key={index} className="road" d={curve.road(points, junctionIndex)} />)}
       {borders && world.borders.map(({ points, kind }, index) => <path key={index} className="bd" data-kind={kind} d={curve.open(points)} />)}
       <Bridges bridges={world.bridges} />

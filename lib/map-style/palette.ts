@@ -6,8 +6,11 @@
 export const palette = {
   paper: { base: "#efe6d2", ground: "#e8dbbd", light: "#fbf3dc" },
   ink: { base: "#3b2f23", umber: "#5a4532", bark: "#5a4a38" },
-  sea: { water: "#a9c4c4", lake: "#b4cdc5", shallowOuter: "#7fa2a4", shallowInner: "#6f9597", wave: "#5c878c" },
-  river: { base: "#4d7d89" },
+  /** The sea is `water` with glazes over it (the painted base): `shallow` teal near the coast, `deep` slate far out, a lake's `lakeRim` at its shore and `lakeHeart` lightening its middle. `ripple` is the ink of the ripple lines, the stipple in the shallows and the small waves. `shallowOuter` and `shallowInner` are the old halos along the coast, kept for a city sheet. */
+  sea: { water: "#a9c4c4", lake: "#b4cdc5", shallow: "#79bdb0", deep: "#5b7d92", lakeRim: "#6f9d98", lakeHeart: "#e4f0e6", ripple: "#365f68", shallowOuter: "#7fa2a4", shallowInner: "#6f9597", wave: "#5c878c" },
+  /** The pale rim of beach or rock just inside the inked coast. */
+  coast: { rim: "#f7f0dc" },
+  river: { base: "#4d7d89", bank: "#38595f" },
   road: { base: "#7a5634" },
   forest: {
     light: "#7c9a5a", dark: "#4f6d38", heart: "#4f6d38", tuft: "#55734f",
@@ -16,7 +19,8 @@ export const palette = {
     c1: { lit: "#74935a", shade: "#4f6c3a" }, c2: { lit: "#6c8c52", shade: "#4a6837" }, shrub: { lit: "#93b068", shade: "#6f8d49" },
   },
   rock: { lit: "#efe6d2", shadow: "#3b2f23" },
-  marsh: { base: "#7f9c78" },
+  /** `water` is the ink of a marsh's little pools and `reed` of its tufts. */
+  marsh: { base: "#7f9c78", water: "#5a8590", reed: "#56734f" },
   /** The painted base (app/map/painted-base.ts): shade and light of the hills, a faint tint by height, and the watercolour washes of forest and marsh with the darker pigment that pools at their edge. */
   relief: { shadow: "#6a4a2c", light: "#fff3d2" },
   tint: { low: "#a9b77a", high: "#b98f55", peak: "#f4ecd6" },

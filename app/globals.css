@@ -604,6 +604,17 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .sh1 { fill: none; stroke: var(--map-sea-shallow-outer); stroke-width: 12; opacity: .22; stroke-linejoin: round; stroke-linecap: round; }
 .atlas-sheet .sh2 { fill: none; stroke: var(--map-sea-shallow-inner); stroke-width: 5; opacity: .3; stroke-linejoin: round; stroke-linecap: round; }
 .atlas-sheet .coast { fill: none; stroke: var(--map-ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+/* The painted water: ripples fainter and thinner the further out, a river as a ribbon with fine banks, the coast with a pale rim and more weight where it faces away from the light. */
+.atlas-sheet .rip { fill: none; stroke: var(--map-sea-ripple); stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .rip-0 { stroke-width: 1.2; opacity: .85; }
+.atlas-sheet .rip-1 { stroke-width: 1.05; opacity: .72; }
+.atlas-sheet .rip-2 { stroke-width: .9; opacity: .6; stroke-dasharray: 34 5; }
+.atlas-sheet .rip-3 { stroke-width: .75; opacity: .48; stroke-dasharray: 20 6 7 6; }
+.atlas-sheet .rip-4 { stroke-width: .6; opacity: .38; stroke-dasharray: 12 8; }
+.atlas-sheet .rv-fill { fill: var(--map-river); stroke: var(--map-river); stroke-width: .4; stroke-linejoin: round; }
+.atlas-sheet .rv-bank { fill: none; stroke: var(--map-river-bank); stroke-width: .6; opacity: .75; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .coast-rim { fill: none; stroke: var(--map-coast-rim); stroke-width: 3.4; opacity: .7; stroke-linejoin: round; stroke-linecap: round; }
+.atlas-sheet .coast-shade { fill: var(--map-ink); stroke: none; }
 .atlas-sheet .river { fill: none; stroke: var(--map-river); stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .road { fill: none; stroke: var(--map-road); stroke-width: 1.7; stroke-dasharray: 6 3.5; stroke-linecap: round; }
 .atlas-sheet .bridge { stroke: var(--map-ink); stroke-width: 1.4; stroke-linecap: round; }

@@ -48,7 +48,13 @@ export function fieldOutline(f: Float32Array, cols: number, rows: number, x0: nu
   return best;
 }
 
+/** Every closed zero contour of a regular signed field; positive values are inside. */
 export function fieldContours(f: Float32Array, cols: number, rows: number, x0: number, y0: number, step: number): Pt[][] {
+  return fieldLines(f, cols, rows, x0, y0, step).filter((line) => line.closed).map((line) => line.pts.slice(0, -1));
+}
+
+/** Every zero contour of a regular signed field, closed or running off its edge (a closed one repeats its first point at the end). */
+export function fieldLines(f: Float32Array, cols: number, rows: number, x0: number, y0: number, step: number): { pts: Pt[]; closed: boolean }[] {
   const at = (i: number, j: number): Pt => [x0 + i * step, y0 + j * step];
   // The crossing on the edge between two corners, the same point whichever cell asks.
   const cross = (i0: number, j0: number, i1: number, j1: number): Pt => {
@@ -58,16 +64,16 @@ export function fieldContours(f: Float32Array, cols: number, rows: number, x0: n
   };
   const segs: [Pt, Pt][] = [];
   for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
-    const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] as const, inside = c.map(([a, b]) => f[b * cols + a] > 0);
+    const k = j * cols + i, a = f[k] > 0, b = f[k + 1] > 0, c = f[k + cols + 1] > 0, d = f[k + cols] > 0;
+    // Most cells lie wholly in or out of the field.
+    if (a === b && b === c && c === d) continue;
     const edges: Pt[] = [];
-    for (let k = 0; k < 4; k++) { const a = c[k], b = c[(k + 1) % 4]; if (inside[k] !== inside[(k + 1) % 4]) edges.push(cross(a[0], a[1], b[0], b[1])); }
+    if (a !== b) edges.push(cross(i, j, i + 1, j));
+    if (b !== c) edges.push(cross(i + 1, j, i + 1, j + 1));
+    if (c !== d) edges.push(cross(i + 1, j + 1, i, j + 1));
+    if (d !== a) edges.push(cross(i, j + 1, i, j));
     if (edges.length === 2) segs.push([edges[0], edges[1]]);
     else if (edges.length === 4) { segs.push([edges[0], edges[1]], [edges[2], edges[3]]); }
   }
-  const loops: Pt[][] = [];
-  for (const line of chain(segs)) {
-    if (!line.closed) continue;
-    loops.push(line.pts.slice(0, -1));
-  }
-  return loops;
+  return chain(segs);
 }

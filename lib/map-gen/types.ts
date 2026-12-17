@@ -5,6 +5,7 @@ import type { LandmarkType, PlaceType } from "../schema/place-types";
 import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 import type { ReliefGrid } from "./relief-grid";
+import type { Shore } from "./shore";
 
 export type { Pt };
 
@@ -59,6 +60,8 @@ export type World = {
   ridges: Pt[][];
   coast: Coast[];
   rivers: Line[];
+  /** The water as it is inked: ripples, the hand-drawn coast and the rivers as ribbons; same object while the ground is unchanged. */
+  shore: Shore;
   /** `roadId` is the ID of the road the author drew, for roads that came from one. */
   roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string; junctionIndex?: number }[];
   bridges: Spot[];

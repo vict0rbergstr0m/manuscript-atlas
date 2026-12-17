@@ -1,11 +1,13 @@
 import { vnoise } from "../map-gen/noise";
 import type { ReliefGrid } from "../map-gen/relief-grid";
 import { palette } from "./palette";
+import { SHORE_RANGE } from "../map-gen/shore";
 import { hillShade, smooth } from "./shade";
 
 /**
  * The painted base of a world, as pixels: hill shading, a faint tint by height, then the watercolour washes of forest and marsh and a granulation
- * over them. Ink and wash: every colour is a thin glaze over the paper, so the pixels are mostly transparent and the paper shows through. Pure
+ * over them. The water is painted too, by its distance from the shore: teal in the shallows with a faint stipple, slate far out, and a lake darker at
+ * its shore and lighter in the middle. Ink and wash: every colour is a thin glaze over the paper, so the pixels are mostly transparent and the paper shows through. Pure
  * and seeded by the ground's own seed, so it is the same on every load.
  */
 export type Pixels = { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> };
@@ -62,10 +64,28 @@ function bilinear(grid: ArrayLike<number>, cols: number, rows: number, gx: numbe
 /** How strong each glaze is, at most (alpha of its colour over the paper). */
 const GLAZE = { shadow: 0.6, light: 0.4, tintLow: 0.13, tintHigh: 0.17, tintPeak: 0.24, forest: 0.4, forestHeart: 0.3, forestPool: 0.26, marsh: 0.36, marshPool: 0.22 };
 
+/** The glazes of water, by distance from the shore at a quarter px: premultiplied colour and alpha for the sea and for a lake, and how thickly the shallows are stippled. */
+const RAMP = 4;
+function waterRamps() {
+  const size = SHORE_RANGE * RAMP + 1, sea = new Float32Array(size * 4), lake = new Float32Array(size * 4), stipple = new Float32Array(size);
+  const k = { shallow: rgb(palette.sea.shallow), deep: rgb(palette.sea.deep), rim: rgb(palette.sea.lakeRim), heart: rgb(palette.sea.lakeHeart) };
+  for (let i = 0; i < size; i++) {
+    const d = i / RAMP, fade = smooth(0, 1.2, d);
+    for (const [out, glazes] of [[sea, [[k.shallow, 0.5 * (1 - smooth(0, 30, d))], [k.deep, 0.5 * smooth(16, SHORE_RANGE, d)]]], [lake, [[k.rim, 0.4 * (1 - smooth(0, 16, d))], [k.heart, 0.26 * smooth(8, 26, d)]]]] as const) {
+      let R = 0, G = 0, B = 0, A = 0;
+      for (const [c, a] of glazes) { const alpha = a * fade; R = c[0] * alpha + R * (1 - alpha); G = c[1] * alpha + G * (1 - alpha); B = c[2] * alpha + B * (1 - alpha); A = alpha + A * (1 - alpha); }
+      out[i * 4] = R; out[i * 4 + 1] = G; out[i * 4 + 2] = B; out[i * 4 + 3] = A;
+    }
+    stipple[i] = 0.2 * smooth(1, 5, d) * (1 - smooth(11, 26, d));
+  }
+  return { sea, lake, stipple };
+}
+let ramps: ReturnType<typeof waterRamps> | undefined;
+
 export function paintBase(relief: ReliefGrid, width: number, height: number, resolution = BASE_RESOLUTION): Pixels {
   const w = Math.max(1, Math.ceil(width * resolution)), h = Math.max(1, Math.ceil(height * resolution)), data = new Uint8ClampedArray(new ArrayBuffer(w * h * 4));
   const { cols, rows, step, seed } = relief, count = cols * rows, shade = hillShade(relief.e, cols, rows, step);
-  const noise = noiseFields(width, height, seed), grain = grainTile(seed + 7);
+  const noise = noiseFields(width, height, seed), grain = grainTile(seed + 7), water = (ramps ??= waterRamps()), dot = rgb(palette.sea.ripple);
   const C = {
     shadow: rgb(palette.relief.shadow), light: rgb(palette.relief.light), low: rgb(palette.tint.low), high: rgb(palette.tint.high), peak: rgb(palette.tint.peak),
     forest: rgb(palette.wash.forest), forestEdge: rgb(palette.wash.forestEdge), forestHeart: rgb(palette.wash.forestHeart), marsh: rgb(palette.wash.marsh), marshEdge: rgb(palette.wash.marshEdge),
@@ -92,6 +112,7 @@ export function paintBase(relief: ReliefGrid, width: number, height: number, res
     const i = r * cols + c;
     if (relief.forest[i] + relief.forest[i + 1] + relief.forest[i + cols] + relief.forest[i + cols + 1] > 0.02) wet[i] |= 1;
     if (relief.marsh[i] + relief.marsh[i + 1] + relief.marsh[i + cols] + relief.marsh[i + cols + 1] > 0.02) wet[i] |= 2;
+    if (Math.max(relief.shore[i], relief.shore[i + 1], relief.shore[i + cols], relief.shore[i + cols + 1]) > 0) wet[i] |= 4;
   }
 
   for (let py = 0; py < h; py++) {
@@ -127,6 +148,20 @@ export function paintBase(relief: ReliefGrid, width: number, height: number, res
               R = k[0] * alpha + R * (1 - alpha); G = k[1] * alpha + G * (1 - alpha); B = k[2] * alpha + B * (1 - alpha); A = alpha + A * (1 - alpha);
             }
           }
+        }
+      }
+      if (flags & 4) {
+        // 4. The water under all that: by distance from the shore, from the grid's four corners. Land over it is laid on top, so the shore stays clean.
+        const sh = relief.shore, d = sh[i00] * w00 + sh[i10] * w10 + sh[i01] * w01 + sh[i11] * w11;
+        if (d > 0) {
+          const lake = relief.lake[i00] === 1, ramp = lake ? water.lake : water.sea, at = Math.min(SHORE_RANGE * RAMP, (d * RAMP + 0.5) | 0), o4 = at * 4;
+          let wr = ramp[o4], wg = ramp[o4 + 1], wb = ramp[o4 + 2], wa = ramp[o4 + 3];
+          const chance = lake ? 0 : water.stipple[at];
+          if (chance > 0 && (grain[((py & (TILE - 1)) << 7) | (px & (TILE - 1))] + 1) * 0.5 < chance) {
+            // A speck of ink in the shallows.
+            wr = dot[0] * 0.45 + wr * 0.55; wg = dot[1] * 0.45 + wg * 0.55; wb = dot[2] * 0.45 + wb * 0.55; wa = 0.45 + wa * 0.55;
+          }
+          R += wr * (1 - A); G += wg * (1 - A); B += wb * (1 - A); A += wa * (1 - A);
         }
       }
       if (A <= 0.002) continue;

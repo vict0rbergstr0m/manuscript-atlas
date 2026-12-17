@@ -7,6 +7,10 @@ const line: Pt[] = [[0, 0], [30, 10], [60, 0], [100, 25]];
 const length = (points: Pt[]) => points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
 
 describe("resample", () => {
+  it("does not skip a point that falls exactly on a vertex", () => {
+    const out = resample([[0, 0], [1, 0], [3, 0], [5, 0], [7, 0], [9, 0], [11, 0], [13, 0]], 4.5);
+    expect(out.map(([x]) => x)).toEqual([0, 4.5, 9, 13]);
+  });
   it("keeps the ends and spaces the points evenly", () => {
     const out = resample(line, 5);
     expect(out[0]).toEqual(line[0]);

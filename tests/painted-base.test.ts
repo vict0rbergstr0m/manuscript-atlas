@@ -58,9 +58,14 @@ describe("paintBase", () => {
     expect([a.width, a.height]).toEqual([1000, 700]);
     expect(Buffer.compare(new Uint8Array(a.data.buffer), new Uint8Array(b.data.buffer))).toBe(0);
   });
-  it("leaves the sea clear and washes the forest green", () => {
+  it("glazes the sea by its depth and washes the forest green", () => {
     const px = (x: number, y: number) => Array.from(a.data.slice((y * a.width + x) * 4, (y * a.width + x) * 4 + 4));
-    expect(px(30, 360)[3]).toBe(0);
+    // Far out the water is slate (blue over red), a stretch of the shallows is lighter and greener, and the glaze is a thin one.
+    const deep = px(30, 360), shallow = world.relief.shore[Math.round(360 / 4) * world.relief.cols + Math.round(250 / 4)] > 0 ? px(250, 360) : deep;
+    expect(deep[3]).toBeGreaterThan(40);
+    expect(deep[3]).toBeLessThan(200);
+    expect(deep[2]).toBeGreaterThan(deep[0]);
+    expect(shallow[1]).toBeGreaterThan(shallow[0]);
     const [r, g, bl, alpha] = px(440, 385);
     expect(alpha).toBeGreaterThan(40);
     expect(g).toBeGreaterThan(r);
