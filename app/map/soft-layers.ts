@@ -61,9 +61,10 @@ export type SoftImage = { href: string; x: number; y: number; width: number; hei
  * The pictures of a world's soft layers: undefined until they are made, null where this browser cannot blur a canvas (the layers then keep the
  * filter); `shade` and `heart` are null for a layer with nothing in it. Made once per world, and the old ones freed.
  */
-export function useSoftLayers(world: World): { shade: SoftImage | null; heart: SoftImage | null } | null | undefined {
+export function useSoftLayers(world: World, enabled = true): { shade: SoftImage | null; heart: SoftImage | null } | null | undefined {
   const [made, setMade] = useState<{ world: World; layers: { shade: SoftImage | null; heart: SoftImage | null } | null }>();
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     const urls: string[] = [];
     const { shade, heart } = softShapes(world), { width, height } = world;
@@ -75,6 +76,6 @@ export function useSoftLayers(world: World): { shade: SoftImage | null; heart: S
       else urls.forEach((href) => URL.revokeObjectURL(href));
     });
     return () => { live = false; urls.forEach((href) => URL.revokeObjectURL(href)); };
-  }, [world]);
-  return made?.world === world ? made.layers : undefined;
+  }, [world, enabled]);
+  return enabled && made?.world === world ? made.layers : undefined;
 }

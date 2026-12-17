@@ -85,18 +85,19 @@ function Scene({ title, width, height, children }: { title: string; width: numbe
 }
 
 export function MapLab() {
-  const [grey, setGrey] = useState(false);
+  const [grey, setGrey] = useState(false), [painted, setPainted] = useState(true);
   const coast = useMemo(buildCoast, []), country = useMemo(buildCountry, []), city = useMemo(buildWalledCity, []);
   return (
     <main style={{ padding: "1rem 1.5rem", filter: grey ? "grayscale(1)" : undefined }}>
       <MapDefs />
       <h1 style={{ margin: "0 0 .5rem" }}>Map lab</h1>
       <label style={{ display: "block", marginBottom: "1rem" }}><input type="checkbox" checked={grey} onChange={(event) => setGrey(event.target.checked)} /> Greyscale, to check the value structure</label>
+      <label style={{ display: "block", marginBottom: "1rem" }}><input type="checkbox" checked={painted} onChange={(event) => setPainted(event.target.checked)} /> Painted base and stained paper (off: the look before them)</label>
       <Section title="Palette"><Swatches /></Section>
       <Section title="Glyphs, at 1x and 3x"><Glyphs /></Section>
-      <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
-      <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} pixelScale={SCENE_WIDTH / country.width} /></Scene>
-      <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} pixelScale={SCENE_WIDTH / city.width} /></Scene>
+      <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} painted={painted} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
+      <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} painted={painted} pixelScale={SCENE_WIDTH / country.width} /></Scene>
+      <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} painted={painted} pixelScale={SCENE_WIDTH / city.width} /></Scene>
     </main>
   );
 }

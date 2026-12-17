@@ -137,17 +137,19 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
 });
 
 /** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, borders = true, view, pixelScale, children, ...rest }: {
+export function GeneratedCity({ city, borders = true, painted = true, view, pixelScale, children, ...rest }: {
   city: CityMap; children?: ReactNode;
   /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
   view?: View; pixelScale?: number;
   /** Draw the districts' tints and borders. */
   borders?: boolean;
+  /** The stained paper; off, the sheet is plain (the lab's before and after). */
+  painted?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   const layers = useMemo(() => [city.glyphs], [city]);
   return (
     <>
-      <Sheet width={city.width} height={city.height} {...rest}><CityBase city={city} borders={borders} /></Sheet>
+      <Sheet width={city.width} height={city.height} plain={!painted} {...rest}><CityBase city={city} borders={borders} /></Sheet>
       <GlyphCanvas layers={layers} width={city.width} height={city.height} view={view} pixelScale={pixelScale} />
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
         <CityTop city={city} />

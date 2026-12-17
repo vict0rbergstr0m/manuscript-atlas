@@ -10,3 +10,4 @@ export { featureInput } from "./features";
 export { sheetHeight } from "./geometry";
 export { defaultReach, terrainTypes, settlementTypes, type Area } from "./layout";
 export type * from "./types";
+export { sampleRelief, type ReliefGrid } from "./relief-grid";

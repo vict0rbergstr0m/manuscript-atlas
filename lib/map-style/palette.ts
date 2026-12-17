@@ -17,6 +17,12 @@ export const palette = {
   },
   rock: { lit: "#efe6d2", shadow: "#3b2f23" },
   marsh: { base: "#7f9c78" },
+  /** The painted base (app/map/painted-base.ts): shade and light of the hills, a faint tint by height, and the watercolour washes of forest and marsh with the darker pigment that pools at their edge. */
+  relief: { shadow: "#6a4a2c", light: "#fff3d2" },
+  tint: { low: "#a9b77a", high: "#b98f55", peak: "#f4ecd6" },
+  wash: { forest: "#7a9a52", forestEdge: "#42602f", forestHeart: "#3f5c2e", marsh: "#8aa08c", marshEdge: "#566e63" },
+  /** The paper's own marks: the stains that blotch it and the darker edge of the sheet. */
+  stain: { base: "#b79763", vignette: "#6b4a28" },
   /** The ploughed fields round a city, three patterns. */
   field: { a: { fill: "#e4d6b2", line: "#bfa877" }, b: { fill: "#dfd3a8", line: "#b49f6c" }, c: { fill: "#e6dcbc", line: "#c3b083" } },
   roof: { dark: "#9a7455", light: "#c0a27c" },

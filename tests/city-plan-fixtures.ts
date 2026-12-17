@@ -25,7 +25,8 @@ export const townInput = (seed: number): MapInput => ({ seed, widthKm: 400, plac
 /** A short digest of a map, to tell whether it changed. */
 export const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 /** A map without its district tints (drawn from the same cells but not part of the plan) and its labels, which are placed by where the ground is widest and so change with how names are laid out, not with the map. */
-export const unlabelled = <T extends { labels: unknown }>({ labels: _labels, districts: _districts, ...rest }: T & { districts?: unknown }) => rest;
+/** The world's sampled ground (`relief`) is painted from, not drawn, so it is left out too. */
+export const unlabelled = <T extends { labels: unknown }>({ labels: _labels, districts: _districts, relief: _relief, ...rest }: T & { districts?: unknown; relief?: unknown }) => rest;
 export const baselineInputs: [string, MapInput, string][] = [
   ["vell", sample(), "vell"], ["harrowgate", sample(), "harrowgate"], ["saltreach", sample(), "saltreach"], ["highwatch", sample(), "highwatch"],
   ["collis3", townInput(3), "city"], ["collis5", townInput(5), "city"],

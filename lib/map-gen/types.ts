@@ -4,6 +4,7 @@ import type { Tint } from "../schema/tints";
 import type { LandmarkType, PlaceType } from "../schema/place-types";
 import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
+import type { ReliefGrid } from "./relief-grid";
 
 export type { Pt };
 
@@ -52,6 +53,8 @@ export type World = {
   settlements: Record<string, SettlementInfo>;
   /** `shade`: cells in the shadow side (dark) and the lit side (light) of the ground, more strongly with each entry. */
   areas: { shade: { dark: string[]; light: string[] }; forest: string; forestHeart: string; marsh: string; water: string };
+  /** The ground sampled onto a grid (height, forest and marsh weight), for the painted base; same object while the ground is unchanged. */
+  relief: ReliefGrid;
   /** The ridge line of each range, under its peaks. */
   ridges: Pt[][];
   coast: Coast[];

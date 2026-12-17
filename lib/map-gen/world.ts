@@ -17,6 +17,7 @@ import { cachedFootprint, type SettlementFootprint } from "./settlement";
 import { bendOutline, isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
 import { densityExamples, isSizedSettlement, settlementSize } from "../schema/settlement";
 import type { Glyph, Label, LogEntry, MapInput, Marker, Spot, World } from "./types";
+import { groundKey, reliefOf, sampleRelief } from "./relief-grid";
 
 export const icons: Record<string, string> = {
   city: "g-keep", town: "g-town", village: "g-village", port: "g-anchor", castle: "g-castle",
@@ -534,6 +535,7 @@ function solve(input: MapInput): Solved {
       marsh: idx((i) => !water[i] && mw[i] > 0.3),
       water: idx((i) => !!water[i]),
     },
+    relief: reliefOf(ground, () => sampleRelief(mesh, { e, fw, mw }, W, H, groundKey(ground, W, H), S)),
     coast,
     ridges: relief.spines,
     rivers: rivers.map((r) => ({ points: r.pts.map(round1), width: Math.round(r.w * 100) / 100 })),

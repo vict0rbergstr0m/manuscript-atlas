@@ -2,6 +2,7 @@ import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import type { Glyph, World } from "../../lib/map-gen";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
+import { usePaintedBase } from "./painted-base";
 import { useSoftLayers, type SoftImage } from "./soft-layers";
 
 /** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */
@@ -9,23 +10,27 @@ const Soft = ({ image }: { image: SoftImage | null | undefined }) =>
   image ? <image href={image.href} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="none" /> : null;
 
 /** What the world is drawn with, under its houses and glyphs. It does not change while the view zooms or something is dragged, so it is not drawn again. */
-const WorldBase = memo(function WorldBase({ world, borders }: { world: World; borders: boolean }) {
-  const soft = useSoftLayers(world);
+const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: World; borders: boolean; painted: boolean }) {
+  const base = usePaintedBase(world, painted), soft = useSoftLayers(world, !painted);
   const coast = world.coast.map(({ points, closed }) => (closed ? curve.closed : curve.open)(points)).join("");
   return (
     <>
       {borders && world.territories.map(({ id, kind, d, color }) => <path key={id} className="tint" data-kind={kind} fill={color} d={d} />)}
-      {soft === null
-        ? <g filter="url(#map-soft)">
-          {world.areas.shade.dark.map((d, index) => <path key={index} className="sd" d={d} />)}
-          {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
-        </g>
-        : <Soft image={soft?.shade} />}
+      {painted
+        ? base && <image href={base.href} x={0} y={0} width={base.width} height={base.height} preserveAspectRatio="none" />
+        : soft === null
+          ? <g filter="url(#map-soft)">
+            {world.areas.shade.dark.map((d, index) => <path key={index} className="sd" d={d} />)}
+            {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
+          </g>
+          : <Soft image={soft?.shade} />}
       {world.ridges.map((points, index) => <path key={index} className="rg" d={curve.basis(points)} />)}
-      <path className="ft" d={world.areas.forest} />
-      {soft === null ? <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" /> : <Soft image={soft?.heart} />}
-      <path className="fr" d={world.areas.forest} />
-      <path className="mt" d={world.areas.marsh} />
+      {!painted && <>
+        <path className="ft" d={world.areas.forest} />
+        {soft === null ? <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" /> : <Soft image={soft?.heart} />}
+        <path className="fr" d={world.areas.forest} />
+        <path className="mt" d={world.areas.marsh} />
+      </>}
       <path className="water" d={world.areas.water} />
       <path className="sh1" d={coast} />
       <path className="sh2" d={coast} />
@@ -57,18 +62,20 @@ const WorldTop = memo(function WorldTop({ world, borders }: { world: World; bord
 });
 
 /** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
-export function GeneratedMap({ world, borders = true, view, pixelScale, children, ...rest }: {
+export function GeneratedMap({ world, borders = true, painted = true, view, pixelScale, children, ...rest }: {
   world: World; children?: ReactNode;
   /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
   view?: View; pixelScale?: number;
   /** Draw the realms' tints and borders. */
   borders?: boolean;
+  /** The painted base and the stained paper; off, the sheet is drawn as before them (the lab's before and after). */
+  painted?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   // The houses are glyphs of g-house, under the rest.
   const layers = useMemo<Glyph[][]>(() => [world.houses.map(({ x, y, angle, scale = 1 }): Glyph => ({ x, y, angle, scale, icon: "g-house" })), world.glyphs], [world]);
   return (
     <>
-      <Sheet width={world.width} height={world.height} {...rest}><WorldBase world={world} borders={borders} /></Sheet>
+      <Sheet width={world.width} height={world.height} plain={!painted} {...rest}><WorldBase world={world} borders={borders} painted={painted} /></Sheet>
       <GlyphCanvas layers={layers} width={world.width} height={world.height} view={view} pixelScale={pixelScale} />
       <Sheet width={world.width} height={world.height} paper={false} aria-hidden="true">
         <WorldTop world={world} borders={borders} />

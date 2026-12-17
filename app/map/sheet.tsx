@@ -3,6 +3,7 @@ import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import { palette } from "../../lib/map-style";
+import { usePaperImage } from "./grain";
 
 /** The pieces of a drawn sheet, shared by the world map and, later, city maps. */
 
@@ -32,11 +33,13 @@ export function TypeIcon({ type }: { type: PlaceType }) {
   return <svg className="atlas-sheet type-icon" viewBox="-13 -13 26 26" aria-hidden="true"><use href={`#${typeIcons[type]}`} /></svg>;
 }
 
-/** Paper; whatever it holds is clipped to the sheet. The grain is the terrain's background (see `useGrain`). A sheet drawn in several layers (the glyphs between them are a `GlyphCanvas`) has the paper only in its lowest. */
-export function Sheet({ width, height, children, paper = true, ...rest }: { width: number; height: number; paper?: boolean } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
+/** Paper; whatever it holds is clipped to the sheet. The grain is the terrain's background (see `useGrain`); the stains and the darker edge are a picture over it (see `usePaperImage`). A sheet drawn in several layers (the glyphs between them are a `GlyphCanvas`) has the paper only in its lowest. */
+export function Sheet({ width, height, children, paper = true, plain = false, ...rest }: { width: number; height: number; paper?: boolean; /** Without the paper's stains and darker edge. */ plain?: boolean } & Omit<SVGProps<SVGSVGElement>, "width" | "height">) {
+  const stains = usePaperImage(width, height, paper && !plain);
   return (
     <svg className="atlas-sheet" viewBox={`0 0 ${width} ${height}`} {...rest}>
       {paper && <rect width={width} height={height} className="paper" />}
+      {stains && <image href={stains} x={0} y={0} width={width} height={height} preserveAspectRatio="none" />}
       {paper ? <g clipPath="url(#map-clip)">{children}</g> : children}
     </svg>
   );
