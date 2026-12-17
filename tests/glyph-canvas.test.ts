@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileGlyph, inView, IDENTITY, multiply, nearestFirst, parseTransform, tilePixels, tilesAround, tileSpan, tileView, TILE, visibleView, covers, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
+import { bucketIndex, bucketResolution, MAX_SPRITE, reachOf, registeredSprite, registerSprite, SPRITE_STEP, spritePixels, compileGlyph, inView, IDENTITY, multiply, nearestFirst, parseTransform, tilePixels, tilesAround, tileSpan, tileView, TILE, visibleView, covers, type ElementLike, type Matrix } from "../app/map/glyph-canvas";
 
 /** An element tree as a plain object, with the attributes as SVG writes them. */
 const el = (tagName: string, attrs: Record<string, string | number> = {}, ...children: ElementLike[]): ElementLike => ({
@@ -177,5 +177,33 @@ describe("keeping the drawn canvas", () => {
     const zoomed = { ...at, width: 4000, height: 2800 }, drawn = visibleView(zoomed);
     expect(covers(drawn, visibleView({ ...zoomed, x: 200, margin: 0 }))).toBe(true);
     expect(covers(drawn, visibleView({ ...zoomed, x: 1500, margin: 0 }))).toBe(false);
+  });
+});
+
+describe("sprites", () => {
+  it("rounds the resolution up to a step of a quarter octave, never down", () => {
+    for (const r of [0.3, 1, 1.01, 1.2, 1.5, 2, 3.7, 9.99]) {
+      const step = bucketResolution(bucketIndex(r));
+      expect(step).toBeGreaterThanOrEqual(r - 1e-9);
+      expect(step).toBeLessThan(r * SPRITE_STEP + 1e-9);
+    }
+    expect(bucketResolution(bucketIndex(1))).toBeCloseTo(1, 9);
+    expect(bucketIndex(2)).toBe(4);
+    expect(bucketIndex(1.18)).toBe(1);
+    expect(bucketIndex(1.2)).toBe(2);
+  });
+
+  it("sizes a sprite to hold the glyph's reach both ways, at least a pixel", () => {
+    expect(spritePixels(22, 1)).toBe(44);
+    expect(spritePixels(22, 2 ** 0.25)).toBe(Math.ceil(44 * 2 ** 0.25));
+    expect(spritePixels(0, 0)).toBe(1);
+    expect(spritePixels(reachOf(1), 4)).toBeLessThanOrEqual(MAX_SPRITE);
+    expect(spritePixels(reachOf(1), 12)).toBeGreaterThan(MAX_SPRITE);
+  });
+
+  it("knows a registered glyph by its reach", () => {
+    expect(registeredSprite("g-test")).toBeUndefined();
+    registerSprite("g-test", () => {}, 9);
+    expect(registeredSprite("g-test")).toBe(9);
   });
 });

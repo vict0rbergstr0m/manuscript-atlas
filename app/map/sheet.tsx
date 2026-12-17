@@ -2,6 +2,7 @@ import { curveBasis, curveCatmullRom, curveCatmullRomClosed, line } from "d3-sha
 import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
+import { palette } from "../../lib/map-style";
 
 /** The pieces of a drawn sheet, shared by the world map and, later, city maps. */
 
@@ -45,9 +46,9 @@ export function Sheet({ width, height, children, paper = true, ...rest }: { widt
 export function Compass() {
   return (
     <svg className="atlas-sheet map-compass" viewBox="-30 -38 60 68" aria-hidden="true">
-      <circle r="24" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
-      <path d="M0-21L5 0L0 21L-5 0Z" fill="#efe6d2" stroke="#3b2f23" strokeWidth="1" />
-      <path d="M0-21L5 0H-5Z" fill="#b3261e" />
+      <circle r="24" fill={palette.paper.base} stroke={palette.ink.base} strokeWidth="1" />
+      <path d="M0-21L5 0L0 21L-5 0Z" fill={palette.paper.base} stroke={palette.ink.base} strokeWidth="1" />
+      <path d="M0-21L5 0H-5Z" fill={palette.accent.base} />
       <text className="lbl" y="-28" style={{ fontSize: 14 }}>N</text>
     </svg>
   );

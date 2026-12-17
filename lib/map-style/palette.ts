@@ -1,0 +1,63 @@
+/**
+ * Every colour the map sheet is drawn with, named by what it paints. The stylesheet reads them as `--map-*` custom properties (see `paletteVars`),
+ * the glyph defs and the soft layers read them from here directly, because canvas cannot resolve `var()`. A group's `base` is the group's own name
+ * (`paper.base` is `--map-paper`).
+ */
+export const palette = {
+  paper: { base: "#efe6d2", ground: "#e8dbbd", light: "#fbf3dc" },
+  ink: { base: "#3b2f23", umber: "#5a4532", bark: "#5a4a38" },
+  sea: { water: "#a9c4c4", lake: "#b4cdc5", shallowOuter: "#7fa2a4", shallowInner: "#6f9597", wave: "#5c878c" },
+  river: { base: "#4d7d89" },
+  road: { base: "#7a5634" },
+  forest: {
+    light: "#7c9a5a", dark: "#4f6d38", heart: "#4f6d38", tuft: "#55734f",
+    // Each tree: a lit crown and the darker shade on its south-east, the side away from `LIGHT`.
+    b1: { lit: "#8fae62", shade: "#6c8a45" }, b2: { lit: "#9bb86c", shade: "#738f4a" }, b3: { lit: "#86a25e", shade: "#657f40" },
+    c1: { lit: "#74935a", shade: "#4f6c3a" }, c2: { lit: "#6c8c52", shade: "#4a6837" }, shrub: { lit: "#93b068", shade: "#6f8d49" },
+  },
+  rock: { lit: "#efe6d2", shadow: "#3b2f23" },
+  marsh: { base: "#7f9c78" },
+  /** The ploughed fields round a city, three patterns. */
+  field: { a: { fill: "#e4d6b2", line: "#bfa877" }, b: { fill: "#dfd3a8", line: "#b49f6c" }, c: { fill: "#e6dcbc", line: "#c3b083" } },
+  roof: { dark: "#9a7455", light: "#c0a27c" },
+  cobble: { base: "#e6dabb", dot: "#a89468", dotLight: "#bfae86" },
+  turf: { base: "#b5c98c", blade: "#68854a" },
+  house: { wall: "#cbb089", roof: "#a9876a" },
+  land: { base: "#d9d4a3" },
+  gold: { base: "#d8b25a" },
+  banner: { base: "#6f8fa8" },
+  wall: { base: "#e7d9bb", palisade: "#ebdfc4", stone: "#cdbb95", inner: "#d8c9a6" },
+  town: {
+    block: "#c9ad84", garden: "#93ab72", field: "#c2ad80", deck: "#d6c39b", street: "#e3d4b1", streetEdge: "#8a6a46", castle: "#e2d5b3",
+    turfEdge: "#5f7a45", stall: "#c4574c", causeway: "#d9c79f", path: "#e6d8b6", kerb: "#cddcd4",
+  },
+  border: { base: "#5b3f2a" },
+  label: { base: "#2a2119", district: "#5b2b21", terrain: "#4b3d2e", sea: "#2f555c", realm: "#5b3f2a" },
+  /** Selection, handles and warnings: the one red of the sheet, and what goes with it. */
+  accent: { base: "#b3261e", hot: "#8a2118", halo: "#f6e8c4", handle: "#fbf3df", zone: "#2f7d4f" },
+} as const;
+
+/** The sheet's own palette, widened from the literal values so a variant can replace any of them. */
+export type Palette = { [K in keyof typeof palette]: Tree<(typeof palette)[K]> };
+type Tree<T> = T extends string ? string : { -readonly [K in keyof T]: Tree<T[K]> };
+
+/**
+ * The direction light comes FROM, as a unit vector in sheet space (y grows down): the upper left. Every shaded thing on the sheet (hillshade,
+ * the shade side of a tree, hatching on a peak, a drop shadow) must agree with it, or the map reads as lit from two places at once.
+ */
+export const LIGHT: readonly [number, number] = [-Math.SQRT1_2, -Math.SQRT1_2];
+
+const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+/** The palette as CSS custom properties: `--map-` and the path of the colour, kebab-cased, with `base` left out. */
+export function paletteVars(p: Palette = palette): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const walk = (node: object, path: string[]) => {
+    for (const [key, value] of Object.entries(node)) {
+      const next = key === "base" ? path : [...path, kebab(key)];
+      if (typeof value === "string") vars[`--map-${next.join("-")}`] = value;
+      else walk(value, next);
+    }
+  };
+  walk(p, []);
+  return vars;
+}

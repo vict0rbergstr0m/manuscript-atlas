@@ -473,14 +473,14 @@ body:has(.map-page) .site-footer { display: none; }
 }
 .map-scale span {
   position: absolute; left: 50%; bottom: .45rem; translate: -50% 0; white-space: nowrap; font: italic .78rem/1 var(--serif); color: #2a2119;
-  text-shadow: 0 0 3px #efe6d2, 0 0 3px #efe6d2, 0 0 3px #efe6d2;
+  text-shadow: 0 0 3px #efe6d2, 0 0 3px #efe6d2, 0 0 3px var(--map-paper);
 }
 .map-terrain {
   position: absolute;
   transform-origin: 0 0; /* a gesture moves it with a transform from the corner that left and top place */
   isolation: isolate;
   /* The paper, with its grain over it (app/map/grain.ts); the sheet's own paper rect is left clear so the grain shows through to the ink. */
-  background: var(--grain, none) 0 0 / 256px 256px, #efe6d2;
+  background: var(--grain, none) 0 0 / 256px 256px, var(--map-paper);
   box-shadow: 0 0 0 1px #809c91;
 }
 .map-terrain .atlas-sheet .paper { fill: none; }
@@ -598,41 +598,41 @@ body:has(.map-page) .site-footer { display: none; }
 
 /* The sheet: inked paper, drawn by app/map/sheet.tsx. Scoped so its short class names stay out of the rest of the app. */
 .map-defs { position: absolute; pointer-events: none; }
-.atlas-sheet .paper { fill: #efe6d2; }
-.atlas-sheet .water { fill: #a9c4c4; stroke: #a9c4c4; stroke-width: .9; }
-.atlas-sheet .water.lake { fill: #b4cdc5; stroke: #b4cdc5; }
-.atlas-sheet .sh1 { fill: none; stroke: #7fa2a4; stroke-width: 12; opacity: .22; stroke-linejoin: round; stroke-linecap: round; }
-.atlas-sheet .sh2 { fill: none; stroke: #6f9597; stroke-width: 5; opacity: .3; stroke-linejoin: round; stroke-linecap: round; }
-.atlas-sheet .coast { fill: none; stroke: #3b2f23; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-.atlas-sheet .river { fill: none; stroke: #4d7d89; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .road { fill: none; stroke: #7a5634; stroke-width: 1.7; stroke-dasharray: 6 3.5; stroke-linecap: round; }
-.atlas-sheet .bridge { stroke: #3b2f23; stroke-width: 1.4; stroke-linecap: round; }
-.atlas-sheet .wall { fill: #e7d9bb; stroke: #3b2f23; stroke-width: 3.2; stroke-linejoin: round; }
-.atlas-sheet .pal { fill: #ebdfc4; stroke: #3b2f23; stroke-width: 1.4; stroke-dasharray: 3 2; }
-.atlas-sheet .tower { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1.2; }
-.atlas-sheet .ft { fill: #7c9a5a; opacity: .24; }
-.atlas-sheet .fh { fill: #4f6d38; opacity: .16; }
-.atlas-sheet .fr { fill: none; stroke: #4f6d38; stroke-width: 1; opacity: .3; stroke-linejoin: round; }
-.atlas-sheet .mt { fill: #7f9c78; opacity: .22; }
-.atlas-sheet .ht { fill: #5a4532; }
-.atlas-sheet .sd { fill: #5a4532; opacity: .08; }
-.atlas-sheet .sl { fill: #fbf3dc; opacity: .22; }
-.atlas-sheet .rg { fill: none; stroke: #5a4532; stroke-width: 5; opacity: .1; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .paper { fill: var(--map-paper); }
+.atlas-sheet .water { fill: var(--map-sea-water); stroke: var(--map-sea-water); stroke-width: .9; }
+.atlas-sheet .water.lake { fill: var(--map-sea-lake); stroke: var(--map-sea-lake); }
+.atlas-sheet .sh1 { fill: none; stroke: var(--map-sea-shallow-outer); stroke-width: 12; opacity: .22; stroke-linejoin: round; stroke-linecap: round; }
+.atlas-sheet .sh2 { fill: none; stroke: var(--map-sea-shallow-inner); stroke-width: 5; opacity: .3; stroke-linejoin: round; stroke-linecap: round; }
+.atlas-sheet .coast { fill: none; stroke: var(--map-ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.atlas-sheet .river { fill: none; stroke: var(--map-river); stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .road { fill: none; stroke: var(--map-road); stroke-width: 1.7; stroke-dasharray: 6 3.5; stroke-linecap: round; }
+.atlas-sheet .bridge { stroke: var(--map-ink); stroke-width: 1.4; stroke-linecap: round; }
+.atlas-sheet .wall { fill: var(--map-wall); stroke: var(--map-ink); stroke-width: 3.2; stroke-linejoin: round; }
+.atlas-sheet .pal { fill: var(--map-wall-palisade); stroke: var(--map-ink); stroke-width: 1.4; stroke-dasharray: 3 2; }
+.atlas-sheet .tower { fill: var(--map-paper); stroke: var(--map-ink); stroke-width: 1.2; }
+.atlas-sheet .ft { fill: var(--map-forest-light); opacity: .24; }
+.atlas-sheet .fh { fill: var(--map-forest-dark); opacity: .16; }
+.atlas-sheet .fr { fill: none; stroke: var(--map-forest-dark); stroke-width: 1; opacity: .3; stroke-linejoin: round; }
+.atlas-sheet .mt { fill: var(--map-marsh); opacity: .22; }
+.atlas-sheet .ht { fill: var(--map-ink-umber); }
+.atlas-sheet .sd { fill: var(--map-ink-umber); opacity: .08; }
+.atlas-sheet .sl { fill: var(--map-paper-light); opacity: .22; }
+.atlas-sheet .rg { fill: none; stroke: var(--map-ink-umber); stroke-width: 5; opacity: .1; stroke-linecap: round; stroke-linejoin: round; }
 /* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
 /* --lf is the reader's label size, --ks what the layout shrank this label by to make it fit. */
-.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: #2a2119; paint-order: stroke; stroke: #efe6d2; stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: var(--map-label); paint-order: stroke; stroke: var(--map-paper); stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
 .atlas-sheet .city { --fs: 21; }
 .atlas-sheet .set { --fs: 15; text-anchor: start; }
 .atlas-sheet .small { --fs: 12; font-style: italic; }
-.atlas-sheet .dist { font-style: italic; font-variant: small-caps; letter-spacing: .04em; fill: #5b2b21; }
-.atlas-sheet .terr { font-style: italic; letter-spacing: .04em; fill: #4b3d2e; }
-.atlas-sheet .sea { fill: #2f555c; stroke: #a9c4c4; letter-spacing: .32em; font-style: italic; }
-.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: #5b3f2a; fill-opacity: .8; stroke-width: calc(4px * var(--lz, 1)); }
-.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .04em; fill: #5b3f2a; fill-opacity: .7; }
-.atlas-sheet .lbl.warn { fill: #b3261e; }
+.atlas-sheet .dist { font-style: italic; font-variant: small-caps; letter-spacing: .04em; fill: var(--map-label-district); }
+.atlas-sheet .terr { font-style: italic; letter-spacing: .04em; fill: var(--map-label-terrain); }
+.atlas-sheet .sea { fill: var(--map-label-sea); stroke: var(--map-sea-water); letter-spacing: .32em; font-style: italic; }
+.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: var(--map-label-realm); fill-opacity: .8; stroke-width: calc(4px * var(--lz, 1)); }
+.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .04em; fill: var(--map-label-realm); fill-opacity: .7; }
+.atlas-sheet .lbl.warn { fill: var(--map-accent); }
 .atlas-sheet .tint { fill-opacity: .2; stroke: none; }
 .atlas-sheet .tint[data-kind="region"] { fill-opacity: .16; }
-.atlas-sheet .bd { fill: none; stroke: #5b3f2a; stroke-width: 2.4; stroke-dasharray: .1 5; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+.atlas-sheet .bd { fill: none; stroke: var(--map-border); stroke-width: 2.4; stroke-dasharray: .1 5; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 .atlas-sheet .bd[data-kind="region"] { stroke-width: 1.5; opacity: .4; }
 .atlas-sheet .dtint, .atlas-sheet .dline { pointer-events: none; }
 .atlas-sheet .dfill { fill-opacity: .17; stroke: none; }
@@ -641,59 +641,59 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .crown { opacity: .55; pointer-events: none; }
 .atlas-sheet .place-icon { transform: scale(var(--map-icon-scale, 1)); transform-origin: 0 0; }
 .atlas-sheet .crown[data-selected] { opacity: 1; }
-.atlas-sheet .sel { fill: none; stroke: #b3261e; stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
-.atlas-sheet .rad { fill: #b3261e; fill-opacity: .05; stroke: #b3261e; stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
-.atlas-sheet .ground { fill: #e8dbbd; }
-.atlas-sheet .blk { fill: #c9ad84; stroke: #3b2f23; stroke-width: .9; stroke-linejoin: round; }
-.atlas-sheet .lot { fill: none; stroke: #3b2f23; stroke-width: .5; opacity: .55; }
-.atlas-sheet .garden { fill: #93ab72; opacity: .4; }
-.atlas-sheet .fld { stroke: #c2ad80; stroke-width: .7; }
-.atlas-sheet .wquay { fill: none; stroke: #3b2f23; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
-.atlas-sheet .bdeck { fill: #d6c39b; stroke: none; }
-.atlas-sheet .bpara { fill: none; stroke: #3b2f23; stroke-width: 1.6; }
-.atlas-sheet .bpost { fill: none; stroke: #3b2f23; stroke-width: 2.2; stroke-linecap: round; }
-.atlas-sheet .pier { fill: #d6c39b; stroke: #3b2f23; stroke-width: .9; }
-.atlas-sheet .croadE { fill: none; stroke: #8a6a46; stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .croad { fill: none; stroke: #e3d4b1; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cringE { fill: none; stroke: #8a6a46; stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cring { fill: none; stroke: #e3d4b1; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cwall { fill: none; stroke: #3b2f23; stroke-width: 8; stroke-linejoin: round; }
-.atlas-sheet .cwall2 { fill: none; stroke: #cdbb95; stroke-width: 3.5; stroke-linejoin: round; }
-.atlas-sheet .cpal { fill: none; stroke: #5a4532; stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .cpost { fill: none; stroke: #3b2f23; stroke-width: 3.4; stroke-dasharray: 0 6.2; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cpostcap { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1.2; }
-.atlas-sheet .owall { fill: none; stroke: #3b2f23; stroke-width: 4.6; stroke-linejoin: round; }
-.atlas-sheet .owall2 { fill: none; stroke: #cdbb95; stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .iwall { fill: none; stroke: #5a4a38; stroke-width: 4.5; stroke-linejoin: round; }
-.atlas-sheet .iwall2 { fill: none; stroke: #d8c9a6; stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .gate { fill: #e3d4b1; stroke: #3b2f23; stroke-width: 1.4; }
-.atlas-sheet .lm-ground { fill: url(#lm-cobble); stroke: #3b2f23; stroke-width: .8; stroke-opacity: .55; stroke-linejoin: round; }
-.atlas-sheet .lm-castle .lm-ground { fill: #e2d5b3; stroke-opacity: .25; }
-.atlas-sheet .lm-park .lm-ground { fill: url(#lm-turf); stroke: #5f7a45; stroke-opacity: .8; stroke-width: 1.1; }
-.atlas-sheet .lm-b { stroke: #3b2f23; stroke-width: 1; stroke-linejoin: round; }
+.atlas-sheet .sel { fill: none; stroke: var(--map-accent); stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
+.atlas-sheet .rad { fill: var(--map-accent); fill-opacity: .05; stroke: var(--map-accent); stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
+.atlas-sheet .ground { fill: var(--map-paper-ground); }
+.atlas-sheet .blk { fill: var(--map-town-block); stroke: var(--map-ink); stroke-width: .9; stroke-linejoin: round; }
+.atlas-sheet .lot { fill: none; stroke: var(--map-ink); stroke-width: .5; opacity: .55; }
+.atlas-sheet .garden { fill: var(--map-town-garden); opacity: .4; }
+.atlas-sheet .fld { stroke: var(--map-town-field); stroke-width: .7; }
+.atlas-sheet .wquay { fill: none; stroke: var(--map-ink); stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.atlas-sheet .bdeck { fill: var(--map-town-deck); stroke: none; }
+.atlas-sheet .bpara { fill: none; stroke: var(--map-ink); stroke-width: 1.6; }
+.atlas-sheet .bpost { fill: none; stroke: var(--map-ink); stroke-width: 2.2; stroke-linecap: round; }
+.atlas-sheet .pier { fill: var(--map-town-deck); stroke: var(--map-ink); stroke-width: .9; }
+.atlas-sheet .croadE { fill: none; stroke: var(--map-town-street-edge); stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .croad { fill: none; stroke: var(--map-town-street); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cringE { fill: none; stroke: var(--map-town-street-edge); stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cring { fill: none; stroke: var(--map-town-street); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cwall { fill: none; stroke: var(--map-ink); stroke-width: 8; stroke-linejoin: round; }
+.atlas-sheet .cwall2 { fill: none; stroke: var(--map-wall-stone); stroke-width: 3.5; stroke-linejoin: round; }
+.atlas-sheet .cpal { fill: none; stroke: var(--map-ink-umber); stroke-width: 1.8; stroke-linejoin: round; }
+.atlas-sheet .cpost { fill: none; stroke: var(--map-ink); stroke-width: 3.4; stroke-dasharray: 0 6.2; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cpostcap { fill: var(--map-paper); stroke: var(--map-ink); stroke-width: 1.2; }
+.atlas-sheet .owall { fill: none; stroke: var(--map-ink); stroke-width: 4.6; stroke-linejoin: round; }
+.atlas-sheet .owall2 { fill: none; stroke: var(--map-wall-stone); stroke-width: 1.8; stroke-linejoin: round; }
+.atlas-sheet .iwall { fill: none; stroke: var(--map-ink-bark); stroke-width: 4.5; stroke-linejoin: round; }
+.atlas-sheet .iwall2 { fill: none; stroke: var(--map-wall-inner); stroke-width: 1.8; stroke-linejoin: round; }
+.atlas-sheet .gate { fill: var(--map-town-street); stroke: var(--map-ink); stroke-width: 1.4; }
+.atlas-sheet .lm-ground { fill: url(#lm-cobble); stroke: var(--map-ink); stroke-width: .8; stroke-opacity: .55; stroke-linejoin: round; }
+.atlas-sheet .lm-castle .lm-ground { fill: var(--map-town-castle); stroke-opacity: .25; }
+.atlas-sheet .lm-park .lm-ground { fill: url(#lm-turf); stroke: var(--map-town-turf-edge); stroke-opacity: .8; stroke-width: 1.1; }
+.atlas-sheet .lm-b { stroke: var(--map-ink); stroke-width: 1; stroke-linejoin: round; }
 .atlas-sheet .lm-keep { fill: url(#lm-roof-dark); stroke-width: 1.3; }
 .atlas-sheet .lm-hall { fill: url(#lm-roof); }
-.atlas-sheet .lm-stall { fill: #c4574c; stroke-width: .8; }
-.atlas-sheet .lm-gatehouse { fill: #e3d4b1; stroke-width: 1.3; }
-.atlas-sheet .lm-passage { fill: #3b2f23; fill-opacity: .8; stroke: none; }
-.atlas-sheet .lm-pier { fill: #d6c39b; }
-.atlas-sheet .lm-causeway { fill: none; stroke: #d9c79f; stroke-width: 8; }
-.atlas-sheet .lm-quay { fill: none; stroke: #3b2f23; stroke-width: 2.2; stroke-linecap: round; }
-.atlas-sheet .lm-path { fill: none; stroke: #e6d8b6; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .lm-kerb { fill: #cddcd4; stroke: #3b2f23; stroke-width: 1.1; }
-.atlas-sheet .lm-well { fill: #a9c4c4; stroke: #3b2f23; stroke-width: 1; }
-.atlas-sheet .lm-pond { fill: #a9c4c4; stroke: #4d7d89; stroke-width: 1.3; }
+.atlas-sheet .lm-stall { fill: var(--map-town-stall); stroke-width: .8; }
+.atlas-sheet .lm-gatehouse { fill: var(--map-town-street); stroke-width: 1.3; }
+.atlas-sheet .lm-passage { fill: var(--map-ink); fill-opacity: .8; stroke: none; }
+.atlas-sheet .lm-pier { fill: var(--map-town-deck); }
+.atlas-sheet .lm-causeway { fill: none; stroke: var(--map-town-causeway); stroke-width: 8; }
+.atlas-sheet .lm-quay { fill: none; stroke: var(--map-ink); stroke-width: 2.2; stroke-linecap: round; }
+.atlas-sheet .lm-path { fill: none; stroke: var(--map-town-path); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .lm-kerb { fill: var(--map-town-kerb); stroke: var(--map-ink); stroke-width: 1.1; }
+.atlas-sheet .lm-well { fill: var(--map-sea-water); stroke: var(--map-ink); stroke-width: 1; }
+.atlas-sheet .lm-pond { fill: var(--map-sea-water); stroke: var(--map-river); stroke-width: 1.3; }
 .atlas-sheet .lm-box { fill: none; stroke: none; pointer-events: none; }
 .atlas-sheet .handle { fill: transparent; stroke: none; pointer-events: visiblePainted; }
-.atlas-sheet .handle.auto { fill: #b3261e; fill-opacity: .08; stroke: #b3261e; stroke-width: 1.4; stroke-dasharray: 3 3; }
-.atlas-sheet .multi-selected { fill: none; stroke: #b3261e; stroke-width: 2; stroke-dasharray: 2 2; pointer-events: none; }
-.atlas-sheet .selection-box { fill: #b3261e; fill-opacity: .08; stroke: #b3261e; stroke-width: 1.2; stroke-dasharray: 5 3; pointer-events: none; }
-.atlas-sheet .handle-dot { fill: #efe6d2; stroke: #3b2f23; stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
-.atlas-sheet .blob-handle { fill: #fbf3df; fill-opacity: .9; stroke: #b3261e; stroke-width: 1.6; cursor: grab; pointer-events: visiblePainted; }
-.atlas-sheet .zone { fill: #2f7d4f; fill-opacity: .28; stroke: none; pointer-events: none; }
-.atlas-sheet .ghost { fill: #b3261e; fill-opacity: .25; stroke: #b3261e; stroke-width: 1.4; pointer-events: none; }
+.atlas-sheet .handle.auto { fill: var(--map-accent); fill-opacity: .08; stroke: var(--map-accent); stroke-width: 1.4; stroke-dasharray: 3 3; }
+.atlas-sheet .multi-selected { fill: none; stroke: var(--map-accent); stroke-width: 2; stroke-dasharray: 2 2; pointer-events: none; }
+.atlas-sheet .selection-box { fill: var(--map-accent); fill-opacity: .08; stroke: var(--map-accent); stroke-width: 1.2; stroke-dasharray: 5 3; pointer-events: none; }
+.atlas-sheet .handle-dot { fill: var(--map-paper); stroke: var(--map-ink); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+.atlas-sheet .blob-handle { fill: var(--map-accent-handle); fill-opacity: .9; stroke: var(--map-accent); stroke-width: 1.6; cursor: grab; pointer-events: visiblePainted; }
+.atlas-sheet .zone { fill: var(--map-accent-zone); fill-opacity: .28; stroke: none; pointer-events: none; }
+.atlas-sheet .ghost { fill: var(--map-accent); fill-opacity: .25; stroke: var(--map-accent); stroke-width: 1.4; pointer-events: none; }
 .atlas-sheet .road-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
-.atlas-sheet .road-sel { fill: none; stroke: #b3261e; stroke-width: 5; stroke-opacity: .35; stroke-linecap: round; pointer-events: none; }
+.atlas-sheet .road-sel { fill: none; stroke: var(--map-accent); stroke-width: 5; stroke-opacity: .35; stroke-linecap: round; pointer-events: none; }
 /* Detail by rank: the canvas sets --o0 to --o7 (how much of each rank shows at this zoom) and marks the labels that collide (data-cull) and the places that always show (data-force). */
 .atlas-sheet [data-rank] { opacity: var(--o, 1); transition: opacity .15s; }
 .atlas-sheet [data-rank="0"] { --o: var(--o0, 1); }
@@ -711,12 +711,12 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .lbl[data-pick] { pointer-events: visiblePainted; cursor: pointer; }
 .atlas-sheet .lbl[data-cull] { pointer-events: none; }
 .atlas-sheet .lbl[data-cull][data-hot] { opacity: var(--o, 1); }
-.atlas-sheet .lbl[data-hot], .atlas-sheet .lbl[data-force] { fill: #8a2118; stroke: #f6e8c4; }
-.atlas-sheet g[data-hot] .place-icon, .atlas-sheet g[data-force] .place-icon { filter: drop-shadow(0 0 2px #b3261e); }
+.atlas-sheet .lbl[data-hot], .atlas-sheet .lbl[data-force] { fill: var(--map-accent-hot); stroke: var(--map-accent-halo); }
+.atlas-sheet g[data-hot] .place-icon, .atlas-sheet g[data-force] .place-icon { filter: drop-shadow(0 0 2px var(--map-accent)); }
 .map-terrain[data-editing="true"] .handle { cursor: grab; }
 .map-window[data-road] .map-terrain .handle { cursor: crosshair; }
 .map-terrain .handle { cursor: pointer; }
-.type-icon { width: 1.4rem; height: 1.4rem; flex: none; border-radius: .25rem; background: #efe6d2; }
+.type-icon { width: 1.4rem; height: 1.4rem; flex: none; border-radius: .25rem; background: var(--map-paper); }
 
 /* The workspace beside the sheet. */
 .map-list { flex: 1 1 8rem; min-height: 8rem; list-style: none; margin: 0; padding: 2px; overflow-y: auto; }

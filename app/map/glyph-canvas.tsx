@@ -205,55 +205,139 @@ export function nearestFirst(tiles: [number, number][], view: View, span: number
 /** The backing size of a tile of `units` of sheet at `resolution` device px per unit; a hair under a whole pixel does not add one. */
 export const tilePixels = (units: number, resolution: number) => Math.max(1, Math.ceil(units * resolution - 1e-6));
 
+/** A canvas context of the page or of an offscreen canvas: the same drawing calls either way. */
+export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** Draws a glyph in its own units, centred on 0,0, with `context` already placed; `base` is that placement, for drawing that sets its own transform. */
+type Paint = (context: Context, base: Matrix) => void;
+type Source = { paint: Paint; reach: number };
+
+/** Paints the shapes of a compiled glyph, each under `base`. */
+function replay(context: Context, ops: readonly DrawOp<Path2D>[], base: Matrix) {
+  for (const op of ops) {
+    const [a, b, c, d, e, f] = multiply(base, op.transform);
+    context.setTransform(a, b, c, d, e, f);
+    if (op.fill) {
+      context.globalAlpha = op.fillAlpha;
+      context.fillStyle = op.fill;
+      context.fill(op.path);
+    }
+    if (op.stroke) {
+      context.globalAlpha = op.strokeAlpha;
+      context.strokeStyle = op.stroke;
+      context.lineWidth = op.lineWidth;
+      context.lineJoin = op.lineJoin;
+      context.lineCap = op.lineCap;
+      context.stroke(op.path);
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+/** Glyphs drawn by code instead of an SVG def; they take the place of a def of the same name. */
+const registry = new Map<string, Source>();
+/** What the sprites of registered glyphs were drawn from, so drawing one again forgets them. */
+const registered = new Map<string, Sprite | null>();
+/**
+ * Adds a glyph that is drawn by code, for a name in `Glyph.icon`. `draw` paints it in its own units centred on 0,0, the way a def would be, in
+ * the colours of the `palette`, and `reach` is how far it can extend from the centre (outline included), which sizes its sprite.
+ */
+export function registerSprite(name: string, draw: (context: Context) => void, reach: number) {
+  registry.set(name, { paint: (context, base) => { context.setTransform(...base); draw(context); context.globalAlpha = 1; }, reach });
+  for (const key of [...registered.keys()]) if (key.startsWith(`${name}@`)) registered.delete(key);
+}
+/** The reach of a registered glyph, if `name` is one. */
+export const registeredSprite = (name: string) => registry.get(name)?.reach;
+
 /** What a glyph is drawn from, compiled once for the MapDefs element on the page (a render of MapDefs that replaced it compiles afresh). */
-type Compiled = { elements: Map<string, Element>; glyphs: Map<string, DrawOp<Path2D>[]> };
+type Compiled = { elements: Map<string, Element>; glyphs: Map<string, Source | null>; sprites: Map<string, Sprite | null> };
 const compiled = new WeakMap<Element, Compiled>();
-function opsOf(defs: Element, icon: string) {
+function knownOf(defs: Element) {
   let known = compiled.get(defs);
   if (!known) {
-    known = { elements: new Map(Array.from(defs.querySelectorAll("[id]"), (element) => [element.id, element])), glyphs: new Map() };
+    known = { elements: new Map(Array.from(defs.querySelectorAll("[id]"), (element) => [element.id, element])), glyphs: new Map(), sprites: new Map() };
     compiled.set(defs, known);
   }
-  let ops = known.glyphs.get(icon);
-  if (!ops) {
-    const { elements } = known, root = elements.get(icon);
-    ops = root ? compileGlyph(root as ElementLike, (id) => elements.get(id) as ElementLike | undefined, (d) => new Path2D(d)) : [];
-    known.glyphs.set(icon, ops);
+  return known;
+}
+function opsOf(defs: Element, icon: string) {
+  const known = knownOf(defs), { elements } = known, root = elements.get(icon);
+  return root ? compileGlyph(root as ElementLike, (id) => elements.get(id) as ElementLike | undefined, (d) => new Path2D(d)) : [];
+}
+/** How to draw `icon`: from the registry if it is there, else from the shapes of its def; null if it has neither. */
+function sourceOf(defs: Element, icon: string): Source | null {
+  const own = registry.get(icon);
+  if (own) return own;
+  const known = knownOf(defs);
+  let source = known.glyphs.get(icon);
+  if (source === undefined) {
+    const ops = opsOf(defs, icon);
+    source = ops.length ? { paint: (context, base) => replay(context, ops, base), reach: reachOf(1) } : null;
+    known.glyphs.set(icon, source);
   }
-  return ops;
+  return source;
+}
+
+/** The steps sprites are made at: a glyph is rasterized at the next step up from what it needs, so it is only ever drawn smaller and never blurs. */
+export const SPRITE_STEP = 2 ** 0.25;
+/** The side of the biggest sprite, in device px; a glyph that would need more is drawn from its shapes. */
+export const MAX_SPRITE = 512;
+/** The step (a whole number) at or above `resolution` px per unit. A hair over a step does not climb to the next. */
+export const bucketIndex = (resolution: number) => Math.ceil(Math.log(Math.max(resolution, 1e-6)) / Math.log(SPRITE_STEP) - 1e-6);
+/** The px per unit of a step. */
+export const bucketResolution = (index: number) => SPRITE_STEP ** index;
+/** The side of a sprite, in px, of a glyph reaching `reach` units from its centre in all directions. */
+export const spritePixels = (reach: number, resolution: number) => Math.max(1, Math.ceil(2 * reach * resolution - 1e-6));
+
+type Sprite = { image: CanvasImageSource; pixels: number; resolution: number };
+/** The most sprites kept per page; past it they are made again as needed. */
+const MAX_SPRITES = 600;
+function makeCanvas(pixels: number): HTMLCanvasElement | OffscreenCanvas {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(pixels, pixels);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = pixels;
+  return canvas;
+}
+/** The glyph drawn once at a step's resolution, with room all round for its outline. */
+function spriteOf(store: Map<string, Sprite | null>, icon: string, source: Source, index: number): Sprite | null {
+  const key = `${icon}@${index}`, kept = store.get(key);
+  if (kept !== undefined) return kept;
+  const resolution = bucketResolution(index), pixels = spritePixels(source.reach, resolution);
+  let sprite: Sprite | null = null;
+  const context = pixels <= MAX_SPRITE ? (makeCanvas(pixels) as HTMLCanvasElement | OffscreenCanvas).getContext("2d") as Context | null : null;
+  if (context) {
+    const middle = source.reach * resolution;
+    source.paint(context, [resolution, 0, 0, resolution, middle, middle]);
+    sprite = { image: context.canvas as CanvasImageSource, pixels, resolution };
+  }
+  if (store.size >= MAX_SPRITES) store.clear();
+  store.set(key, sprite);
+  return sprite;
 }
 
 type Layer = readonly Glyph[];
-function draw(canvas: HTMLCanvasElement, layers: readonly Layer[], defs: Element, view: View, resolution: number) {
+export function drawGlyphs(canvas: HTMLCanvasElement, layers: readonly Layer[], defs: Element, view: View, resolution: number) {
   const context = canvas.getContext("2d");
   if (!context) return;
+  const known = knownOf(defs);
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = "high";
   for (const layer of layers) {
     for (const glyph of layer) {
       if (!inView(glyph, view)) continue;
-      const ops = opsOf(defs, glyph.icon);
-      if (!ops.length) continue;
+      const source = sourceOf(defs, glyph.icon);
+      if (!source) continue;
       const angle = (glyph.angle ?? 0) * Math.PI / 180, c = Math.cos(angle) * glyph.scale, s = Math.sin(angle) * glyph.scale;
       // base × translate(x y) × scale(s) × rotate(angle)
       const place: Matrix = [c * resolution, s * resolution, -s * resolution, c * resolution, (glyph.x - view.x0) * resolution, (glyph.y - view.y0) * resolution];
-      for (const op of ops) {
-        const [a, b, cc, d, e, f] = multiply(place, op.transform);
-        context.setTransform(a, b, cc, d, e, f);
-        if (op.fill) {
-          context.globalAlpha = op.fillAlpha;
-          context.fillStyle = op.fill;
-          context.fill(op.path);
-        }
-        if (op.stroke) {
-          context.globalAlpha = op.strokeAlpha;
-          context.strokeStyle = op.stroke;
-          context.lineWidth = op.lineWidth;
-          context.lineJoin = op.lineJoin;
-          context.lineCap = op.lineCap;
-          context.stroke(op.path);
-        }
-      }
+      // The sprite is made for the px per glyph unit this tile needs, and drawn at its own size under the placement, so rotation carries over.
+      const sprite = spriteOf(registry.has(glyph.icon) ? registered : known.sprites, glyph.icon, source, bucketIndex(resolution * glyph.scale));
+      if (sprite) {
+        context.setTransform(...place);
+        const side = sprite.pixels / sprite.resolution;
+        context.drawImage(sprite.image, -source.reach, -source.reach, side, side);
+      } else source.paint(context, place);
     }
   }
   context.globalAlpha = 1;
@@ -299,7 +383,7 @@ export const GlyphCanvas = memo(function GlyphCanvas({ layers, width, height, vi
         const [i, j] = queue.shift()!, tile = tileView(i, j, span, sheet), canvas = document.createElement("canvas");
         canvas.width = tilePixels(tile.x1 - tile.x0, resolution);
         canvas.height = tilePixels(tile.y1 - tile.y0, resolution);
-        draw(canvas, layers, defs, tile, resolution);
+        drawGlyphs(canvas, layers, defs, tile, resolution);
         Object.assign(canvas.style, {
           position: "absolute", display: "block", pointerEvents: "none", userSelect: "none",
           left: `${tile.x0 / width * 100}%`, top: `${tile.y0 / height * 100}%`, width: `${(tile.x1 - tile.x0) / width * 100}%`, height: `${(tile.y1 - tile.y0) / height * 100}%`,

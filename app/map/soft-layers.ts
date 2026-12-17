@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { World } from "../../lib/map-gen";
+import { palette } from "../../lib/map-style";
 
 /**
  * The soft layers of a world (hillshade, the heart of a forest), blurred once into pictures. A live blur over the sheet's units was rasterized
@@ -22,8 +23,8 @@ export const resolutionOf = (width: number, height: number) =>
 export function softShapes(world: Pick<World, "areas">): { shade: Shape[]; heart: Shape[] } {
   const { shade, forestHeart } = world.areas;
   return {
-    shade: [...shade.dark.map((d) => ({ d, fill: "#5a4532", alpha: 0.08 })), ...shade.light.map((d) => ({ d, fill: "#fbf3dc", alpha: 0.22 }))],
-    heart: [{ d: forestHeart, fill: "#4f6d38", alpha: 0.16 }],
+    shade: [...shade.dark.map((d) => ({ d, fill: palette.ink.umber, alpha: 0.08 })), ...shade.light.map((d) => ({ d, fill: palette.paper.light, alpha: 0.22 }))],
+    heart: [{ d: forestHeart, fill: palette.forest.heart, alpha: 0.16 }],
   };
 }
 
