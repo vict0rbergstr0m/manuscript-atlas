@@ -10,6 +10,7 @@ import { settlementSize, sliderPosition, sliderValue } from "../lib/schema/settl
 import { placeTypes, type PlaceType } from "../lib/schema/place-types";
 import { landmarkRadius, landmarkSize } from "../lib/map-gen";
 import { curve } from "../app/map/sheet";
+import { peakOf, peakWidth } from "../lib/map-style/peaks";
 
 // The prototype's sample sheet (px on 1000 x 700), as percent places with explicit parents.
 const slug = (s: string) => s.toLowerCase().replace(/\W+/g, "-");
@@ -965,7 +966,9 @@ describe("map-gen relief", () => {
     { id: "wold", name: "Wold", type: "hills", x: 70, y: 70, reach: 9 },
     { id: "vale", name: "Vale", type: "town", x: 50, y: 75 }, { id: "keep", name: "Keep", type: "castle", x: 20, y: 25 },
   ] });
-  const peak = (icon: string) => /^g-peak\d$/.test(icon), hill = (icon: string) => /^g-hill\d$/.test(icon);
+  const peak = (icon: string) => peakOf(icon) !== null, hill = (icon: string) => /^g-hill-v\d+$/.test(icon);
+  /** How big a peak stands: its sprite's own width times its scale. */
+  const size = (g: { icon: string; scale: number }) => peakWidth(peakOf(g.icon)!.n) * g.scale;
   const ridgeDist = (ridges: Pt[][], x: number, y: number) => Math.min(...ridges.flatMap((line) => line.slice(1).map((p, i) => segDist(x, y, line[i][0], line[i][1], p[0], p[1]))));
 
   it("runs a ridge along the high ground", () => {
@@ -977,18 +980,20 @@ describe("map-gen relief", () => {
   });
 
   it("makes peaks bigger on the ridge than at the edge of the range", () => {
-    const { glyphs, ridges } = buildWorld(range()), peaks = glyphs.filter((g) => peak(g.icon)).map((g) => ({ scale: g.scale, d: ridgeDist(ridges, g.x, g.y) })).sort((a, b) => a.d - b.d);
+    const { glyphs, ridges } = buildWorld(range()), peaks = glyphs.filter((g) => peak(g.icon)).map((g) => ({ scale: size(g), d: ridgeDist(ridges, g.x, g.y) })).sort((a, b) => a.d - b.d);
     expect(peaks.length).toBeGreaterThan(40);
     const q = Math.floor(peaks.length / 4), mean = (l: typeof peaks) => l.reduce((t, p) => t + p.scale, 0) / l.length;
-    expect(mean(peaks.slice(0, q))).toBeGreaterThan(mean(peaks.slice(-q)) * 1.25);
+    expect(mean(peaks.slice(0, q))).toBeGreaterThan(mean(peaks.slice(-q)) * 1.2);
   });
 
   it("leaves hills around the mountains' feet and over hill country", () => {
     const { glyphs } = buildWorld(range()), peaks = glyphs.filter((g) => peak(g.icon)), hills = glyphs.filter((g) => hill(g.icon));
     expect(hills.filter((h) => peaks.some((p) => Math.hypot(p.x - h.x, p.y - h.y) < 70)).length).toBeGreaterThan(10);
     expect(hills.filter((h) => Math.hypot(h.x - 400, h.y - 560) < 100).length).toBeGreaterThan(5);
-    expect(new Set(hills.map((h) => h.icon)).size).toBe(3);
-    expect(new Set(peaks.map((p) => p.icon)).size).toBe(4);
+    expect(new Set(hills.map((h) => h.icon)).size).toBeGreaterThanOrEqual(8);
+    expect(new Set(peaks.map((p) => p.icon)).size).toBeGreaterThanOrEqual(14);
+    // Snow only above the snow line's ground, never on a foothill.
+    expect(peaks.some((p) => peakOf(p.icon)!.snow)).toBe(true);
   });
 
   it("keeps relief glyphs 5 px clear of rivers", () => {
@@ -1008,6 +1013,17 @@ describe("map-gen relief", () => {
     expect(buildWorld(range(8)).glyphs).not.toEqual(a.glyphs);
     // The cell-by-cell scheme drew 275 glyphs for this input.
     expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(275 * 1.5));
+  });
+
+  it("draws back to front and keeps a range as it was when something far from it is edited", () => {
+    const base = range(), a = buildWorld(base);
+    for (let i = 1; i < a.glyphs.length; i++) expect(a.glyphs[i].y).toBeGreaterThanOrEqual(a.glyphs[i - 1].y);
+    const moved = structuredClone(base);
+    moved.places.find((p) => p.id === "keep")!.x = 26;
+    const b = buildWorld(moved), inRange = (g: { x: number; y: number }) => g.x > 120 && g.x < 560 && g.y > 250 && g.y < 530;
+    const peaksOf = (w: typeof a) => w.glyphs.filter((g) => peak(g.icon) && inRange(g));
+    expect(peaksOf(a).length).toBeGreaterThan(20);
+    expect(peaksOf(b)).toEqual(peaksOf(a));
   });
 
   it("shades the lit and the dark side of the high ground", () => {

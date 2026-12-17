@@ -6,6 +6,7 @@ import { palette, paletteVars } from "../../../lib/map-style";
 import { GeneratedCity } from "../generated-city";
 import { GeneratedMap } from "../generated-map";
 import { drawGlyphs } from "../glyph-canvas";
+import { HILL_VARIANTS, hillIcon, PEAK_VARIANTS, peakIcon, SNOW_FROM } from "../../../lib/map-style/peaks";
 import { MapDefs } from "../map-defs";
 import { useGrain } from "../grain";
 import { buildCoast, buildCountry, buildWalledCity } from "./scenes";
@@ -38,17 +39,17 @@ function useGlyphIds() {
 }
 
 /** The glyphs through the sprite path of the canvas, at a resolution of `scale` device px per unit. */
-function GlyphRow({ ids, scale }: { ids: string[]; scale: number }) {
+function GlyphRow({ ids, scale, cell = 44, base = 0.5 }: { ids: string[]; scale: number; cell?: number; base?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const cell = 44, width = ids.length * cell, height = cell;
+  const width = ids.length * cell, height = cell;
   useEffect(() => {
     const element = canvas.current, defs = document.querySelector(".map-defs");
     if (!element || !defs || !ids.length) return;
     element.width = width * scale;
     element.height = height * scale;
-    const glyphs: Glyph[] = ids.map((icon, index) => ({ icon, x: index * cell + cell / 2, y: cell / 2, scale: 1 }));
+    const glyphs: Glyph[] = ids.map((icon, index) => ({ icon, x: index * cell + cell / 2, y: cell * base, scale: 1 }));
     drawGlyphs(element, [glyphs], defs, { x0: 0, y0: 0, x1: width, y1: height }, scale);
-  }, [ids, scale, width, height]);
+  }, [ids, scale, width, height, cell, base]);
   return <canvas ref={canvas} style={{ width, height, display: "block", background: palette.paper.base }} />;
 }
 
@@ -74,6 +75,16 @@ function Glyphs() {
   );
 }
 
+/** Every mountain and hill variant, drawn through the sprite path: peaks of the three size classes, then the same with snow, then hills. */
+function Relief() {
+  const rows = useMemo(() => [
+    Array.from({ length: PEAK_VARIANTS }, (_, n) => peakIcon(n)),
+    Array.from({ length: PEAK_VARIANTS - SNOW_FROM }, (_, i) => peakIcon(SNOW_FROM + i, true)),
+    Array.from({ length: HILL_VARIANTS }, (_, n) => hillIcon(n)),
+  ], []);
+  return <div style={{ overflowX: "auto" }}>{rows.map((ids, i) => <GlyphRow key={i} ids={ids} scale={3} cell={50} base={0.78} />)}</div>;
+}
+
 /** A scene at the lab's fixed width, laid out the way the workspace lays out a terrain. */
 function Scene({ title, width, height, children }: { title: string; width: number; height: number; children: ReactNode }) {
   const grain = useGrain();
@@ -95,6 +106,7 @@ export function MapLab() {
       <label style={{ display: "block", marginBottom: "1rem" }}><input type="checkbox" checked={painted} onChange={(event) => setPainted(event.target.checked)} /> Painted base and stained paper (off: the look before them)</label>
       <Section title="Palette"><Swatches /></Section>
       <Section title="Glyphs, at 1x and 3x"><Glyphs /></Section>
+      <Section title="Peaks (small, medium, big), the same with snow, and hills"><Relief /></Section>
       <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} painted={painted} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
       <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} painted={painted} pixelScale={SCENE_WIDTH / country.width} /></Scene>
       <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} painted={painted} pixelScale={SCENE_WIDTH / city.width} /></Scene>

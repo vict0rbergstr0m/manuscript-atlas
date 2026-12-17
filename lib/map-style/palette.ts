@@ -18,7 +18,8 @@ export const palette = {
     b1: { lit: "#8fae62", shade: "#6c8a45" }, b2: { lit: "#9bb86c", shade: "#738f4a" }, b3: { lit: "#86a25e", shade: "#657f40" },
     c1: { lit: "#74935a", shade: "#4f6c3a" }, c2: { lit: "#6c8c52", shade: "#4a6837" }, shrub: { lit: "#93b068", shade: "#6f8d49" },
   },
-  rock: { lit: "#efe6d2", shadow: "#3b2f23" },
+  /** Mountains and hills: `lit` the face towards the light, `shade` the warm grey-brown of the face away from it, `shadow` the ink of its hatching; a snowcap is `snow` in the light and `snowShade` out of it (blue-grey). */
+  rock: { lit: "#e2d3b2", shadow: "#3b2f23", shade: "#a8916d", snow: "#fdfcf7", snowShade: "#aebccb" },
   /** `water` is the ink of a marsh's little pools and `reed` of its tufts. */
   marsh: { base: "#7f9c78", water: "#5a8590", reed: "#56734f" },
   /** The painted base (app/map/painted-base.ts): shade and light of the hills, a faint tint by height, and the watercolour washes of forest and marsh with the darker pigment that pools at their edge. */

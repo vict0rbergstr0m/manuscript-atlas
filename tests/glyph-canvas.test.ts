@@ -107,6 +107,15 @@ describe("what is in the view", () => {
     expect(inView({ x: 150, y: 215, scale: 1 }, view)).toBe(true);
   });
 
+  it("gives a registered glyph the reach it was registered with, so a tall one is not clipped at an edge", () => {
+    registerSprite("g-test-tall", () => {}, 40);
+    expect(inView({ x: 150, y: 250, scale: 1, icon: "g-test-tall" }, view)).toBe(false); // 50 away, reach 41
+    expect(inView({ x: 150, y: 235, scale: 1, icon: "g-test-tall" }, view)).toBe(true);
+    expect(inView({ x: 150, y: 250, scale: 1.3, icon: "g-test-tall" }, view)).toBe(true);
+    // A glyph of a def, or an unknown one, keeps the default.
+    expect(inView({ x: 150, y: 235, scale: 1, icon: "g-tree" }, view)).toBe(false);
+  });
+
   it("covers the viewport and half of it more on each side, clipped to the sheet and rounded outward", () => {
     const sheet = { width: 1000, height: 800 };
     // zoom 1, the sheet at 1 px per unit in a 400 x 300 viewport, centred

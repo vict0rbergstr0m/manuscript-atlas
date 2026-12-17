@@ -5,6 +5,7 @@ import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
 import { InkCoastline, InkRivers, Ripples } from "./shore-ink";
 import { usePaintedBase } from "./painted-base";
 import "./water-sprites";
+import "./relief-sprites";
 import { useSoftLayers, type SoftImage } from "./soft-layers";
 
 /** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */
@@ -28,7 +29,6 @@ const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: 
             {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
           </g>
           : <Soft image={soft?.shade} />}
-      {world.ridges.map((points, index) => <path key={index} className="rg" d={curve.basis(points)} />)}
       {!painted && <>
         <path className="ft" d={world.areas.forest} />
         {soft === null ? <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" /> : <Soft image={soft?.heart} />}

@@ -2,11 +2,14 @@ import { W, dist, f1, round1, segDist, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { cellsPath, cellsWhere, finder, type Mesh } from "./mesh";
 import { fbm, hash2, rng } from "./noise";
+import { HILL_VARIANTS, hillIcon, hillWidth, peakIcon, peakWidth, peaksOfClass, type PeakClass } from "../map-style/peaks";
 
 /** Ground above this, where mountains lend height, is peak country; above FOOT is hill country. */
 const HIGH = 0.62, FOOT = 0.5;
-/** Gap between neighbouring glyphs per unit of scale, in px: peaks and hills are about 28 and 18 wide at scale 1, so these overlap a little. */
-const PEAK_GAP = 20, HILL_GAP = 25;
+/** How far apart neighbouring glyphs stand, as a share of their width: peaks overlap (about 60%, so a range reads as one body), hills only touch. */
+const PEAK_APART = 0.62, HILL_APART = 0.95;
+/** Ground higher than this keeps snow on its tallest peaks. */
+const SNOW_LINE = 0.82;
 /** Glyphs keep this far from a river's line, so rivers run through valleys. */
 export const RIVER_CLEAR = 6;
 
@@ -186,19 +189,22 @@ function hillshade(g: Ground) {
 /** Mountains and hills as the map's relief: ridges first, peaks strung along them, hills fading out from their feet, and the ground shaded. All of it comes from one seed. */
 export function buildRelief(g: Ground): Relief {
   const { mesh, e, mt, fw, water, blocked, onRoad, seed, elevation } = g, { pts, height } = mesh, nearOpen = finder(mesh), nearPeak = finder(mesh);
-  const R = rng(seed * 104729 + 17), glyphs: Relief["glyphs"] = [];
+  const glyphs: Relief["glyphs"] = [];
   const high = (c: number) => !water[c] && e[c] > HIGH && mt[c] > 0.25;
   const nearRiver = nearLines(g.rivers, RIVER_CLEAR);
-  const variant = (x: number, y: number, k: number, of: number) => 1 + Math.floor(hash2(Math.round(x * 10), Math.round(y * 10), seed + k) * of);
   const open = (x: number, y: number) => { const c = nearOpen(x, y); return !water[c] && !blocked[c] && !onRoad[c] && fw[c] <= 0.28 ? c : -1; };
 
+  // The seed of a range or a stretch of hill country is where it is, not what came before it, so an edit elsewhere leaves it as it was.
+  const placeRng = (x: number, y: number, k: number) => rng(Math.floor(hash2(Math.round(x), Math.round(y), seed + k) * 2147483646) + 1);
+
   // ridges, one range per connected stretch of high ground
-  const ranges = groups(mesh, high), spines: Pt[][] = [], reach: number[] = [];
+  const ranges = groups(mesh, high), spines: Pt[][] = [], reach: number[] = [], rangeLines: Pt[][][] = [];
   for (const cells of ranges) {
     const lines = cells.length > 3 ? spinesOf(mesh, e, cells, high) : [];
     // How far from its ridge the range spreads, which sets how fast glyphs shrink outwards.
     const far = Math.max(12, ...cells.map((c) => Math.min(...lines.map((line) => Math.min(...line.map((p) => Math.hypot(p[0] - pts[c][0], p[1] - pts[c][1])))), Infinity)).filter(Number.isFinite));
     for (const line of lines) { spines.push(line); reach.push(far); }
+    rangeLines.push(lines);
   }
   const awayFromSpine = (x: number, y: number) => {
     let t = spines.length ? 1 : 0.5;
@@ -206,36 +212,46 @@ export function buildRelief(g: Ground): Relief {
     return clamp(t, 0, 1);
   };
 
-  // peaks: big on the spine, smaller towards the edge of the range
-  const peaks = scatter(W, height, PEAK_GAP * 1.4);
-  const peakScale = (x: number, y: number) => {
+  // peaks: the biggest on the spine, smaller to either side, foothills at the edge of the range, and snow on the highest
+  const peaks = scatter(W, height, 40);
+  type Spec = { r: number; icon: string; scale: number };
+  const peakSpec = (x: number, y: number): Spec | null => {
     const c = nearPeak(x, y);
     if (!high(c) || blocked[c] || onRoad[c] || (fw[c] > 0.28 && e[c] < 0.68) || nearRiver(x, y)) return null;
-    return clamp((0.8 + (elevation(x, y) - HIGH)) * (1 - 0.45 * awayFromSpine(x, y)) * 1.05, 0.55, 1.4);
+    const ev = elevation(x, y), kx = Math.round(x * 10), ky = Math.round(y * 10);
+    const strength = 0.55 * (1 - awayFromSpine(x, y)) + 0.45 * clamp((ev - HIGH) / 0.28, 0, 1) + (hash2(kx, ky, seed + 5) - 0.5) * 0.24;
+    const cls: PeakClass = strength > 0.62 ? 2 : strength > 0.36 ? 1 : 0, snow = cls > 0 && ev > SNOW_LINE;
+    const list = peaksOfClass(cls, snow), n = list[Math.floor(hash2(kx, ky, seed + 1) * list.length)];
+    const scale = (0.85 + 0.3 * hash2(kx, ky, seed + 6)) * (cls === 0 ? 1 : 0.95 + 0.1 * clamp((ev - HIGH) / 0.25, 0, 1));
+    return { r: PEAK_APART * peakWidth(n) * scale, icon: peakIcon(n, snow), scale };
   };
-  const putPeak = (x: number, y: number, scale: number) => glyphs.push([x, y, `g-peak${variant(x, y, 1, 4)}`, scale]);
-  const active: number[] = [];
-  for (const line of spines) {
-    // Peaks at an even step along the ridge, so it never breaks.
-    let into = 0;
-    for (let i = 0; i + 1 < line.length; i++) {
-      const len = dist(line[i], line[i + 1]);
-      while (into <= len) {
-        const x = line[i][0] + ((line[i + 1][0] - line[i][0]) * into) / len, y = line[i][1] + ((line[i + 1][1] - line[i][1]) * into) / len, scale = peakScale(x, y);
-        if (scale === null) { into += 6; continue; }
-        const gap = PEAK_GAP * scale;
-        if (peaks.free(x, y, gap, 0.8)) { active.push(peaks.add(x, y, gap)); putPeak(x, y, scale); }
-        into += gap * 0.85;
+  // `grow` asks for a scale and then reports the spot it made: the spec of the last spot probed is the one that was made.
+  let last: Spec | null = null;
+  const probePeak = (x: number, y: number) => (last = peakSpec(x, y))?.r ?? null;
+  const putPeak = (x: number, y: number) => { if (last) glyphs.push([x, y, last.icon, last.scale]); };
+  const rangePeaks: number[][] = [];
+  ranges.forEach((cells, k) => {
+    const mine: number[] = [], first = peaks.xs.length, top = cells.reduce((a, b) => (e[b] > e[a] ? b : a)), R = placeRng(pts[top][0], pts[top][1], 40);
+    const place = (x: number, y: number) => {
+      const spec = peakSpec(x, y);
+      if (!spec || !peaks.free(x, y, spec.r)) return spec ? spec.r : 6;
+      last = spec; mine.push(peaks.add(x, y, spec.r)); putPeak(x, y);
+      return spec.r;
+    };
+    for (const line of rangeLines[k]) {
+      // Peaks at an even step along the ridge, so it never breaks.
+      let into = 0;
+      for (let i = 0; i + 1 < line.length; i++) {
+        const len = dist(line[i], line[i + 1]);
+        while (into <= len) into += place(line[i][0] + ((line[i + 1][0] - line[i][0]) * into) / len, line[i][1] + ((line[i + 1][1] - line[i][1]) * into) / len) * 0.95;
+        into -= len;
       }
-      into -= len;
     }
-  }
-  // A range with no ridge (a few cells) still gets a peak at its top.
-  for (const cells of ranges) {
-    const top = cells.reduce((a, b) => (e[b] > e[a] ? b : a)), [x, y] = pts[top], scale = peakScale(x, y);
-    if (scale !== null && peaks.free(x, y, PEAK_GAP * scale)) { active.push(peaks.add(x, y, PEAK_GAP * scale)); putPeak(x, y, scale); }
-  }
-  grow(peaks, active, R, PEAK_GAP, peakScale, putPeak);
+    // A range with no ridge (a few cells) still gets a peak at its top.
+    place(pts[top][0], pts[top][1]);
+    grow(peaks, mine, R, 1, probePeak, (x, y) => { putPeak(x, y); });
+    rangePeaks.push(Array.from({ length: peaks.xs.length - first }, (_, i) => first + i));
+  });
 
   // hills: from the feet of the ranges outwards, and over hill country of their own, smaller towards the edge
   const hillScale = (x: number, y: number) => {
@@ -245,15 +261,26 @@ export function buildRelief(g: Ground): Relief {
     // A few small hills past the foot, where noise says so, so a range fades rather than stops.
     return fbm(x / 35, y / 35, seed + 21) > 0.58 ? 0.5 : null;
   };
-  const hills = scatter(W, height, HILL_GAP * 1.1), push = (x: number, y: number, scale: number) => glyphs.push([x, y, `g-hill${variant(x, y, 2, 3)}`, scale]);
-  const live: number[] = [];
-  peaks.xs.forEach((x, i) => { hills.add(x, peaks.ys[i], peaks.rs[i]); live.push(i); });
-  // Hill country with no range in it starts from its highest cell.
+  const hills = scatter(W, height, 40);
+  const hillOf = (x: number, y: number) => Math.floor(hash2(Math.round(x * 10), Math.round(y * 10), seed + 2) * HILL_VARIANTS);
+  let lastHill = 0;
+  const probeHill = (x: number, y: number) => { const s = hillScale(x, y); if (s === null) return null; lastHill = s; return HILL_APART * hillWidth(hillOf(x, y)) * s; };
+  const pushHill = (x: number, y: number) => glyphs.push([x, y, hillIcon(hillOf(x, y)), lastHill]);
+  peaks.xs.forEach((x, i) => { hills.add(x, peaks.ys[i], peaks.rs[i]); });
+  const seedHill = (x: number, y: number, live: number[]) => {
+    const r = probeHill(x, y);
+    if (r !== null && hills.free(x, y, r)) { live.push(hills.add(x, y, r)); pushHill(x, y); }
+  };
+  // Hills grow from the peaks of each range, and from the highest cell of hill country that has no range in it.
+  ranges.forEach((cells, k) => {
+    const top = cells.reduce((a, b) => (e[b] > e[a] ? b : a));
+    grow(hills, [...rangePeaks[k]], placeRng(pts[top][0], pts[top][1], 41), 1, probeHill, pushHill);
+  });
   for (const cells of groups(mesh, (c) => !water[c] && e[c] > FOOT && !high(c))) {
-    const top = cells.reduce((a, b) => (e[b] > e[a] ? b : a)), [x, y] = pts[top], scale = hillScale(x, y);
-    if (scale !== null && hills.free(x, y, HILL_GAP * scale)) { live.push(hills.add(x, y, HILL_GAP * scale)); push(x, y, scale); }
+    const top = cells.reduce((a, b) => (e[b] > e[a] ? b : a)), live: number[] = [];
+    seedHill(pts[top][0], pts[top][1], live);
+    grow(hills, live, placeRng(pts[top][0], pts[top][1], 42), 1, probeHill, pushHill);
   }
-  grow(hills, live, R, HILL_GAP, hillScale, push);
 
   return { glyphs: glyphs.map(([x, y, icon, s]): [number, number, string, number] => [f1(x), f1(y), icon, Math.round(s * 100) / 100]), spines: spines.map((line) => line.map(round1)), shade: hillshade(g) };
 }

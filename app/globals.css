@@ -628,7 +628,6 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .ht { fill: var(--map-ink-umber); }
 .atlas-sheet .sd { fill: var(--map-ink-umber); opacity: .08; }
 .atlas-sheet .sl { fill: var(--map-paper-light); opacity: .22; }
-.atlas-sheet .rg { fill: none; stroke: var(--map-ink-umber); stroke-width: 5; opacity: .1; stroke-linecap: round; stroke-linejoin: round; }
 /* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
 /* --lf is the reader's label size, --ks what the layout shrank this label by to make it fit. */
 .atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: var(--map-label); paint-order: stroke; stroke: var(--map-paper); stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }

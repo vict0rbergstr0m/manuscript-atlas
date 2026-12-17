@@ -141,9 +141,9 @@ export type View = { x0: number; y0: number; x1: number; y1: number };
 
 /** How far a glyph reaches from its place, at scale 1, plus a margin for its outline. */
 export const reachOf = (scale: number) => 20 * scale + 2;
-/** Whether any of a glyph can fall in the view. */
-export const inView = ({ x, y, scale }: Pick<Glyph, "x" | "y" | "scale">, view: View) => {
-  const reach = reachOf(scale);
+/** Whether any of a glyph can fall in the view. A glyph drawn by code reaches as far as it says (`registerSprite`), which may be well past a def's 20. */
+export const inView = ({ x, y, scale, icon }: Pick<Glyph, "x" | "y" | "scale"> & { icon?: string }, view: View) => {
+  const own = icon === undefined ? undefined : registeredSprite(icon), reach = own === undefined ? reachOf(scale) : own * scale + 1;
   return x + reach >= view.x0 && x - reach <= view.x1 && y + reach >= view.y0 && y - reach <= view.y1;
 };
 
