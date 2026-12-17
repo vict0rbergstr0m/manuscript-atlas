@@ -86,6 +86,7 @@ export function reviewRun(setup: Setup, author: Author, previous: Partial<Manusc
     ...(data.facts ?? []).map((record) => [`fact:${record.id}`, record.fact] as const),
     ...(data.objects ?? []).map((record) => [`object:${record.id}`, record.name] as const),
     ...data.plotConnections.map((record) => [`connection:${connectionId(record)}`, record.summary] as const),
+    ...(data.map?.locations ?? []).map((record) => [`location:${record.id}`, record.name] as const),
     [bookKey, "The book"],
   ]);
   const conflicts: Conflict[] = Object.entries(provenance.records).flatMap(([key, { fields }]) =>

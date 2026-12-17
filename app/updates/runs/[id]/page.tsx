@@ -119,6 +119,11 @@ function Decisions({ decisions }: { decisions: NonNullable<Awaited<ReturnType<ty
   );
 }
 
+/** A place the run found only in scene labels has no map entry yet, so the review cannot name it; the page's place list can. */
+function conflictLabel({ key, label }: Conflict, names: ValueNames) {
+  return label === key && key.startsWith("location:") ? names.locations[key.slice("location:".length)] ?? label : label;
+}
+
 function Conflicts({ conflicts, names }: { conflicts: Conflict[]; names: ValueNames }) {
   return (
     <section className="panel" aria-labelledby="conflicts-heading">
@@ -126,7 +131,7 @@ function Conflicts({ conflicts, names }: { conflicts: Conflict[]; names: ValueNa
       <p className="muted">Your value stays unless you choose the AI’s.</p>
       {conflicts.map((conflict) => (
         <fieldset key={conflictId(conflict)} className="run-conflict">
-          <legend>{conflict.label} · {fieldLabel(conflict.field, names)}</legend>
+          <legend>{conflictLabel(conflict, names)} · {fieldLabel(conflict.field, names)}</legend>
           <label><input type="radio" name={`conflict:${conflictId(conflict)}`} value="mine" defaultChecked />
             Keep mine: {showValue(conflict.mine, conflict.field, names)}</label>
           <label><input type="radio" name={`conflict:${conflictId(conflict)}`} value="ai" />
