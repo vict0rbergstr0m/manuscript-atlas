@@ -10,7 +10,7 @@ import { RunError } from "../../../../lib/runs";
 import { isStoryKind } from "../../../../lib/schema/findings";
 import { merge } from "../../../../lib/schema/merge";
 import { AiLabel, FindingCard } from "../../../prose/findings";
-import { ApplyForm, CopyPrompt } from "../../forms";
+import { ApplyForm, CancelRunForm, CopyPrompt } from "../../forms";
 import { RunCheck, RunFolder } from "../../run-status";
 import { kindLabels, runDate, runState } from "../../run-labels";
 import { fullName } from "../../../../lib/schema/titles";
@@ -34,7 +34,7 @@ async function load(masterPath: string, id: string) {
 
 export async function ProseRun({ masterPath, filename, id }: { masterPath: string; filename: string; id: string }) {
   const { run, names } = await load(masterPath, id);
-  const { request, appliedAt, progress, problems, review, report, revision, scope } = run;
+  const { request, appliedAt, cancelledAt, progress, problems, review, report, revision, scope } = run;
   const reviewed = request.chapters.filter((chapter) => chapter.required);
   const blocking = problems.filter(({ own }) => !own);
   const story = isStoryKind(request.kind);
@@ -46,7 +46,7 @@ export async function ProseRun({ masterPath, filename, id }: { masterPath: strin
       <Link className="back" href="/updates">← Updates</Link>
       <header className="page-heading">
         <h1>{kindLabels[request.kind]}</h1>
-        <p className="lede">Prepared {runDate(request.createdAt)} · {runState(run)}{appliedAt && ` ${runDate(appliedAt)}`}</p>
+        <p className="lede">Prepared {runDate(request.createdAt)} · {runState(run)}{appliedAt && ` ${runDate(appliedAt)}`}{!appliedAt && cancelledAt && ` ${runDate(cancelledAt)}`}</p>
       </header>
 
       <div className="stack">
@@ -63,13 +63,13 @@ export async function ProseRun({ masterPath, filename, id }: { masterPath: strin
           <RunFolder id={request.id} location={run.location} />
         </section>
 
-        {!appliedAt && run.prompt && (
+        {!appliedAt && !cancelledAt && run.prompt && (
           <section className="panel setup-form" aria-label="Prompt">
             <CopyPrompt prompt={run.prompt} />
           </section>
         )}
 
-        {!appliedAt && <RunCheck id={request.id} progress={progress} problems={problems} remote={run.location.relative !== undefined} />}
+        {!appliedAt && !cancelledAt && <RunCheck id={request.id} progress={progress} problems={problems} remote={run.location.relative !== undefined} />}
 
         {report && (
           <section className="panel run-report" aria-labelledby="report-heading">
@@ -82,7 +82,7 @@ export async function ProseRun({ masterPath, filename, id }: { masterPath: strin
           <section className="panel"><p>These notes are on the {where} page.</p></section>
         )}
 
-        {!appliedAt && progress.stage === "complete" && (
+        {!appliedAt && !cancelledAt && progress.stage === "complete" && (
           <ApplyForm filename={filename} run={request.id} revision={revision}
             needsConfirmation={problems.some(({ own }) => own)} blocked={blocking.length > 0 || !review}
             effect={`Applying adds these notes to the ${story ? "Story page" : "Prose pages"}, after backing up the earlier ones to history/. Your manuscript is not changed.`}>
@@ -102,6 +102,8 @@ export async function ProseRun({ masterPath, filename, id }: { masterPath: strin
             )}
           </ApplyForm>
         )}
+
+        {!appliedAt && <CancelRunForm filename={filename} run={request.id} cancelled={Boolean(cancelledAt)} />}
       </div>
     </>
   );

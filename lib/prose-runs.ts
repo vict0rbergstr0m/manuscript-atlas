@@ -7,7 +7,7 @@ import { projectBook } from "./prose/book-input";
 import { flagItems, flagsInScope, triageCap, triageTypeIds, triageTypes, withinCap } from "./prose/triage";
 import { readProject } from "./project-setup";
 import { checkRun } from "./run-check";
-import { backUp, createRun, findRun, RunError, runIntro, runLocation, updateStatus, validateCommand, type ProjectStatus } from "./runs";
+import { backUp, cancelledMessage, createRun, findRun, RunError, runIntro, runLocation, updateStatus, validateCommand, type ProjectStatus } from "./runs";
 import {
   dismissedFindings, emptyFindings, findingId, findingsFileSchema, findingsPath, isProseKind, isStoryKind, mergeFindings,
   type Finding, type FindingOutput, type ProseContext, type ProseKind, type Scope,
@@ -248,7 +248,7 @@ export async function loadProseRun(masterPath: string, id: string) {
     revision: "",
   };
   const nothing = { ...loaded, problems: [], review: undefined };
-  if (run.appliedAt) return nothing;
+  if (run.appliedAt || run.cancelledAt) return nothing;
   loaded.revision = (await readProject(masterPath)).revision;
   if (!run.hasOutput) return { ...nothing, revision: loaded.revision };
   const { check, incoming, result } = await preview(masterPath, directory, run.request);
@@ -265,6 +265,7 @@ export function applyProseRun(masterPath: string, id: string, { revision, ownEdi
   return queueWrite(async () => {
     const run = await findRun(masterPath, id);
     if (run.appliedAt) throw new RunError("This run is already applied.");
+    if (run.cancelledAt) throw new RunError(cancelledMessage);
     if (!isProseKind(run.request.kind)) throw new RunError("That is not a prose run.");
     if ((await readProject(masterPath)).revision !== revision) throw new RunError(changedFiles);
     const directory = path.join(path.dirname(masterPath), "runs", id);

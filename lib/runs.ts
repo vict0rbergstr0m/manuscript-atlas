@@ -20,6 +20,8 @@ import { readBundledFile, readRegularFile } from "./vault";
 
 export class RunError extends Error {}
 
+export const cancelledMessage = "This run was cancelled. Reopen it to apply it.";
+
 const changedFiles = "The project files changed. Reload the page and try again.";
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -71,6 +73,8 @@ async function outputProgress(directory: string, request: RunRequest): Promise<R
 export type RunSummary = {
   request: RunRequest;
   appliedAt?: string;
+  /** The author set the run aside; its files stay, but it no longer counts as waiting. */
+  cancelledAt?: string;
   /** The agent has written the run's main file (`book.json`, `places.json` or `findings.json`). */
   hasOutput: boolean;
   progress: RunProgress;
@@ -84,9 +88,11 @@ export async function listRuns(masterPath: string): Promise<RunSummary[]> {
     const request = await readRequest(folder, id);
     if (!request || request.id !== id || request.master !== path.basename(masterPath)) return [];
     const applied = await readOptionalFile(path.join(folder, "runs", id, "applied.json"));
+    const cancelled = await readOptionalFile(path.join(folder, "runs", id, "cancelled.json"));
+    const cancelledAt = cancelled ? String(JSON.parse(cancelled).cancelledAt) : undefined;
     const progress = await outputProgress(path.join(folder, "runs", id), request);
     const hasOutput = progress.present.includes(isProseKind(request.kind) ? "findings.json" : request.kind === "places" ? "places.json" : "book.json");
-    return [{ request, hasOutput, progress, appliedAt: applied ? String(JSON.parse(applied).appliedAt) : undefined }];
+    return [{ request, hasOutput, progress, appliedAt: applied ? String(JSON.parse(applied).appliedAt) : undefined, cancelledAt }];
   }));
   return runs.flat().sort((a, b) => b.request.createdAt.localeCompare(a.request.createdAt) || b.request.id.localeCompare(a.request.id));
 }
@@ -459,7 +465,7 @@ export async function loadRun(masterPath: string, id: string) {
     /** Places runs: the merges and removals, to accept one by one. */
     decisions: undefined as PlaceDecisions | undefined,
   };
-  if (run.appliedAt) return result;
+  if (run.appliedAt || run.cancelledAt) return result;
 
   const { setup, author, raw, revision } = await readProject(masterPath);
   result.revision = revision;
@@ -514,6 +520,7 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
   return queueWrite(async () => {
     const run = await findRun(masterPath, id);
     if (run.appliedAt) throw new RunError("This run is already applied.");
+    if (run.cancelledAt) throw new RunError(cancelledMessage);
     if (isProseKind(run.request.kind)) throw new RunError("That is a prose run, which does not change the analysis.");
     const { setup, author, raw, files, revision: current } = await readProject(masterPath);
     if (current !== revision) throw new RunError(changedFiles);
@@ -549,6 +556,28 @@ export function applyRun(masterPath: string, id: string, { revision, useAi = new
       json({ appliedAt: now.toISOString(), backup, usedAi: conflicts.map(conflictId).filter((key) => useAi.has(key)),
         ...(check.places ? { declined: [...declined] } : {}) }));
     return { backup };
+  });
+}
+
+/** Sets a run that is not applied aside. Nothing in its folder changes except the marker. */
+export function cancelRun(masterPath: string, id: string, now = new Date()) {
+  return queueWrite(async () => {
+    const run = await findRun(masterPath, id);
+    if (run.appliedAt) throw new RunError("This run is already applied, so it cannot be cancelled.");
+    if (run.cancelledAt) throw new RunError("This run is already cancelled.");
+    await storage().write(path.join(path.dirname(masterPath), "runs", id, "cancelled.json"), json({ cancelledAt: now.toISOString() }), { expected: "absent" })
+      .catch((error) => {
+        throw error instanceof WriteConflict ? new RunError("This run is already cancelled.") : error;
+      });
+  });
+}
+
+/** Takes a cancelled run back: removes only the marker. */
+export function reopenRun(masterPath: string, id: string) {
+  return queueWrite(async () => {
+    const run = await findRun(masterPath, id);
+    if (!run.cancelledAt) throw new RunError("This run is not cancelled.");
+    await storage().remove(path.join(path.dirname(masterPath), "runs", id, "cancelled.json"));
   });
 }
 

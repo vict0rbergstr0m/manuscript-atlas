@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { saveManuscriptEdit } from "../lib/manuscript-edits";
 import { loadProjectSettings, saveProjectSettings } from "../lib/project-setup";
-import { applyRun, chapterLines, comparableChapters, listBackups, listRuns, loadRun, preparePlacesRun, prepareRun, restoreBackup, updateStatus } from "../lib/runs";
+import { applyRun, cancelRun, chapterLines, comparableChapters, listBackups, listRuns, loadRun, preparePlacesRun, prepareRun, reopenRun, restoreBackup, updateStatus } from "../lib/runs";
 import {
   answer, answerPlaces, apply, arrival, arrivalOutput, at, bookOutput, character, firstRun, folder, master, open, problems, read, request,
   runDirectory, scene, temporary, tide, tideOutput, useRunProject,
@@ -341,5 +341,36 @@ describe("place types and parents", () => {
     expect(data.map!.locations.find((location) => location.id === "slum")).toMatchObject({ type: "district" });
     expect(data.map!.locations.find((location) => location.id === "slum")!.parentId).toBeUndefined();
     expect(review!.conflicts).toEqual([]);
+  });
+});
+
+describe("cancelling a run", () => {
+  it("sets an unapplied run aside without touching its files, and reopening restores it", async () => {
+    const id = await prepareRun(master, "initial", at());
+    await answer(id, bookOutput(), [arrivalOutput(), tideOutput()]);
+    const files = async () => (await readdir(runDirectory(id), { recursive: true })).sort();
+    const before = await files();
+    const revision = (await loadRun(master, id)).revision;
+    await cancelRun(master, id, new Date(2026, 5, 1));
+    const run = (await listRuns(master))[0];
+    expect(run.cancelledAt).toBeDefined();
+    expect(run.appliedAt).toBeUndefined();
+    expect((await files()).filter((name) => name !== "cancelled.json")).toEqual(before);
+    expect((await loadRun(master, id)).review).toBeUndefined();
+    await expect(cancelRun(master, id)).rejects.toThrow("already cancelled");
+    await expect(applyRun(master, id, { revision })).rejects.toThrow("cancelled. Reopen it");
+    await reopenRun(master, id);
+    expect((await listRuns(master))[0].cancelledAt).toBeUndefined();
+    expect(await files()).toEqual(before);
+    expect((await loadRun(master, id)).review).toBeDefined();
+    await expect(reopenRun(master, id)).rejects.toThrow("not cancelled");
+    await apply(id);
+  });
+
+  it("refuses to cancel an applied run", async () => {
+    const id = await prepareRun(master, "initial", at());
+    await answer(id, bookOutput(), [arrivalOutput(), tideOutput()]);
+    await apply(id);
+    await expect(cancelRun(master, id)).rejects.toThrow("already applied");
   });
 });

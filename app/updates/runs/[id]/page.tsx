@@ -11,7 +11,7 @@ import { fieldLabel, showValue, type ValueNames } from "../../../../lib/edit-lab
 import { buildPlaces } from "../../../../lib/places";
 import { merge } from "../../../../lib/schema/merge";
 import { readProject } from "../../../../lib/project-setup";
-import { ApplyForm, CopyPrompt } from "../../forms";
+import { ApplyForm, CancelRunForm, CopyPrompt } from "../../forms";
 import { RunCheck, RunFolder } from "../../run-status";
 import { runProject } from "../../project";
 import { kindLabels, runDate, runState } from "../../run-labels";
@@ -147,7 +147,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
   });
   if (isProseKind(found.request.kind)) return <ProseRun masterPath={project.masterPath!} filename={project.filename!} id={id} />;
   const { run, names } = await load(project.masterPath!, id);
-  const { request, appliedAt, progress, problems, review, report, revision, decisions } = run;
+  const { request, appliedAt, cancelledAt, progress, problems, review, report, revision, decisions } = run;
   const required = request.chapters.filter((chapter) => chapter.required);
   const blocking = problems.filter(({ own }) => !own);
 
@@ -156,7 +156,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
       <Link className="back" href="/updates">← Updates</Link>
       <header className="page-heading">
         <h1>{kindLabels[request.kind]}</h1>
-        <p className="lede">Prepared {runDate(request.createdAt)} · {runState(run)}{appliedAt && ` ${runDate(appliedAt)}`}</p>
+        <p className="lede">Prepared {runDate(request.createdAt)} · {runState(run)}{appliedAt && ` ${runDate(appliedAt)}`}{!appliedAt && cancelledAt && ` ${runDate(cancelledAt)}`}</p>
       </header>
 
       <div className="stack">
@@ -175,13 +175,13 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
           <RunFolder id={request.id} location={run.location} />
         </section>
 
-        {!appliedAt && run.prompt && (
+        {!appliedAt && !cancelledAt && run.prompt && (
           <section className="panel setup-form" aria-label="Prompt">
             <CopyPrompt prompt={run.prompt} />
           </section>
         )}
 
-        {!appliedAt && <RunCheck id={request.id} progress={progress} problems={problems} remote={run.location.relative !== undefined} />}
+        {!appliedAt && !cancelledAt && <RunCheck id={request.id} progress={progress} problems={problems} remote={run.location.relative !== undefined} />}
 
         {report && (
           <section className="panel run-report" aria-labelledby="report-heading">
@@ -190,7 +190,7 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
           </section>
         )}
 
-        {!appliedAt && progress.stage === "complete" && (
+        {!appliedAt && !cancelledAt && progress.stage === "complete" && (
           <ApplyForm filename={project.filename!} run={request.id} revision={revision}
             needsConfirmation={problems.some(({ own }) => own)} blocked={blocking.length > 0 || !review}>
             {review && (
@@ -233,6 +233,8 @@ export default async function RunPage({ params }: PageProps<"/updates/runs/[id]"
             )}
           </ApplyForm>
         )}
+
+        {!appliedAt && <CancelRunForm filename={project.filename!} run={request.id} cancelled={Boolean(cancelledAt)} />}
       </div>
     </>
   );

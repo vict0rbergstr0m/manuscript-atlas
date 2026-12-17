@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState, type ReactNode } from "react";
-import { apply, prepare, preparePlaces, restore } from "./actions";
+import { apply, prepare, preparePlaces, restore, setRunCancelled } from "./actions";
 
 export function PrepareForm({ filename, kind, label, secondary, backfill }: {
   filename: string; kind: "initial" | "update"; label: string; secondary?: boolean;
@@ -127,5 +127,39 @@ export function RestoreForm({ filename, backup, revision, label, what = "analysi
       <button type="submit" className="manuscript-secondary" disabled={busy} aria-label={`Restore the backup ${label}`}>Restore</button>
       {error && <p className="error" role="alert">{error}</p>}
     </form>
+  );
+}
+
+/** Cancels a run that is not applied (after a confirm step), or reopens a cancelled one. The run's files stay either way. */
+export function CancelRunForm({ filename, run, cancelled }: { filename: string; run: string; cancelled: boolean }) {
+  const [error, action, busy] = useActionState(setRunCancelled, "");
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <section className="panel" aria-label={cancelled ? "Reopen" : "Cancel"}>
+      <form action={action}>
+        <input type="hidden" name="filename" value={filename} />
+        <input type="hidden" name="run" value={run} />
+        {!cancelled && <input type="hidden" name="cancel" value="on" />}
+        {cancelled ? (
+          <>
+            <p className="muted">Reopening makes this run show as waiting again, so it can be reviewed and applied.</p>
+            <button type="submit" className="manuscript-secondary" disabled={busy}>{busy ? "Reopening…" : "Reopen run"}</button>
+          </>
+        ) : confirming ? (
+          <>
+            <p>Cancel this run? The run’s files stay in runs/{run}; it just stops showing as waiting. You can reopen it later.</p>
+            <button key="confirm" type="submit" disabled={busy}>{busy ? "Cancelling…" : "Confirm cancel"}</button>{" "}
+            <button type="button" className="manuscript-secondary" onClick={() => setConfirming(false)}>Keep the run</button>
+          </>
+        ) : (
+          <>
+            {/* Separate keys: reusing one button would turn it into a submit during the click and cancel at once. */}
+            <p className="muted">The run’s files stay in runs/{run}; it just stops showing as waiting.</p>
+            <button key="ask" type="button" className="manuscript-secondary" onClick={() => setConfirming(true)}>Cancel run</button>
+          </>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+      </form>
+    </section>
   );
 }

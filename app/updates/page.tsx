@@ -39,7 +39,7 @@ export default async function UpdatesPage() {
 function Overview({ filename, status, runs, backups }: { filename: string } & NonNullable<Awaited<ReturnType<typeof load>>>) {
   const { analysed, changed, missing, unrecorded, categoriesChanged, chapters, revision, lackingStory } = status;
   const canUpdate = analysed && (changed.length > 0 || categoriesChanged);
-  const pending = runs.find((run) => !run.appliedAt);
+  const pending = runs.find((run) => !run.appliedAt && !run.cancelledAt);
   const earlier = comparableChapters(chapters, runs);
   const compared = changed.some(({ lastRun }) => lastRun);
 
@@ -111,7 +111,7 @@ function Overview({ filename, status, runs, backups }: { filename: string } & No
                     <th scope="row"><Link href={`/updates/runs/${run.request.id}`}>{runDate(run.request.createdAt)}</Link></th>
                     <td>{kindLabels[run.request.kind]}</td>
                     <td className="number">{run.request.chapters.filter(({ required }) => required).length}</td>
-                    <td><span className={run.appliedAt ? "muted" : "status"}>{runState(run)}</span></td>
+                    <td><span className={run.appliedAt || run.cancelledAt ? "muted" : "status"}>{runState(run)}</span></td>
                   </tr>
                 ))}
               </tbody>

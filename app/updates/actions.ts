@@ -6,7 +6,7 @@ import { hostAllowed } from "../../lib/local-host";
 import { activeManuscript } from "../../lib/manuscript";
 import { signedIn } from "../../lib/require-session";
 import { applyProseRun, prepareProseRun, type ProseRunInput } from "../../lib/prose-runs";
-import { applyRun, findRun, prepareRun, preparePlacesRun, restoreBackup, RunError } from "../../lib/runs";
+import { applyRun, cancelRun, findRun, reopenRun, prepareRun, preparePlacesRun, restoreBackup, RunError } from "../../lib/runs";
 import { isProseKind } from "../../lib/schema/findings";
 
 /** Runs a change on the project the page was showing, and returns the message to show if it fails. */
@@ -76,5 +76,15 @@ export async function restore(_previous: string, form: FormData): Promise<string
   const result = await attempt(form, (master) => restoreBackup(master, String(form.get("backup")), String(form.get("revision"))));
   if ("error" in result) return result.error;
   revalidatePath("/", "layout");
+  return "";
+}
+
+/** Sets a run aside, or takes it back, without touching its files. */
+export async function setRunCancelled(_previous: string, form: FormData): Promise<string> {
+  const id = String(form.get("run"));
+  const result = await attempt(form, (master) => form.get("cancel") === "on" ? cancelRun(master, id) : reopenRun(master, id));
+  if ("error" in result) return result.error;
+  revalidatePath("/updates");
+  revalidatePath(`/updates/runs/${id}`);
   return "";
 }
