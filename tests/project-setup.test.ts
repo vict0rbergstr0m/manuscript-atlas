@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withWordCounts } from "../lib/chapter-inventory";
-import { localManuscriptId, rememberedProjectSource } from "../lib/local-manuscripts";
+import { localManuscriptId, rememberedFileHashes, rememberedProjectSource } from "../lib/local-manuscripts";
 import { loadManuscript, type Manuscript } from "../lib/manuscript";
-import { acceptRename, createProject, inspectNewProject, loadProjectSettings, markAnalyzed, saveProjectSettings } from "../lib/project-setup";
+import {
+  applyRenames, createProject, inspectNewProject, loadProjectSettings, markAnalyzed, removeChapter, restoreChapter, saveProjectSettings,
+} from "../lib/project-setup";
 import { defaultCategories, fitPlotDescription, missingDefaults } from "../lib/schema/default-categories";
 import type { SetupInput } from "../lib/schema/setup-input";
 
@@ -150,16 +152,87 @@ describe("chapter text", () => {
 
   it("offers a renamed file for a chapter that was never analyzed", async () => {
     await create();
-    await rename(path.join(chapters, "Chapter 02 - Tide.md"), path.join(chapters, "Chapter 03 - High tide.md"));
+    await rename(path.join(chapters, "Chapter 02 - Tide.md"), path.join(chapters, "Chapter 03 - Tide.md"));
     const result = await settings();
     expect(result.chapters[1].state).toBe("missing");
-    expect(result.renames).toEqual([{ from: file("Chapter 02 - Tide.md"), candidates: [file("Chapter 03 - High tide.md")] }]);
-    expect(result.newFiles).toEqual([file("Chapter 03 - High tide.md")]);
+    expect(result.renames).toMatchObject([{
+      from: file("Chapter 02 - Tide.md"), to: file("Chapter 03 - Tide.md"), chapterId: "tide", confidence: "exact-text", sure: true,
+    }]);
+    expect(result.newFiles).toEqual([file("Chapter 03 - Tide.md")]);
+    const pair = { from: file("Chapter 02 - Tide.md"), to: file("Chapter 03 - Tide.md") };
 
-    await expect(acceptRename(master, result.revision, file("Chapter 02 - Tide.md"), file("Interlude.md"))).rejects.toThrow();
-    await acceptRename(master, result.revision, file("Chapter 02 - Tide.md"), file("Chapter 03 - High tide.md"));
-    expect((await json("manuscript.setup.json")).chapters[1].files).toEqual([file("Chapter 03 - High tide.md")]);
-    expect((await settings()).renames).toEqual([]);
+    await expect(applyRenames(master, result.revision, [{ ...pair, to: file("Interlude.md") }])).rejects.toThrow("changed");
+    await expect(applyRenames(master, result.revision, [pair, pair])).rejects.toThrow("changed");
+    await expect(applyRenames(master, "stale", [pair])).rejects.toThrow("changed");
+    await applyRenames(master, result.revision, [pair]);
+    expect((await json("manuscript.setup.json")).chapters[1]).toMatchObject({ id: "tide", files: [pair.to] });
+    const after = await settings();
+    expect(after.renames).toEqual([]);
+    expect(after.chapters[1].state).toBe("new");
+    expect(await rememberedFileHashes(master)).toHaveProperty([pair.to]);
+    expect(await rememberedFileHashes(master)).not.toHaveProperty([pair.from]);
+  });
+
+  it("applies several renames at once, even when the text also changed", async () => {
+    await create();
+    await rename(path.join(chapters, "Chapter 01 - Arrival.md"), path.join(chapters, "Chapter 02 - Arrival.md"));
+    await rename(path.join(chapters, "Chapter 02 - Tide.md"), path.join(chapters, "Chapter 03 - Tide.md"));
+    await write("Chapter 03 - Tide.md", "The tide fell.");
+    const result = await settings();
+    expect(result.renames.map(({ confidence, sure }) => [confidence, sure])).toEqual([["exact-text", true], ["exact-title", true]]);
+    await applyRenames(master, result.revision, result.renames);
+    expect((await json("manuscript.setup.json")).chapters.map(({ id, files }: { id: string; files: string[] }) => [id, files]))
+      .toEqual([["arrival", [file("Chapter 02 - Arrival.md")]], ["tide", [file("Chapter 03 - Tide.md")]]]);
+  });
+
+  describe("removing chapters", () => {
+    const scene = { id: "s1", chapterId: "tide", title: "Quay", characterIds: [], goal: "", change: "", readerNote: "" };
+
+    it("takes a chapter out of the rows and new files, keeps its data, and restores it", async () => {
+      await create();
+      await analyse({ chapters: [{ id: "tide", title: "Tide", summary: "Water.", sourcePath: file("Chapter 02 - Tide.md") }], scenes: [scene] });
+      const before = await settings();
+      expect(before.scenes).toEqual({ tide: 1 });
+      await expect(removeChapter(master, "stale", "tide")).rejects.toThrow("changed");
+      await removeChapter(master, before.revision, "tide");
+
+      const setup = await json("manuscript.setup.json");
+      expect(setup.chapters.map(({ id }: { id: string }) => id)).toEqual(["arrival"]);
+      expect(setup.removedChapters).toEqual([{ id: "tide", title: "Tide", files: [file("Chapter 02 - Tide.md")] }]);
+      expect(setup.excluded).toContain(file("Chapter 02 - Tide.md"));
+      expect(setup.guidance.voiceReferenceChapterIds).toEqual([]);
+      expect((await json("manuscript.json")).scenes).toHaveLength(1);
+
+      const after = await settings();
+      expect(after.rows.map(({ key }) => key)).not.toContain("tide");
+      expect(after.rows.flatMap(({ files }) => files)).not.toContain(file("Chapter 02 - Tide.md"));
+      expect(after.newFiles).not.toContain(file("Chapter 02 - Tide.md"));
+      expect(after.removed).toEqual([{ id: "tide", title: "Tide", files: [file("Chapter 02 - Tide.md")], scenes: 1 }]);
+      expect((await open()).data.scenes).toEqual([]);
+
+      // Saving the form keeps it removed.
+      await saveProjectSettings(master, after.revision, await currentInput());
+      const saved = await json("manuscript.setup.json");
+      expect(saved.removedChapters.map(({ id }: { id: string }) => id)).toEqual(["tide"]);
+      expect(saved.excluded).toContain(file("Chapter 02 - Tide.md"));
+      expect((await open()).data.chapters.map(({ id }) => id)).toEqual(["arrival"]);
+
+      await restoreChapter(master, (await settings()).revision, "tide");
+      const restored = await json("manuscript.setup.json");
+      expect(restored.chapters.map(({ id }: { id: string }) => id)).toEqual(["arrival", "tide"]);
+      expect(restored.removedChapters).toEqual([]);
+      expect(restored.excluded).not.toContain(file("Chapter 02 - Tide.md"));
+      expect((await open()).data.scenes.map(({ id }) => id)).toEqual(["s1"]);
+    });
+
+    it("refuses to remove the last chapter or to save a form row of a removed one", async () => {
+      await create();
+      await removeChapter(master, (await settings()).revision, "tide");
+      await expect(removeChapter(master, (await settings()).revision, "arrival")).rejects.toThrow("at least one");
+      const stale = await currentInput();
+      stale.chapters.push({ key: "tide", id: "tide", title: "Tide", files: [file("Chapter 02 - Tide.md")], included: true });
+      await expect(saveProjectSettings(master, (await settings()).revision, stale)).rejects.toThrow("Restore");
+    });
   });
 });
 

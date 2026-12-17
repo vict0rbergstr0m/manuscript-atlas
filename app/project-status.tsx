@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-export function ProjectStatus({ upgradable, warnings, stale, decisions = 0 }: {
-  upgradable: boolean; warnings: string[]; stale?: string; decisions?: number;
+export function ProjectStatus({ upgradable, warnings, stale, decisions = 0, missing = 0 }: {
+  upgradable: boolean; warnings: string[]; stale?: string; decisions?: number; missing?: number;
 }) {
   return (
     <>
@@ -15,6 +15,12 @@ export function ProjectStatus({ upgradable, warnings, stale, decisions = 0 }: {
         <aside className="panel project-status" aria-label="Analysis out of date">
           <p>{stale}</p>
           <Link href="/updates">Go to Updates</Link>
+        </aside>
+      )}
+      {missing > 0 && (
+        <aside className="panel project-status" aria-label="Chapter files not found">
+          <p>{missing === 1 ? "1 chapter can't find its file" : `${missing} chapters can't find their file`}, perhaps because it was renamed.</p>
+          <Link href="/setup?settings=1#chapter-text">Fix in Project settings</Link>
         </aside>
       )}
       {decisions > 0 && (

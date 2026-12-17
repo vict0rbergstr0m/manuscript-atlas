@@ -17,15 +17,17 @@ import { fullName } from "../lib/schema/titles";
 export const dynamic = "force-dynamic";
 
 /** What the AI has not seen yet, in one line. */
-async function staleNotice(masterPath: string) {
+async function projectNotices(masterPath: string) {
   const status = await updateStatus(masterPath).catch(() => undefined);
-  if (!status) return;
-  if (!status.analysed) return "This book has not been analyzed yet.";
+  if (!status) return {};
+  const missing = status.missing.length;
+  if (!status.analysed) return { stale: "This book has not been analyzed yet.", missing };
   const changed = status.changed.length;
-  return [
+  const stale = [
     changed ? `${changed} chapter${changed === 1 ? " has" : "s have"} changed or been added since the analysis.` : "",
     status.categoriesChanged ? "Your categories changed since the analysis." : "",
   ].filter(Boolean).join(" ") || undefined;
+  return { stale, missing };
 }
 
 const facts = [["genre", "Genre"], ["tense", "Tense"], ["pov", "Point of view"]] as const;
@@ -51,7 +53,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const model = buildTimeline(data, unresolvedNoteCounts(snapshot.notes), catalog);
   const initialChapter = data.chapters.find(({ id }) => id === query.chapter)?.id;
   const file = revision ? { manuscript: filename, revision } : undefined;
-  const stale = layers && sourcePath ? await staleNotice(sourcePath) : undefined;
+  const { stale, missing } = layers && sourcePath ? await projectNotices(sourcePath) : {};
   const yours = layers?.provenance.records["book:book"]?.fields ?? {};
   const editing = editingFor(manuscript);
   const decisions = layers ? layers.provenance.orphans.length + Object.values(layers.provenance.records)
@@ -94,7 +96,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         )}
       </header>
       <ProjectStatus upgradable={Boolean(sourcePath && !layers && data.chapters.length)} warnings={layers?.warnings ?? []} stale={stale}
-        decisions={decisions} />
+        decisions={decisions} missing={missing} />
       <OverviewViews key={JSON.stringify([filename, initialChapter])}
         timeline={model} plotEditor={file} noteError={snapshot.error} initialChapter={initialChapter}>
         {characters.length > 0 && (

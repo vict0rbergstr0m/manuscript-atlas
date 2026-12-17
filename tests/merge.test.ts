@@ -273,3 +273,39 @@ describe("unnamed features and roads", () => {
     expect(at([{ id: "f-x", type: "city", x: 101, y: 1 }])).toBe(false);
   });
 });
+
+describe("re-pointed and removed chapters", () => {
+  it("keeps a chapter's scenes when its file is re-pointed", () => {
+    const { data, warnings, provenance } = layers({
+      setup: (setup) => { setup.chapters[0].files = ["../Chapters/01 Landfall.md"]; },
+      author: { overrides: { "scene:s1": { title: edit("Mine") } } },
+    });
+    expect(data.chapters[0]).toMatchObject({ id: "one", sourcePath: "../Chapters/01 Landfall.md" });
+    expect(data.scenes.find(({ id }) => id === "s1")).toMatchObject({ chapterId: "one", title: "Mine" });
+    expect(warnings).toEqual([]);
+    expect(provenance.orphans).toEqual([]);
+    opens(data);
+  });
+
+  it("does not bring a removed chapter back, even from another file name, and says nothing about it", () => {
+    const { data, warnings, provenance } = layers({
+      setup: (setup) => {
+        const [gone] = setup.chapters.splice(0, 1);
+        setup.removedChapters = [{ id: gone.id, title: gone.title, files: gone.files }];
+        setup.excluded = [...setup.excluded, ...gone.files];
+      },
+      analysis: (analysis) => { analysis.chapters[0].sourcePath = "../Chapters/01 Renamed since the run.md"; },
+      author: { overrides: { "scene:s1": { title: edit("Mine") }, "chapter:one": { summary: edit("Mine") } } },
+    });
+    expect(data.chapters.map(({ id }) => id)).toEqual(["two", "three"]);
+    expect(data.scenes.map(({ id }) => id)).toEqual(["s2", "s3"]);
+    expect(provenance.orphans).toEqual([]);
+    // Only what pointed at the removed chapter speaks up; nothing says the chapter or its scenes are hidden.
+    expect(warnings).toEqual([
+      'Act "Act One" is hidden because its chapter range no longer exists.',
+      'Plotline "The debt" had beats for missing or repeated scenes.',
+      'Plotline "The debt" had its start or resolution beat adjusted.',
+    ]);
+    opens(data);
+  });
+});

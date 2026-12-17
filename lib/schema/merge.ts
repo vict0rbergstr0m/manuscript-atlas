@@ -163,6 +163,7 @@ export function chapterFiles({ sourcePath, sourcePaths }: Pick<Chapter, "sourceP
 function applyChapters(data: Manuscript, setup: Setup, warnings: string[]) {
   const analysed = new Map(data.chapters.map((chapter) => [chapter.id, chapter]));
   const listed = new Set(setup.chapters.map(({ id }) => id));
+  const removed = new Set(setup.removedChapters.map(({ id }) => id).filter((id) => !listed.has(id)));
   const claimed = new Set(setup.chapters.flatMap(({ files }) => files));
   const chapters = setup.chapters.map(({ id, title, files }): Chapter => {
     const chapter: Chapter = { ...(analysed.get(id) ?? { id, summary: "" }), id, title };
@@ -179,6 +180,8 @@ function applyChapters(data: Manuscript, setup: Setup, warnings: string[]) {
   const excluded = new Set(setup.excluded);
   let previous: string | undefined;
   for (const chapter of data.chapters) {
+    // A removed chapter stays away, whatever file the analysis last saw it in.
+    if (removed.has(chapter.id)) continue;
     if (!listed.has(chapter.id)) {
       const files = chapterFiles(chapter);
       if (files.length && files.every((file) => excluded.has(file))) {
@@ -625,6 +628,14 @@ export function merge(setup: Setup, stored: Manuscript, author: Author): MergeRe
 
   data.title = setup.title;
   applyChapters(data, setup, warnings);
+  // Scenes of removed chapters are dropped quietly. Edits of them are kept in the author file, not counted as orphans.
+  const listedIds = new Set(setup.chapters.map(({ id }) => id));
+  const removedChapters = new Set(setup.removedChapters.map(({ id }) => id).filter((id) => !listedIds.has(id)));
+  const removedKeys = new Set<string>(removedChapters.size ? [...removedChapters].map((id) => `chapter:${id}`) : []);
+  if (removedChapters.size) {
+    for (const scene of data.scenes) if (removedChapters.has(scene.chapterId)) removedKeys.add(`scene:${scene.id}`);
+    data.scenes = data.scenes.filter(({ chapterId }) => !removedChapters.has(chapterId));
+  }
   applyAuthorData(data, author, provenance, warnings, terms);
   // Edits of a merged record come before the merge; edits of what remains come after it, on top.
   // The AI's merges and removals of places come first, so what the author did to those places follows them.
@@ -655,6 +666,7 @@ export function merge(setup: Setup, stored: Manuscript, author: Author): MergeRe
   for (const name of unlisted) warnings.push(`The category "${name}" is not one of your categories, so its plots are Uncategorized.`);
 
   pruneReferences(data, warnings);
+  provenance.orphans = provenance.orphans.filter(({ key }) => !removedKeys.has(key));
   for (const { key } of provenance.orphans) warnings.push(`Your edit of "${key}" has no matching record. It is kept in your author file.`);
   return { data, provenance, warnings: [...new Set(warnings)], aiPlaces };
 }

@@ -7,7 +7,8 @@ import { chooseLocalPath } from "../../lib/local-manuscripts";
 import { signedIn } from "../../lib/require-session";
 import { activeManuscript } from "../../lib/manuscript";
 import {
-  acceptRename, createProject, inspectChapterFolder, inspectNewProject, markAnalyzed, saveProjectSettings, SetupError,
+  applyRenames, createProject, inspectChapterFolder, inspectNewProject, markAnalyzed, removeChapter, restoreChapter,
+  saveProjectSettings, SetupError,
 } from "../../lib/project-setup";
 import { setupInputSchema } from "../../lib/schema/setup-input";
 
@@ -86,13 +87,40 @@ export async function markChaptersAnalyzed(_previous: string, form: FormData): P
   return "";
 }
 
-export async function applyRenamedFile(_previous: string, form: FormData): Promise<string> {
+/** Applies every `rename` field, each a JSON `{"from":...,"to":...}`. */
+export async function applyRenamedFiles(_previous: string, form: FormData): Promise<string> {
   const result = await attempt(async () => {
-    await acceptRename(await openProject(String(form.get("filename"))), String(form.get("revision")),
-      String(form.get("from")), String(form.get("to")));
+    const renames = form.getAll("rename").map((value) => {
+      try {
+        const { from, to } = JSON.parse(String(value));
+        if (typeof from !== "string" || typeof to !== "string") throw new Error("Bad pair.");
+        return { from, to };
+      } catch {
+        throw new SetupError("That rename could not be read. Reload the page and try again.");
+      }
+    });
+    await applyRenames(await openProject(String(form.get("filename"))), String(form.get("revision")), renames);
     return {};
   });
   if ("error" in result) return result.error;
   revalidatePath("/", "layout");
   return "";
+}
+
+async function chapterAction(form: FormData, task: (masterPath: string, revision: string, chapterId: string) => Promise<void>) {
+  const result = await attempt(async () => {
+    await task(await openProject(String(form.get("filename"))), String(form.get("revision")), String(form.get("chapterId")));
+    return {};
+  });
+  if ("error" in result) return result.error;
+  revalidatePath("/", "layout");
+  return "";
+}
+
+export async function removeChapterAction(_previous: string, form: FormData): Promise<string> {
+  return chapterAction(form, removeChapter);
+}
+
+export async function restoreChapterAction(_previous: string, form: FormData): Promise<string> {
+  return chapterAction(form, restoreChapter);
 }

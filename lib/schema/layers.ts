@@ -16,6 +16,8 @@ export const setupSchema = z.object({
   /** Array order is reading order. */
   chapters: z.array(z.object({ id: recordId, title: name, files: z.array(z.string().min(1)) })),
   excluded: z.array(z.string()).default([]),
+  /** Chapters the author took out of the list. Kept whole so they can be restored; their analysis stays on disk. */
+  removedChapters: z.array(z.object({ id: recordId, title: name, files: z.array(z.string()) })).default([]),
   categories: z.array(z.object({ id: recordId, name: name.max(80), description: text })).default([]),
   guidance: z.object({
     premise: text,

@@ -7,7 +7,7 @@ import { isWithin, sourceRoots } from "./chapter-source";
 import { textHash, wordCount } from "./chapter-text";
 import { localManuscriptId, rememberedFileHashes, rememberFileHashes, rememberManuscript, rememberProjectSource } from "./local-manuscripts";
 import { parseLayers, projectRevision, readProjectFiles } from "./project-files";
-import { chapterState, findRenames, parseChapterName, sortChapterFiles, type ChapterRow } from "./schema/chapters";
+import { chapterState, matchRenames, parseChapterName, sortChapterFiles, type ChapterRow } from "./schema/chapters";
 import { emptyAuthor, layerPaths, type Analysis, type Setup } from "./schema/layers";
 import { chapterFiles, sameValue } from "./schema/merge";
 import { buildSetupLists, SetupError, type SetupInput } from "./schema/setup-input";
@@ -118,13 +118,17 @@ export async function loadProjectSettings(masterPath: string) {
   const { setup, analysis, author, revision } = await readProject(masterPath);
   const inventory = await registeredFolder(masterPath, setup.chapterFolder);
   const listed = new Set(setup.chapters.flatMap(({ files }) => files));
+  const removedIds = new Set(setup.removedChapters.map(({ id }) => id));
+  const removedFiles = new Set(setup.removedChapters.flatMap(({ files }) => files));
   const excluded = new Set(setup.excluded);
   const records = analysis.analysis?.chapters ?? {};
 
   // Chapters the analysis has but the list does not are shown as the rest of the app shows them.
   const rows: ChapterRow[] = setup.chapters.map(({ id, title, files }) => ({ key: id, id, title, files, included: true }));
-  const placed = new Set(listed);
+  // Removed chapters have no row; their files count as placed.
+  const placed = new Set([...listed, ...removedFiles]);
   for (const chapter of analysis.chapters) {
+    if (removedIds.has(chapter.id)) continue;
     const files = chapterFiles(chapter);
     if (rows.some(({ id }) => id === chapter.id) || files.some((file) => placed.has(file))) continue;
     for (const file of files) placed.add(file);
@@ -143,10 +147,14 @@ export async function loadProjectSettings(masterPath: string) {
 
   const seen = await rememberedFileHashes(masterPath);
   const current = Object.fromEntries([...texts].flatMap(([file, markdown]) => markdown === undefined ? [] : [[file, textHash([markdown])]]));
-  const missing = setup.chapters.flatMap(({ id, files }) => files.filter((file) => texts.get(file) === undefined)
+  const missing = setup.chapters.flatMap(({ id, title, files }) => files.filter((file) => texts.get(file) === undefined)
     // A one-file chapter's analysed hash is its file's hash.
-    .map((file) => ({ file, hash: seen[file] ?? (files.length === 1 ? records[id]?.textHash : undefined) })));
-  const renames = findRenames(missing, inventory.files.filter(({ file }) => !listed.has(file)));
+    .map((file) => ({ file, chapterId: id, chapterTitle: title,
+      hash: seen[file] ?? (files.length === 1 ? records[id]?.textHash : undefined) })));
+  const renames = matchRenames(missing, inventory.files.filter(({ file }) => !listed.has(file) && !removedFiles.has(file)));
+  const scenes: Record<string, number> = {};
+  for (const { chapterId } of analysis.scenes) scenes[chapterId] = (scenes[chapterId] ?? 0) + 1;
+  const removed = setup.removedChapters.map((chapter) => ({ ...chapter, scenes: scenes[chapter.id] ?? 0 }));
 
   // Remember what listed files held, keeping the last known text of files that are now missing.
   const remembered = Object.fromEntries([...listed].flatMap((file) => {
@@ -172,6 +180,8 @@ export async function loadProjectSettings(masterPath: string) {
     analysisStarted: analysis.chapters.length > 0,
     chapters,
     renames,
+    scenes,
+    removed,
   };
 }
 
@@ -202,6 +212,8 @@ export function saveProjectSettings(masterPath: string, revision: string, input:
   return queueWrite(async () => {
     const project = await openForWrite(masterPath, revision);
     const { files, setup, analysis, author } = project;
+    const removedIds = new Set(setup.removedChapters.map(({ id }) => id));
+    const removedFiles = new Set(setup.removedChapters.flatMap(({ files }) => files));
     const masterDirectory = path.dirname(await storage().realPath(masterPath));
     const chosen = selectedFolder ? await chapterFolderInventory(masterDirectory, selectedFolder) : undefined;
     const inventory = chosen ?? await registeredFolder(masterPath, setup.chapterFolder);
@@ -210,8 +222,15 @@ export function saveProjectSettings(masterPath: string, revision: string, input:
       ...setup.chapters.flatMap((chapter) => chapter.files),
       ...setup.excluded,
       ...analysis.chapters.flatMap(chapterFiles),
+      ...removedFiles,
     ]);
-    const lists = buildSetupLists(input, { allowedFiles, knownIds: analysis.chapters.map(({ id }) => id) });
+    // A removed chapter is not on the form. Restoring is a separate action, so a row that names one is refused.
+    if (input.chapters.some(({ id }) => id && removedIds.has(id))) {
+      throw new SetupError("A removed chapter cannot be saved from this form. Restore it first.");
+    }
+    const lists = buildSetupLists(input, { allowedFiles, knownIds: [...analysis.chapters.map(({ id }) => id), ...removedIds] });
+    const claimed = new Set(lists.chapters.flatMap(({ files }) => files));
+    lists.excluded = [...new Set([...lists.excluded, ...removedFiles])].filter((file) => !claimed.has(file));
 
     // Start from the files' own JSON so fields the app does not know survive.
     const nextSetup = {
@@ -236,19 +255,68 @@ export function saveProjectSettings(masterPath: string, revision: string, input:
   });
 }
 
-/** Points a chapter at a renamed file. Only a rename the app detected is accepted. */
-export function acceptRename(masterPath: string, revision: string, from: string, to: string) {
+/**
+ * Points chapters at their renamed files. Every pair must be one the app finds itself right now, and no
+ * file may be used twice. The chapters keep their IDs, so scenes, findings and edits stay with them.
+ */
+export function applyRenames(masterPath: string, revision: string, renames: { from: string; to: string }[]) {
   return queueWrite(async () => {
-    const settings = await loadProjectSettings(masterPath);
     const { files } = await openForWrite(masterPath, revision);
-    if (!settings.renames.some((rename) => rename.from === from && rename.candidates.includes(to))) {
+    const settings = await loadProjectSettings(masterPath);
+    const froms = new Set(renames.map(({ from }) => from));
+    const tos = new Set(renames.map(({ to }) => to));
+    if (!renames.length || froms.size !== renames.length || tos.size !== renames.length ||
+      !renames.every(({ from, to }) => settings.renames.some((found) => found.from === from && found.to === to))) {
       throw new SetupError(changed);
     }
+    const moved = new Map(renames.map(({ from, to }) => [from, to]));
     const setup = JSON.parse(files.setup!);
     for (const chapter of setup.chapters) {
-      chapter.files = chapter.files.map((file: string) => file === from ? to : file);
+      chapter.files = chapter.files.map((file: string) => moved.get(file) ?? file);
     }
-    if (setup.excluded) setup.excluded = setup.excluded.filter((file: string) => file !== to);
+    if (setup.excluded) setup.excluded = setup.excluded.filter((file: string) => !tos.has(file));
+    await writeJsonFile(files.paths.setup, setup, { expected: files.setup }).catch(conflictAsSetupError);
+
+    const seen = await rememberedFileHashes(masterPath);
+    const next = { ...seen };
+    for (const [from, to] of moved) {
+      if (seen[from] !== undefined) next[to] = seen[from];
+      delete next[from];
+    }
+    await rememberFileHashes(masterPath, next).catch(() => undefined);
+  });
+}
+
+/** Moves a chapter out of the list. Its setup entry is kept to restore it; its analysis stays on disk. */
+export function removeChapter(masterPath: string, revision: string, chapterId: string) {
+  return queueWrite(async () => {
+    const { files, setup: parsed } = await openForWrite(masterPath, revision);
+    const chapter = parsed.chapters.find(({ id }) => id === chapterId);
+    if (!chapter) throw new SetupError(changed);
+    if (parsed.chapters.length === 1) throw new SetupError("A project needs at least one chapter.");
+    const setup = JSON.parse(files.setup!);
+    setup.chapters = setup.chapters.filter(({ id }: { id: string }) => id !== chapterId);
+    setup.removedChapters = [...parsed.removedChapters, chapter];
+    setup.excluded = [...new Set([...parsed.excluded, ...chapter.files])];
+    if (setup.guidance?.voiceReferenceChapterIds) {
+      setup.guidance.voiceReferenceChapterIds = setup.guidance.voiceReferenceChapterIds.filter((id: string) => id !== chapterId);
+    }
+    await writeJsonFile(files.paths.setup, setup, { expected: files.setup }).catch(conflictAsSetupError);
+  });
+}
+
+/** Puts a removed chapter back at the end of the list, without files another chapter now uses. */
+export function restoreChapter(masterPath: string, revision: string, chapterId: string) {
+  return queueWrite(async () => {
+    const { files, setup: parsed } = await openForWrite(masterPath, revision);
+    const chapter = parsed.removedChapters.find(({ id }) => id === chapterId);
+    if (!chapter) throw new SetupError(changed);
+    const used = new Set(parsed.chapters.flatMap(({ files }) => files));
+    const restored = { ...chapter, files: chapter.files.filter((file) => !used.has(file)) };
+    const setup = JSON.parse(files.setup!);
+    setup.chapters = [...setup.chapters, restored];
+    setup.removedChapters = parsed.removedChapters.filter(({ id }) => id !== chapterId);
+    setup.excluded = parsed.excluded.filter((file) => !restored.files.includes(file));
     await writeJsonFile(files.paths.setup, setup, { expected: files.setup }).catch(conflictAsSetupError);
   });
 }
