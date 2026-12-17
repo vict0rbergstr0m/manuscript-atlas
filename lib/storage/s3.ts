@@ -18,6 +18,16 @@ export type S3Settings = {
 /** The one method of the SDK client that is used, so tests can pass a fake bucket. */
 export type S3Sender = { send(command: any): Promise<any> };
 
+/**
+ * How long reads and lists are served without asking the bucket. This process forgets its own writes at once, so the wait only
+ * shows for changes made elsewhere (the author's laptop syncing). Ten seconds keeps page loads off the network; set
+ * ATLAS_S3_CACHE_MS to change it (0 asks every time).
+ */
+function defaultCacheMs(env: Record<string, string | undefined> = process.env) {
+  const value = Number(env.ATLAS_S3_CACHE_MS);
+  return env.ATLAS_S3_CACHE_MS?.trim() && Number.isFinite(value) && value >= 0 ? value : 10_000;
+}
+
 export type S3Options = {
   /** How long a read or list is served without asking the bucket again. */
   ttl?: number;
@@ -59,7 +69,7 @@ type Cached = { version: Version; bytes: Uint8Array; checked: number };
  * An S3-compatible bucket (Cloudflare R2). Keys live under `prefix`; the version is the ETag without its quotes.
  * Reads are cached by ETag and lists briefly, and the cache forgets what this process writes.
  */
-export function createS3Storage(settings: S3Settings, client?: S3Sender, { ttl = 2000, maxBytes = 50_000_000, now = Date.now }: S3Options = {}): Storage {
+export function createS3Storage(settings: S3Settings, client?: S3Sender, { ttl = defaultCacheMs(), maxBytes = 50_000_000, now = Date.now }: S3Options = {}): Storage {
   const { bucket } = settings;
   const folder = (settings.prefix ?? "").split("/").filter(Boolean).join("/");
   if (folder) checkKey(folder);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createS3Storage, s3SettingsFromEnv, type S3Options } from "../lib/storage/s3";
 import { WriteConflict } from "../lib/storage/types";
 import { createFakeS3 } from "./fake-s3";
@@ -11,7 +11,7 @@ storageContract("S3", async () => createS3Storage({ ...settings, prefix: "/Rever
 function setup(options: S3Options = {}, prefix = "Book") {
   const fake = createFakeS3();
   const time = { now: 0 };
-  const storage = createS3Storage({ ...settings, prefix }, fake, { now: () => time.now, ...options });
+  const storage = createS3Storage({ ...settings, prefix }, fake, { ttl: 2000, now: () => time.now, ...options });
   return { fake, time, storage };
 }
 
@@ -68,6 +68,29 @@ describe("S3 storage", () => {
     expect(entry).toMatchObject({ key: "d/f.txt", size: 3 });
     expect(entry.modified).toBeGreaterThan(0);
     expect((await storage.stat("d/f.txt"))?.mode).toBeUndefined();
+  });
+});
+
+describe("S3 read cache time limit", () => {
+  const waits = async (ten: number) => {
+    const fake = createFakeS3();
+    const time = { now: 0 };
+    const storage = createS3Storage({ ...settings, prefix: "Book" }, fake, { now: () => time.now });
+    await storage.write("a.md", "one");
+    await storage.read("a.md");
+    time.now = ten;
+    const before = fake.count("GetObjectCommand");
+    await storage.read("a.md");
+    return fake.count("GetObjectCommand") - before;
+  };
+
+  it("defaults to ten seconds and follows ATLAS_S3_CACHE_MS", async () => {
+    expect(await waits(9000)).toBe(0);
+    vi.stubEnv("ATLAS_S3_CACHE_MS", "500");
+    expect(await waits(1000)).toBe(1);
+    vi.stubEnv("ATLAS_S3_CACHE_MS", "nonsense");
+    expect(await waits(9000)).toBe(0);
+    vi.unstubAllEnvs();
   });
 });
 

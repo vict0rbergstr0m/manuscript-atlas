@@ -14,7 +14,7 @@ import { scenesInChapter, validateManuscript, type Manuscript } from "./schema/m
 import { merge, splitTitles, type MergeResult } from "./schema/merge";
 import { discoverProjects } from "./projects";
 import { files as storage, remoteStorage } from "./storage";
-import { isMissingFile, stateDirectory } from "./vault";
+import { fileRevision, isMissingFile, stateDirectory } from "./vault";
 
 export const manuscriptCookie = "atlas-manuscript";
 export const bundledDemo = { value: "bundled-demo", label: "Bundled demo" };
@@ -30,6 +30,44 @@ type ManuscriptResult = {
   /** Set for layered (version 2) projects. */
   layers?: Omit<MergeResult, "data"> & { categories: Category[]; timeline: AuthorTimeline };
 } | { error: string };
+
+type Loaded = Extract<ManuscriptResult, { data: Manuscript }>;
+
+/**
+ * Parsed projects kept for the life of the process, so a request that finds the files unchanged skips JSON parsing, validation
+ * and merging. An entry is only used when the hash of the raw files matches; only successful results are kept, a few at most,
+ * least recently used out first. Callers get the shared object, so they must copy before changing anything: outside production
+ * it is deep-frozen so a mutation throws instead of leaking into the next request.
+ */
+const memoLimit = 8;
+const memo = new Map<string, { hash: string; result: Loaded }>();
+
+function freezeDeep<T>(value: T): T {
+  if (process.env.NODE_ENV === "production" || typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) freezeDeep(child);
+  return value;
+}
+
+function remember(key: string, hash: string, result: ManuscriptResult) {
+  if (!("data" in result)) return result;
+  memo.set(key, { hash, result: freezeDeep(result) });
+  while (memo.size > memoLimit) memo.delete(memo.keys().next().value!);
+  return result;
+}
+
+function recall(key: string, hash: string) {
+  const entry = memo.get(key);
+  if (entry?.hash !== hash) return undefined;
+  memo.delete(key);
+  memo.set(key, entry);
+  return entry.result;
+}
+
+/** Forget every memoized project (for tests). */
+export function clearManuscriptMemo() {
+  memo.clear();
+}
 
 const reopen = () => remoteStorage() ? "That project is not in the list any more. Choose one below." : "Browse for the manuscript again to reopen it.";
 
@@ -48,10 +86,10 @@ export async function listSavedProjects() {
 
 export async function loadManuscript(filename: string): Promise<ManuscriptResult> {
   if (filename === bundledDemo.value) {
-    return parseManuscript(demoManuscript, filename, bundledDemo.label, {
-      path: path.join(stateDirectory(), "lantern-archive.notes.json"),
-      starterNotes: demoNotes,
-    });
+    // The notes path follows the state directory, so only the parsed book is shared.
+    const notes = { path: path.join(stateDirectory(), "lantern-archive.notes.json"), starterNotes: demoNotes };
+    const shared = recall(filename, "demo") ?? remember(filename, "demo", parseManuscript(demoManuscript, filename, bundledDemo.label, notes));
+    return "data" in shared ? { ...shared, notes } : shared;
   }
 
   if (filename.startsWith(localManuscriptPrefix)) {
@@ -98,6 +136,14 @@ async function readManuscriptFile(filePath: string, identifier: string): Promise
       : `"${label}" or its setup or author file could not be read.` };
   }
 
+  const key = `${identifier}\0${filePath}`;
+  const hash = fileRevision(JSON.stringify([files.master, files.setup, files.author]));
+  const known = recall(key, hash);
+  if (known) return known;
+  return remember(key, hash, parseFiles(files, filePath, identifier, label));
+}
+
+function parseFiles(files: ProjectFiles, filePath: string, identifier: string, label: string): ManuscriptResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(files.master);
