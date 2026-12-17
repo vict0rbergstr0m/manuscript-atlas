@@ -5,6 +5,7 @@ import { activeManuscript } from "../lib/manuscript";
 import { signedIn } from "../lib/require-session";
 import { RememberProject } from "./manuscripts/remember-project";
 import { ReadButton } from "./reading";
+import { PendingMark } from "./ui/pending-mark";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {inside && <nav className="site-nav" aria-label="Main navigation">
               {navigation.map(([group, links]) => (
                 <ul key={group} aria-label={group}>
-                  {links.map(([href, label]) => <li key={href}><Link href={href}>{label}</Link></li>)}
+                  {links.map(([href, label]) => <li key={href}><Link href={href}>{label}<PendingMark /></Link></li>)}
                 </ul>
               ))}
               {loginConfig().enabled && (
