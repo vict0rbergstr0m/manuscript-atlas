@@ -682,11 +682,19 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .sel { fill: none; stroke: var(--map-accent); stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
 .atlas-sheet .rad { fill: var(--map-accent); fill-opacity: .05; stroke: var(--map-accent); stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
 /* The city sheet: pale paved streets between the houses, roofs lit from the north-west, walls as bands of stone. */
-.atlas-sheet .ground { fill: var(--map-city-street); }
+.atlas-sheet .ground { fill: var(--map-city-yard); fill-opacity: .42; }
 .atlas-sheet .ground-stipple { fill: url(#city-stipple); pointer-events: none; }
 .atlas-sheet .st-edge { fill: none; stroke: var(--map-city-kerb); stroke-opacity: .6; stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .st { fill: none; stroke: var(--map-city-street); stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .st-main { stroke: var(--map-city-main); }
+.atlas-sheet .st-edge-2 { stroke-opacity: .38; }
+.atlas-sheet .st-edge-1 { stroke-opacity: .5; }
+.atlas-sheet .st-r2 { stroke: var(--map-city-street); }
+.atlas-sheet .st-r1 { stroke: var(--map-city-street); }
+.atlas-sheet .st-r0 { stroke: var(--map-city-main); }
+.atlas-sheet .square-edge { fill: none; stroke: var(--map-city-kerb); stroke-width: 1.2; stroke-opacity: .5; stroke-linejoin: round; }
+.atlas-sheet .square { fill: var(--map-city-plaza); }
+.atlas-sheet .square-stipple { fill: url(#city-stipple); pointer-events: none; }
 .atlas-sheet .st-road { stroke: var(--map-city-main); stroke-opacity: .92; }
 .atlas-sheet .dfill { fill-opacity: .1; stroke: none; }
 .atlas-sheet .dline { fill: none; stroke-width: .8; stroke-dasharray: 5 3.2; stroke-linecap: butt; stroke-linejoin: round; opacity: .7; }

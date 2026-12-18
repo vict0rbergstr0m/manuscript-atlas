@@ -137,10 +137,15 @@ export type CityMap = {
   plan?: { streets?: "grid" | "radial" | "mixed"; angle?: number; rings?: Pt[][]; wall?: "palisade" | "double"; outer?: { points: Pt[]; towers: Pt[]; gates: Spot[] } };
   /** The ground of each district, for its tint and border, parents before the districts inside them: closed rings (to be filled even-odd), the same rings moved inward for the border, and the colour, `auto` unless the author chose it. */
   districts: { id: string; rings: Pt[][]; inner: Pt[][]; tint: Tint; auto?: true; walled?: true }[];
-  gardens: Pt[][]; blocks: Pt[][];
-  /** Short strokes from a block's middle to its edges. */
-  lots: [Pt, Pt][];
-  /** The houses cut from the blocks: a ring along each block's edge, or a few whole ones in a small block. `ridge` is a chord of the outline along its long axis, which splits the roof into its two slopes; `tone` is the kind of roof (an index of the quarter's roofs, see lib/map-style/roofs.ts). */
+  /** Open ground left as garden. */
+  gardens: Pt[][];
+  /** The ground between the streets: each block's outline, drawn back from the middle of the streets round it. */
+  blocks: Pt[][];
+  /** Every street: a line, its `rank` (0 a main street from a gate to the market, 1 a side street, 2 a lane) and its width in sheet px. */
+  streets: { points: Pt[]; rank: 0 | 1 | 2; width: number }[];
+  /** The squares: the market where the main streets meet, a small one inside each gate, and one before each temple. */
+  squares: { kind: "market" | "gate" | "forecourt"; points: Pt[] }[];
+  /** The houses cut from the blocks: a row along each street's front, shoulder to shoulder, or a few whole ones in a small block. `ridge` is a chord of the outline along its long axis, which splits the roof into its two slopes; `tone` is the kind of roof (an index of the quarter's roofs, see lib/map-style/roofs.ts). */
   buildings: { points: Pt[]; ridge: [Pt, Pt]; tone: number }[];
   /** The yards the rings of houses stand round. */
   courtyards: Pt[][];

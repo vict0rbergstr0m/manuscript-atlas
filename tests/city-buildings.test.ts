@@ -2,7 +2,7 @@ import { polygonArea, polygonContains } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { buildCity } from "../lib/map-gen";
 import { buildBlock, convexPieces, inset, isConvex } from "../lib/map-gen/buildings";
-import type { Pt } from "../lib/map-gen/geometry";
+import { nearestOnOutline, type Pt } from "../lib/map-gen/geometry";
 import { roofSlopes } from "../lib/map-style";
 import { townInput } from "./city-plan-fixtures";
 
@@ -72,8 +72,9 @@ describe("the houses of a block", () => {
     expect(city.buildings.length).toBeGreaterThan(100);
     expect(again.buildings).toEqual(city.buildings);
     expect(city.buildings.every(({ tone: t }) => t >= 0 && t < 4)).toBe(true);
-    const ground = [...city.blocks, ...city.gardens], near = (p: Pt) => ground.some((blk) => polygonContains(blk, p));
-    const inside = city.buildings.filter(({ points }) => points.every((p) => near(p) || ground.some((blk) => blk.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.3))));
+    // a house's front corners sit on the edge of its block, so a corner on the outline counts as inside
+    const ground = [...city.blocks, ...city.gardens], near = (p: Pt) => ground.some((blk) => polygonContains(blk, p) || nearestOnOutline(blk, p[0], p[1]).d < 0.35);
+    const inside = city.buildings.filter(({ points }) => points.every(near));
     expect(inside.length / city.buildings.length).toBeGreaterThan(0.97);
   });
 });

@@ -133,7 +133,7 @@ function cut(poly: Pt[], p: Pt, u: Pt, keep: 1 | -1): Pt[] {
 }
 
 /** A whole block that is too small for a ring, as one building or a few side by side along its long way. */
-function whole(poly: Pt[], key: number, seed: number, tone: (p: Pt) => number): House[] {
+export function whole(poly: Pt[], key: number, seed: number, tone: (p: Pt) => number): House[] {
   const c = centroid(poly);
   let best = 0, bi = 0;
   poly.forEach((p, i) => { const l = len(sub(poly[(i + 1) % poly.length], p)); if (l > best) { best = l; bi = i; } });

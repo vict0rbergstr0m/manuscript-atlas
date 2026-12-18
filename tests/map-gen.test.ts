@@ -1157,13 +1157,13 @@ describe("map-gen landmarks", () => {
     expect(ranksOf([{ id: "c", type: "city" }, { id: "g", type: "gate", parentId: "c" }], "city").g).toBe(1);
   });
 
-  it("claims ground that no block, lot or garden covers, and ends main streets at its edge", () => {
+  it("claims ground that no block, house or garden covers, and ends main streets at its edge", () => {
     for (const seed of [3, 5]) {
       const { city } = scene(all, { seed });
       expect(city.landmarks.map(({ kind }) => kind).sort()).toEqual(["castle", "gate", "market", "park", "temple"]);
       for (const { id, area, kind } of city.landmarks) {
         for (const block of [...city.blocks, ...city.gardens]) expect(overlaps(area, block), `${id} overlaps a block`).toBe(false);
-        for (const lot of city.lots) for (const p of lot) expect(polygonContains(area, p), `${id} holds a lot`).toBe(false);
+        for (const house of city.buildings) for (const p of house.points) expect(polygonContains(area, p), `${id} holds a house`).toBe(false);
         if (kind === "gate") continue;
         for (const gate of city.gates) for (const p of gate.street ?? []) expect(polygonContains(grow(area, 0.96), p), `${id} holds a street`).toBe(false);
       }

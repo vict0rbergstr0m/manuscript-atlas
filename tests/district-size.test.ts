@@ -146,7 +146,9 @@ describe("a district inside another stays on its parent's ground", () => {
     // the parent is drawn as if the sub-district were not there
     expect(ringsOf(city, "old")).toEqual(ringsOf(alone, "old"));
     expect(areaOf(ringsOf(city, "old"))).toBe(areaOf(ringsOf(alone, "old")));
-    expect(city.innerWalls.filter(({ id }) => id === "old")).toEqual(alone.innerWalls.filter(({ id }) => id === "old"));
+    // (its gates sit where the main streets cross it, and those are routed round whatever else is on the ground, so they may shift a little)
+    const wall = (c: CityMap) => c.innerWalls.filter(({ id }) => id === "old").map(({ gates: _gates, ...rest }) => rest);
+    expect(wall(city)).toEqual(wall(alone));
   });
 
   it("pulls a place in a sub-district that is dropped outside the parent back inside, and says so", () => {

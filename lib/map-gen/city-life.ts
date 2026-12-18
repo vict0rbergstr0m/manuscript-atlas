@@ -160,27 +160,6 @@ function waterTest(city: CityMap): (x: number, y: number) => boolean {
 /** Closed or open, the ring of a polygon without its repeated last point. */
 const unclosed = (ring: readonly Pt[]) => ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
 
-/** A ring moved outward by `by` (the way off its inside), each corner along the mean of its two edges' normals. */
-function outward(ring: readonly Pt[], by: number): Pt[] {
-  const n = ring.length, out: Pt[] = [];
-  // Which way is out: the side of the first edge's middle that is not in the ring.
-  const [ax, ay] = ring[0], [bx, by2] = ring[1], len = Math.hypot(bx - ax, by2 - ay) || 1;
-  const nx = -(by2 - ay) / len, ny = (bx - ax) / len, mx = (ax + bx) / 2, my = (ay + by2) / 2;
-  const sign = inside(ring, mx + nx * 0.6, my + ny * 0.6) ? -1 : 1;
-  for (let i = 0; i < n; i++) {
-    const p = ring[(i + n - 1) % n], c = ring[i], q = ring[(i + 1) % n];
-    const l0 = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, l1 = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
-    const n0x = (-(c[1] - p[1]) / l0) * sign, n0y = ((c[0] - p[0]) / l0) * sign, n1x = (-(q[1] - c[1]) / l1) * sign, n1y = ((q[0] - c[0]) / l1) * sign;
-    let mxn = n0x + n1x, myn = n0y + n1y;
-    const l = Math.hypot(mxn, myn) || 1;
-    mxn /= l; myn /= l;
-    // A sharp corner would throw the point far out; keep it within twice the distance.
-    const k = by / Math.max(0.5, mxn * n0x + myn * n0y);
-    out.push([c[0] + mxn * k, c[1] + myn * k]);
-  }
-  return out;
-}
-
 const centreOf = (poly: readonly Pt[]) => { const c = centroidOf(poly); return inside(poly, c[0], c[1]) ? c : poly[0]; };
 
 /**
@@ -234,7 +213,6 @@ export function cityLife(city: CityMap, seed = 0): Life {
     streets.push(points);
   }
   city.gates.forEach((g, k) => { if (!usedGates.has(k) && g.street && g.street.length > 1) streets.push(g.street.slice().reverse()); });
-  const rings = (city.plan?.rings ?? []).filter((ring) => ring.length > 2);
 
   const runs: Pt[][] = [];
   for (const line of streets) for (const cut of clipRuns(line, E, E, W - E, H - E)) for (const run of clearRuns(cut, 2, 22)) runs.push(run);
@@ -250,39 +228,24 @@ export function cityLife(city: CityMap, seed = 0): Life {
     for (let n = whole(per * 0.5, r); n > 0 && carts < CARTS; n--, carts++) { const speed = 3.3 * (0.85 + r() * 0.3); b.walker(K.CART, path, speed, cycles(length, speed, r), { side: 1.7, size: sizeOf(r) }); }
     for (let n = whole(per * 0.2, r); n > 0 && riders < RIDERS; n--, riders++) { const speed = 5.2 * (0.85 + r() * 0.3); b.walker(K.RIDER, path, speed, cycles(length, speed, r), { side: 1.8, size: sizeOf(r) }); }
   });
-  // The ring streets are loops, walked round by a few.
-  rings.forEach((ring, k) => {
-    const r = stream(200 + k), closed = [...ring, ring[0]];
-    for (const run of clearRuns(closed, 2, 40)) {
-      if (!run.every(([x, y]) => free(x, y))) continue;
-      const length = lengthOf(run), path = b.path(run);
-      if (path < 0) continue;
-      for (let n = Math.max(1, whole((length / 100) * size * 1.2, r)); n > 0; n--) { const speed = 2.1 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.2, size: sizeOf(r) }); }
-    }
+  // The side streets are walked by a few each, in both directions.
+  const sideRuns: Pt[][] = [], laneRuns: Pt[][] = [];
+  city.streets.forEach((street) => {
+    if (street.rank === 0) return;
+    for (const cut of clipRuns(street.points, E, E, W - E, H - E)) for (const run of clearRuns(cut, 1.5, street.rank === 1 ? 26 : 20)) (street.rank === 1 ? sideRuns : laneRuns).push(run);
+  });
+  sideRuns.forEach((run, k) => {
+    const r = stream(200 + k), length = lengthOf(run), path = b.path(run);
+    if (path < 0 || walkers >= WALKERS + 26 * size) return;
+    for (let n = Math.max(r() < 0.55 ? 1 : 0, whole((length / 100) * size * 0.9, r)); n > 0; n--, walkers++) { const speed = 2.1 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.2, size: sizeOf(r) }); }
   });
 
-  // ---------------------------------------------------------------- the lanes round the blocks
-  // The street between blocks is the gap between their outlines, so a run of a block's edge, moved a little out, is a lane that no house stands in.
+  // ---------------------------------------------------------------- the lanes between the blocks
+  // A few of the narrow lanes have someone in them.
   const lanes: Pt[][] = [];
   {
-    const want = clamp(Math.round(nb / 48), 0, 38), order = city.blocks.map((_, i) => i).sort((a, c) => hash2(a, 3, seed + 5) - hash2(c, 3, seed + 5));
-    for (const bi of order) {
-      if (lanes.length >= want) break;
-      const ring = unclosed(city.blocks[bi]);
-      if (ring.length < 3 || areaOf(ring) < 150) continue;
-      const r = stream(300 + bi), off = outward(ring, 1.8), n = off.length, start = Math.floor(r() * n), target = 34 + r() * 70;
-      const run: Pt[] = [off[start]];
-      let total = 0;
-      for (let k = 1; k <= Math.min(5, n - 1) && total < target; k++) { const a = off[(start + k - 1) % n], c = off[(start + k) % n]; total += Math.hypot(c[0] - a[0], c[1] - a[1]); run.push(c); }
-      if (total < 22) continue;
-      // Every few px along it must be clear of houses and of the frame.
-      let clear = true;
-      for (let k = 0; k < run.length - 1 && clear; k++) {
-        const [ax, ay] = run[k], [cx, cy] = run[k + 1], steps = Math.max(1, Math.ceil(Math.hypot(cx - ax, cy - ay) / 2.5));
-        for (let s = 0; s <= steps; s++) { const x = ax + ((cx - ax) * s) / steps, y = ay + ((cy - ay) * s) / steps; if (!free(x, y) || houses.near(x, y, 0.5)) { clear = false; break; } }
-      }
-      if (clear) lanes.push(run);
-    }
+    const want = clamp(Math.round(nb / 48), 0, 38), order = laneRuns.map((_, i) => i).sort((a, c) => hash2(a, 3, seed + 5) - hash2(c, 3, seed + 5));
+    for (const li of order) { if (lanes.length >= want) break; lanes.push(laneRuns[li]); }
     lanes.forEach((run, k) => {
       const r = stream(400 + k), length = lengthOf(run), path = b.path(run);
       if (path < 0) return;
@@ -332,8 +295,8 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- hens in the yards
   {
-    const yards = city.courtyards.map((poly, i) => ({ poly, i, area: areaOf(poly) })).filter((y) => y.area > 36 && free(...centreOf(y.poly))).sort((a, c) => hash2(a.i, 7, seed + 9) - hash2(c.i, 7, seed + 9));
-    const farms = Math.min(yards.length, clamp(Math.round(city.courtyards.length / 14), 0, 8));
+    const yards = [...city.courtyards, ...city.gardens].map((poly, i) => ({ poly, i, area: areaOf(poly) })).filter((y) => y.area > 36 && free(...centreOf(y.poly))).sort((a, c) => hash2(a.i, 7, seed + 9) - hash2(c.i, 7, seed + 9));
+    const farms = Math.min(yards.length, clamp(Math.round((city.courtyards.length + city.gardens.length) / 14), 1, 8));
     for (let f = 0; f < farms; f++) {
       const { poly, i } = yards[f], r = stream(800 + i), c = centreOf(poly), hens = 2 + Math.floor(r() * 3);
       for (let k = 0; k < hens; k++) {
@@ -419,6 +382,20 @@ export function cityLife(city: CityMap, seed = 0): Life {
       }
     });
   }
+
+  // The town's own market square, where no market was laid by hand, has its crowd too.
+  city.squares.forEach((sq, si) => {
+    if (sq.kind !== "market" || sq.points.length < 3 || squares.some(({ at }) => inside(sq.points, at[0], at[1]))) return;
+    const r = stream(950 + si), middle = centreOf(sq.points), [x0, y0, x1, y1] = boxOf(sq.points);
+    squares.push({ at: middle, room: Math.max(x1 - x0, y1 - y0) / 2, poly: sq.points });
+    const crowd = clamp(Math.round(6 + (x1 - x0) * 0.1 + r() * 5), 8, 16);
+    for (let k = 0, t = 0; k < crowd && t < 80; t++) {
+      const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
+      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 2.5 || !free(x, y) || houses.near(x, y, 1)) continue;
+      b.wanderer(town(r), [x, y], 1.1 + r() * 1.5, 0.9 + r() * 1.1, 0.5 + r() * 0.4, r() * 6.28, sizeOf(r));
+      k++;
+    }
+  });
 
   // ---------------------------------------------------------------- the guards of the gates and the wall
   if (city.walled && city.plan?.wall !== "palisade") {

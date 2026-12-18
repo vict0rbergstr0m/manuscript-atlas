@@ -49,11 +49,13 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
     const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length;
     return { points, tone: Math.floor(hash2(Math.round(cx / 6), Math.round(cy / 6), pattern + 3) * 4), angle: [20, -50, 80][pattern % 3] };
   }), [city.fields]);
-  const streets = city.gates.filter(({ street }) => street);
   const decks = city.bridges.filter(({ scale }) => scale !== undefined) as (Spot & { scale: number })[];
   const roadD = useMemo(() => city.roads.map(({ points, junctionIndex }) => curve.road(points, junctionIndex)), [city.roads]);
-  const streetD = useMemo(() => streets.map(({ street }) => curve.basis(street!)), [streets]);
-  const ringD = useMemo(() => (city.plan?.rings ?? []).map((points) => curve.basis(points)), [city.plan]);
+  const lanes = useMemo(() => ([2, 1, 0] as const).map((rank) => {
+    const own = city.streets.filter((street) => street.rank === rank);
+    return { rank, width: own[0]?.width ?? 6, d: own.map(({ points }) => curve.open(points)).join("") };
+  }), [city.streets]);
+  const squares = useMemo(() => polys(city.squares.map(({ points }) => points)), [city.squares]);
   const ground = [city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("");
   return (
     <>
@@ -66,13 +68,16 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
       {roadD.map((d, index) => <g key={index}><path className="st-edge" strokeWidth="8.6" d={d} /><path className="st st-road" strokeWidth="7" d={d} /></g>)}
       <Merged className="pier" d={city.piers.map(({ x, y, angle, scale }) => shapes.box({ x, y, angle }, 0, -3, 30 * (scale ?? 1), 6)).join("")} />
       <path className="ground" fillRule="evenodd" d={ground} />
-      <path className="ground-stipple" fillRule="evenodd" d={ground} />
       {/* water the author chose runs over the ground, through the walls */}
       {city.water && <CityRivers shore={city.shore} />}
       <Merged className="wquay-band" d={city.water?.quays.map((points) => curve.open(points)).join("") ?? ""} />
       <Merged className="wquay" d={city.water?.quays.map((points) => curve.open(points)).join("") ?? ""} />
-      {ringD.map((d, index) => <g key={`ring${index}`}><path className="st-edge" strokeWidth="6.8" d={d} /><path className="st" strokeWidth="5.6" d={d} /></g>)}
-      {streetD.map((d, index) => <g key={index}><path className="st-edge" strokeWidth="9.6" d={d} /><path className="st st-main" strokeWidth="8.4" d={d} /></g>)}
+      {/* the streets: every kerb first, then the pale paving over them, so that streets meet cleanly; the squares over the streets they open out of */}
+      {lanes.map(({ rank, width, d }) => <Merged key={`e${rank}`} className={`st-edge st-edge-${rank}`} strokeWidth={width + 1.5} d={d} />)}
+      {lanes.map(({ rank, width, d }) => <Merged key={`s${rank}`} className={`st st-r${rank}`} strokeWidth={width} d={d} />)}
+      <Merged className="square-edge" d={squares} />
+      <Merged className="square" d={squares} />
+      <Merged className="square-stipple" d={squares} />
       {borders && city.districts.map(({ id, rings, tint }) => <path key={id} className="dfill" fill={tintColors[tint].fill} fillRule="evenodd" d={polys(rings)} />)}
       <path className="garden" d={polys(city.gardens)} />
       <Roofs buildings={city.buildings} courtyards={city.courtyards} />

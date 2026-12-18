@@ -1,23 +1,25 @@
 import { polygonArea, polygonContains } from "d3-polygon";
-import { H, W, chain, coastLines, f1, grow, nearestOnOutline, overlaps, region, round1, segDist, segX, shrink, type Pt } from "./geometry";
+import { H, W, chain, coastLines, dist as span, f1, grow, nearestOnOutline, overlaps, region, round1, segDist, segX, shrink, type Pt } from "./geometry";
 import { ranksOf } from "./detail";
 import { districtSize, keepOnSheet } from "./labels";
 import { poles } from "./polylabel";
 import { Heap } from "./heap";
-import { isInner, type Placed } from "./layout";
+import { isInner } from "./layout";
 import { cellsPath, cellsWhere, cheapest, coastSegs, component, edgeSegs, finder, makeMesh } from "./mesh";
 import { fbm, hash2, idNum } from "./noise";
 import { isLandmarkType, type LandmarkType } from "../schema/place-types";
 import { cityPlan } from "../schema/settlement";
-import { axisOf, offsetOutline, polyLineDist, rayHit, reachFn, turn } from "./city-plan";
+import { axisOf, offsetOutline, rayHit, reachFn, turn } from "./city-plan";
 import { beside, bridgeSpots, dryRuns, makeRiver, makeShore, resample, runsWhere, sideAngle } from "./city-water";
 import { buildLandmark, footprint as landmarkFootprint, landmarkRadius } from "./landmark";
 import type { CityMap, Glyph, Label, Landmark, LogEntry, MapInput, Marker, Spot } from "./types";
-import { breakWall, districtWall, largest, shapedWall, wallCrosses, wallGates, wallTowers, type WallLine } from "./inner-wall";
+import { breakWall, districtWall, largest, shapedWall, wallGates, wallTowers, type WallLine } from "./inner-wall";
 import { colourDistricts, groundRings, inset, outlineRing } from "./district-area";
 import { blendRadii, bendRadii, fromPolar, holdRadii, isPinned, polarOf, polarWhere, radiusAt, roundedHull, wallOwnerId, type Circle } from "./wall-shape";
 import { icons, solveWorld } from "./world";
-import { buildBlock, ROOF_TONES, type House } from "./buildings";
+import { ROOF_TONES, type House } from "./buildings";
+import { buildNet, marketShape, routeMain, type Square } from "./streets";
+import { buildLots } from "./lots";
 import { cityShore } from "./city-shore";
 
 export const ZOOM = 4;
@@ -59,6 +61,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const toWd = (x: number, y: number): Pt => [(x - W / 2) / Z + c.x, (y - H / 2) / Z + c.y];
 
   const m = makeMesh(idNum(c.id) * 101 + S, 46, 32), { pts, n, nb, del } = m, ctr: Pt = [W / 2, H / 2];
+  (globalThis as any).__M?.('ground');
   // ground: world elevation and forest, smoothly sampled, plus fine noise
   const e = new Float32Array(n), fw = new Float32Array(n), nearWorld = finder(wm);
   for (let i = 0; i < n; i++) {
@@ -160,6 +163,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(...pts[i]) && (!footprint || footprint.has(...toWd(...pts[i]))) ? 1 : 0));
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 
+  (globalThis as any).__M?.('rivers');
   // rivers and roads carried over from the world map
   const rivers = world.rivers.map((r) => ({ points: r.points.map((p) => toV(...p)), width: Math.min(24, r.width * Z * 1.3) }));
   if (mode === "none") rivers.length = 0;
@@ -179,9 +183,13 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   for (const r of rivers) {
     const xs = r.points.map((p) => p[0]), ys = r.points.map((p) => p[1]);
     if (Math.max(...xs) < -50 || Math.min(...xs) > W + 50 || Math.max(...ys) < -50 || Math.min(...ys) > H + 50) continue;
+    const reach_ = r.width / 2 + 5;
+    // each stretch with the box it can be near (a cell far from a stretch is not measured against it)
+    const stretches = r.points.slice(1).map((q, k) => ({ a: r.points[k], b: q, x0: Math.min(r.points[k][0], q[0]) - reach_, x1: Math.max(r.points[k][0], q[0]) + reach_, y0: Math.min(r.points[k][1], q[1]) - reach_, y1: Math.max(r.points[k][1], q[1]) + reach_ }));
     for (let i = 0; i < n; i++) {
       if (water[i]) continue;
-      for (let k = 1; k < r.points.length; k++) if (segDist(pts[i][0], pts[i][1], ...r.points[k - 1], ...r.points[k]) < r.width / 2 + 5) { onRiver[i] = 1; break; }
+      const [px, py] = pts[i];
+      for (const st of stretches) if (px >= st.x0 && px <= st.x1 && py >= st.y0 && py <= st.y1 && segDist(px, py, ...st.a, ...st.b) < reach_) { onRiver[i] = 1; break; }
     }
   }
   const roads = world.roads.map((r) => ({ points: r.points.map((p) => toV(...p)), fromId: r.fromId, toId: r.toId, junctionIndex: r.junctionIndex }));
@@ -202,6 +210,23 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   // The author's plan: more gates than the roads give, each with a short road outward, and a turn for a grid.
   const roadGn = gates.length, deg = (a: number) => (a * 180) / Math.PI, angleOf = (g: { x: number; y: number }) => Math.atan2(g.y - ctr[1], g.x - ctr[0]);
   const custom = design.streets === "grid" || design.streets === "radial", mixed = design.streets === "mixed";
+  /** Whether a point lies within `gap` (at most 24) of a river's bank; the river's pieces are kept in a grid so a query looks at few of them. */
+  let riverGrid: Map<number, [Pt, Pt, number][]> | null = null;
+  const nearRiver = (p: Pt, gap: number) => {
+    if (!riverGrid) {
+      riverGrid = new Map();
+      for (const { points, width } of rivers) for (let k = 1; k < points.length; k++) {
+        const a = points[k - 1], b = points[k], reach = width / 2 + 26;
+        for (let ix = Math.floor((Math.min(a[0], b[0]) - reach) / 32); ix <= Math.floor((Math.max(a[0], b[0]) + reach) / 32); ix++) for (let iy = Math.floor((Math.min(a[1], b[1]) - reach) / 32); iy <= Math.floor((Math.max(a[1], b[1]) + reach) / 32); iy++) {
+          const key = ix * 4096 + iy, list = riverGrid.get(key);
+          if (list) list.push([a, b, width / 2]); else riverGrid.set(key, [[a, b, width / 2]]);
+        }
+      }
+    }
+    const list = riverGrid.get(Math.floor(p[0] / 32) * 4096 + Math.floor(p[1] / 32));
+    if (list) for (const [a, b, half] of list) if (segDist(p[0], p[1], a[0], a[1], b[0], b[1]) < half + gap) return true;
+    return false;
+  };
   const inRiver = (p: Pt, gap = 3) => rivers.some(({ points, width }) => points.some((q, k) => k && segDist(p[0], p[1], ...points[k - 1], ...q) < width / 2 + gap));
   /** Water the author chose: the shore, and the river's channel. */
   const wetAt = (p: Pt) => mode !== "auto" && (!!shore?.wet(p, 2) || inRiver(p));
@@ -247,6 +272,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const reach = custom || mixed ? reachFn(wall, ctr) : () => 0;
 
   const waterEdge = shore;
+  (globalThis as any).__M?.('landmarks');
   // landmarks claim ground of their own: a gate snaps to the wall, a harbour to the water
   type Plan = { id: string; kind: LandmarkType; x: number; y: number; r: number; angle: number; dock?: boolean; area: Pt[]; zone: ReturnType<typeof region> };
   const plans: Plan[] = [];
@@ -389,44 +415,78 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     return path;
   }
 
-  // main streets: each gate to the market square over the city's own cells
-  const plazaPoint = suggestedPoint(ctr), plaza = plazaPoint ? del.find(...plazaPoint) : -1, street = new Uint8Array(n);
-  for (const g of gates) {
-    if (plaza < 0) continue;
-    if (custom) {
-      const route = laidRoute(g, ctr);
-      if (route) { g.street = stopAtLandmarks(route).map(round1); continue; }
+  (globalThis as any).__M?.('mainstreets');
+  // main streets: each gate to the market square, over the lie of the ground
+  const plazaPoint = suggestedPoint(ctr);
+  const marketPlan = plans.find((q) => q.kind === "market");
+  let marketAt: Pt = marketPlan ? [marketPlan.x, marketPlan.y] : plazaPoint ?? ctr;
+  // a square never lies on a castle's or temple's ground: it moves to the open ground beside it
+  const heavy = (p: Pt) => plans.find((q) => q.kind !== "gate" && q.kind !== "market" && q.zone.has(...p));
+  const blocker = marketPlan ? undefined : heavy(marketAt);
+  if (blocker) {
+    const turn0 = idNum(c.id) % 12;
+    for (let k = 0; k < 12; k++) {
+      const a = ((turn0 + k) * Math.PI) / 6, q: Pt = [blocker.x + Math.cos(a) * (blocker.r + 38), blocker.y + Math.sin(a) * (blocker.r + 38)];
+      if (wallRegion.has(...q) && dry(q) && !heavy(q)) { marketAt = q; break; }
     }
-    const a = del.find(g.x + (ctr[0] - g.x) * 0.08, g.y + (ctr[1] - g.y) * 0.08);
-    const D = new Float64Array(n).fill(Infinity), pv = new Int32Array(n).fill(-1), q = new Heap();
-    D[a] = 0; q.push(0, a);
-    while (q.size) {
-      const u = q.pop();
-      if (u === plaza) break;
-      for (const v of nb[u]) {
-        if (!inside[v] || water[v]) continue;
-        const L = Math.hypot(pts[v][0] - pts[u][0], pts[v][1] - pts[u][1]);
-        let k = 1 + 12 * Math.abs(e[v] - e[u]);
-        if (onRiver[v] && !onRiver[u]) k += 6;
-        if (street[v]) k *= 0.5;
-        if (solid[v]) k *= 4;
-        const nd = D[u] + L * k;
-        if (nd < D[v]) { D[v] = nd; pv[v] = u; q.push(nd, v); }
-      }
-    }
-    if (!isFinite(D[plaza])) continue;
-    const path: number[] = [];
-    for (let u = plaza; u !== -1; u = pv[u]) path.push(u);
-    path.forEach((u, k) => {
-      street[u] = 1;
-      if (onRiver[u] && k && !onRiver[path[k - 1]]) {
-        const p0 = pts[path[k - 1]], p1 = pts[path[Math.min(path.length - 1, k + 1)]];
-        bridges.push({ x: f1(pts[u][0]), y: f1(pts[u][1]), angle: f1((Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180) / Math.PI) });
-      }
-    });
-    g.street = stopAtLandmarks([[g.x, g.y] as Pt, ...[...path].reverse().map((u) => pts[u])]).map(round1);
   }
+  const hardWet = (p: Pt) => water[nearDry(p[0], p[1])] === 1 || !!shore?.wet(p, 2);
+  const softWet = (p: Pt) => onRiver[nearDry(p[0], p[1])] === 1 || nearRiver(p, 2);
+  const marketGround = marketPlan ? marketPlan.area : undefined;
+  const bridgeAlong = (line: Pt[]) => {
+    let was = false;
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1], b = line[k], steps = Math.max(1, Math.ceil(span(a, b) / 4));
+      for (let t = 1; t <= steps; t++) {
+        const p: Pt = [a[0] + ((b[0] - a[0]) * t) / steps, a[1] + ((b[1] - a[1]) * t) / steps], now = softWet(p);
+        if (now && !was) bridges.push({ x: f1(p[0]), y: f1(p[1]), angle: f1(deg(Math.atan2(b[1] - a[1], b[0] - a[0]))) });
+        was = now;
+      }
+    }
+  };
+  for (const g of gates) {
+    if (!custom) continue;
+    const route = laidRoute(g, ctr);
+    if (route) g.street = stopAtLandmarks(route).map(round1);
+  }
+  const wallMean = wall.reduce((s, p) => s + span(p, ctr), 0) / wall.length;
+  const pending: { x: number; y: number }[] = gates.filter((g) => !g.street);
+  const gateCount = pending.length;
+  // a town with fewer than three ways in still has main streets: spokes from the square to the edge of its ground, none of which is a gate
+  if (gates.length < 3) {
+    const turn0 = (idNum(c.id) % 360) * Math.PI / 180, taken_ = gates.map((g) => Math.atan2(g.y - marketAt[1], g.x - marketAt[0]));
+    for (let k = 0; k < 12 && pending.length < (gates.length ? 3 : 4); k++) {
+      const a = turn0 + (k * Math.PI * 2) / 5;
+      if (taken_.some((t) => Math.abs(Math.atan2(Math.sin(t - a), Math.cos(t - a))) < 0.9)) continue;
+      const hit = rayHit(wall, marketAt, a)?.at;
+      if (!hit || !dry([hit[0] + (marketAt[0] - hit[0]) * 0.08, hit[1] + (marketAt[1] - hit[1]) * 0.08])) continue;
+      pending.push({ x: f1(hit[0]), y: f1(hit[1]) }); taken_.push(a);
+    }
+  }
+  const _t1 = performance.now();
+  const routed = routeMain({
+    seed: S + idNum(c.id), ctr, ground: wall, inGround: (p) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))),
+    hard: hardWet, soft: softWet, elev: (p) => e[nearDry(p[0], p[1])],
+    zones: plans.filter((q) => q.kind !== "gate" && q.kind !== "market").map((q) => ({ id: q.id, kind: q.kind, area: q.area, zone: q.zone })),
+    market: marketAt, ...(marketGround ? { marketZone: marketGround } : {}), gates: pending, radius: wallMean,
+  });
+  const spokes: Pt[][] = [];
+  pending.forEach((g, k) => {
+    const route = routed.routes[k];
+    if (!route) return;
+    const line = stopAtLandmarks(route).map(round1);
+    bridgeAlong(line);
+    if (k < gateCount) (g as typeof gates[number]).street = line;
+    else spokes.push(routed.own[k]!.map(round1));
+  });
+  // what each main street owns of its line (a trunk it shares with another is drawn once)
+  const mainOwn: Pt[][] = [...gates.flatMap((g) => {
+    if (!g.street) return [];
+    const k = pending.indexOf(g);
+    return [k >= 0 && routed.own[k] ? routed.own[k]!.map(round1) : g.street];
+  }), ...spokes];
 
+  (globalThis as any).__M?.('districts');
   // districts: the old split gives each the ground nearest to it; it now only caps an automatic size and tells which places a district reaches out to hold
   const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as (typeof kids[number] | undefined) },
     ...districts.flatMap((district) => { const point = stable.get(district.id); return point ? [{ x: point[0], y: point[1], p: district }] : []; })];
@@ -495,6 +555,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const spotOf = (id: string): Pt => { const plan = plans.find((q) => q.id === id); return plan ? [plan.x, plan.y] : stable.get(id)!; };
   const pinnedKids = kids.filter((k) => isPinned(k) && lay.byId.has(k.id) && stable.has(k.id));
   const familyOf = (k: number) => new Set([k, ...dseeds.flatMap((o, j) => o.p && lay.tree.ancestors(o.p.id).includes(dseeds[k].p!.id) ? [j] : [])]);
+  (globalThis as any).__M?.('wallplaces');
   // places on the city's own wall: no tower stands within reach of one, and each without a footprint of its own is a bastion in the wall
   const cityPins = walled ? pinnedKids.filter((kid) => !wallOwnerId(lay.tree, kid.id)) : [];
   const shaped = new Map<number, Pt[]>(), shapeLog: string[] = [];
@@ -634,6 +695,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       }
     }
   }
+  (globalThis as any).__M?.('districtwalls');
   // a walled district closes a wall round its ground and the ground of the districts inside it
   const innerWalls: CityMap["innerWalls"] = [];
   dseeds.forEach((d, k) => {
@@ -651,10 +713,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       innerWalls.push({ id: d.p.id, points: points.map(round1), closed, gates: doors, towers: [...wallTowers(points, closed, [...doors, ...spots.map(([x, y]) => ({ x, y, angle: 0 }))]), ...bastions] });
     }
   });
-  const special = new Set(kids.filter((k) => k.type !== "district" && k.type !== "room").map((k) => {
-    const point = stable.get(k.id);
-    return point ? del.find(...point) : del.find(...toV(k.x ?? c.x, k.y ?? c.y));
-  }));
 
   // open land outside the walls is farmed
   const fields: CityMap["fields"] = [];
@@ -679,68 +737,20 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     piers.push({ x: f1(x0), y: f1(y0), angle: f1((Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI) });
   }
 
-  // inside the walls: open ground, then blocks split into lots
-  const blocks: Pt[][] = [], lots: [Pt, Pt][] = [], gardens: Pt[][] = [];
+  (globalThis as any).__M?.('preNet');
+  // inside the walls: the streets come first (side streets off the main ones, a lane inside the wall, a grid or rings where the author chose them), then the ground between them is cut into blocks and the blocks into plots
+  const ringLines: Pt[][] = [];
+  const fits = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))) && dry(p);
   // Mixed: the old core keeps its winding streets, as does any walled district; the rest is laid out on a grid.
   const core = (p: Pt, i: number) => dseeds.some((d, k) => d.p?.walled && region_[i] === k) || Math.hypot(p[0] - ctr[0], p[1] - ctr[1]) < reach(Math.atan2(p[1] - ctr[1], p[0] - ctr[0])) * 0.66;
-  const fade = design.wall === "none" ? 0.6 : 0.35;
-  for (let i = 0; i < n && !custom; i++) {
-    if (!inside[i] || water[i] || onRiver[i] || street[i] || taken[i] || special.has(i)) continue;
-    if (Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]) < 34) continue;
-    if (mixed && !core(pts[i], i)) continue;
-    const edge = nb[i].some((j) => region_[j] !== region_[i] && region_[j] >= 0), outer = nb[i].some((j) => !inside[j]);
-    if (m.poly[i].some((point) => !wallRegion.has(...point) || (footprint && !footprint.has(...toWd(...point))) || wetAt(point))) continue;
-    const density = world.settlements[c.id]?.density ?? 10000;
-    if (hash2(i, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(m.poly[i], 4).pts.map(round1)); continue; }
-    const sh = shrink(m.poly[i], edge ? 5 : 1.7);
-    if (innerWalls.some((w) => wallCrosses(sh.pts, w.points, w.closed))) continue;
-    if (outer && hash2(i, 13, S) < fade) { gardens.push(sh.pts.map(round1)); continue; }
-    blocks.push(sh.pts.map(round1));
-    const cnt = sh.pts.length;
-    for (let k = 0; k < cnt; k++) {
-      if (hash2(i, 30 + k, S) < 0.3) continue;
-      const a = sh.pts[k], b = sh.pts[(k + 1) % cnt];
-      lots.push([round1(sh.c), round1([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])]);
-    }
-  }
-  // Blocks of a laid-out plan, built from their own corners rather than from the ground's cells.
-  const organicBlocks = blocks.length;
-  const ringLines: Pt[][] = [];
-  const streetLines = gates.flatMap((g) => g.street ? [g.street] : []);
-  const fits = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))) && dry(p);
-  /** Lays one block if the ground allows; `mids` are the middles of its sides, which its lots run to. */
-  const addBlock = (poly: Pt[], mids: Pt[], key: number) => {
-    const mid: Pt = [poly.reduce((a, p) => a + p[0], 0) / poly.length, poly.reduce((a, p) => a + p[1], 0) / poly.length];
-    if (Math.hypot(mid[0] - ctr[0], mid[1] - ctr[1]) < 36 || !poly.every(fits)) return;
-    if (mixed && (core(mid, del.find(mid[0], mid[1])) || blocks.slice(0, organicBlocks).some((b) => overlaps(b, poly)))) return;
-    if (landArea.some((area) => overlaps(poly, area)) || [...special].some((cell) => Math.hypot(pts[cell][0] - mid[0], pts[cell][1] - mid[1]) < 15)) return;
-    if (streetLines.some((line) => polyLineDist(poly, line, (p) => polygonContains(poly, p)) < 5)) return;
-    if (innerWalls.some((w) => wallCrosses(poly, w.points, w.closed))) return;
-    const density = world.settlements[c.id]?.density ?? 10000;
-    const sh = shrink(poly, 0);
-    if (hash2(key, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(poly, 3).pts.map(round1)); return; }
-    if (nearestOnOutline(wall, mid[0], mid[1]).d < (design.wall === "none" ? 40 : 26) && hash2(key, 13, S) < fade) { gardens.push(poly.map(round1)); return; }
-    blocks.push(poly.map(round1));
-    mids.forEach((to, k) => { if (hash2(key, 30 + k, S) >= 0.3) lots.push([round1(sh.c), round1(to)]); });
-  };
-  if (design.streets === "grid" || mixed) {
-    const jitter = (key: number, k: number) => (hash2(key, 90 + k, S) - 0.5) * 2.8;
-    const mainAt = (p: Pt) => aligned.some(([a, b]) => segDist(p[0], p[1], a[0], a[1], b[0], b[1]) < 2.5);
-    for (let i = 0; i < U.length - 1; i++) for (let j = 0; j < V.length - 1; j++) {
-      const u0 = U[i], u1 = U[i + 1], v0 = V[j], v1 = V[j + 1], key = i * 64 + j;
-      const side = (a: Pt, b: Pt) => (mainAt(fromLat([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) ? 8 : 3.5);
-      const hb = side([u0, v0], [u1, v0]), hr = side([u1, v0], [u1, v1]), ht = side([u1, v1], [u0, v1]), hl = side([u0, v1], [u0, v0]);
-      const quad = ([[u0 + hl, v0 + hb], [u1 - hr, v0 + hb], [u1 - hr, v1 - ht], [u0 + hl, v1 - ht]] as Pt[]).map((p, k) => { const q = fromLat(p); return [q[0] + jitter(key, k * 2), q[1] + jitter(key, k * 2 + 1)] as Pt; });
-      addBlock(quad, quad.map((p, k) => [(p[0] + quad[(k + 1) % 4][0]) / 2, (p[1] + quad[(k + 1) % 4][1]) / 2] as Pt), key);
-    }
-  } else if (design.streets === "radial") {
+  const settled = world.settlements[c.id]?.density ?? 10000;
+  const built = Math.min(0.98, 0.3 + Math.log(settled / 250) / Math.log(200) * 0.68);
+  if (design.streets === "radial") {
     // Rings run round, as far from the market as the ground allows; only the outermost band follows the real edge.
     const wide = reachFn(wall, ctr, 24), base = (t: number) => Math.min(reach(t) * 0.97, (wide(t) + 0.5 * reach(t)) * 0.7);
     const rad = (t: number, s: number) => (s <= 0.75 ? s * base(t) : 0.75 * base(t) + (s - 0.75) * 4 * (reach(t) - 0.75 * base(t)));
-    /** A ring's fraction `s` moved by `px` along its own spoke. */
-    const step = (t: number, s: number, px: number) => s + px / Math.max(1, (s + (px >= 0 ? 1e-6 : -1e-6)) < 0.75 ? base(t) : 4 * (reach(t) - 0.75 * base(t)));
-    const spokes = gates.map((g) => turn(angleOf(g))).sort((a, b) => a - b), at = (t: number, s: number): Pt => { const r = rad(t, s); return [ctr[0] + Math.cos(t) * r, ctr[1] + Math.sin(t) * r]; };
-    const rings = [0.4, 0.75], edges = [0, ...rings, 1], free = (p: Pt) => fits(p) && !plans.some((q) => q.kind !== "gate" && q.zone.has(...p));
+    const at = (t: number, s: number): Pt => { const r = rad(t, s); return [ctr[0] + Math.cos(t) * r, ctr[1] + Math.sin(t) * r]; };
+    const rings = [0.4, 0.75], free = (p: Pt) => fits(p) && !plans.some((q) => q.kind !== "gate" && q.zone.has(...p));
     for (const s of rings) {
       let run: Pt[] = [];
       const flush = () => { if (run.length > 2) ringLines.push(run.map(round1)); run = []; };
@@ -754,29 +764,36 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       }
       flush();
     }
-    spokes.forEach((from, w) => {
-      const to = w + 1 < spokes.length ? spokes[w + 1] : spokes[0] + Math.PI * 2, span = to - from;
-      if (span < 0.05) return;
-      const middle = from + span / 2;
-      for (let band = 0; band < edges.length - 1; band++) {
-        const a = band === 0 ? 42 / Math.max(base(middle), 80) : edges[band], b = edges[band + 1];
-        const across = Math.max(1, Math.round((span * rad(middle, (a + b) / 2)) / 34)), deep = Math.max(1, Math.round((rad(middle, b) - rad(middle, a)) / 29));
-        for (let k = 0; k < across; k++) for (let d = 0; d < deep; d++) {
-          const key = ((w * 8 + band) * 16 + k) * 16 + d, t0 = from + (span * k) / across, t1 = from + (span * (k + 1)) / across, s0 = a + ((b - a) * d) / deep, s1 = a + ((b - a) * (d + 1)) / deep;
-          const inner = d === 0 ? (band === 0 ? 2 : 6.5) : 3.5, outer = d === deep - 1 ? (band === edges.length - 2 ? 2 : 6.5) : 3.5, left = k === 0 ? 8 : 3.5, right = k === across - 1 ? 8 : 3.5;
-          const rm = (s0 + s1) / 2, ta = t0 + left / Math.max(20, rad(t0, rm)), tb = t1 - right / Math.max(20, rad(t1, rm));
-          if (tb - ta < 0.01) continue;
-          const mid = (ta + tb) / 2, arc = (s: number, push: number) => {
-            const out: Pt[] = [], steps = Math.max(2, Math.ceil(((tb - ta) * rad(ta, s)) / 14));
-            for (let q = 0; q <= steps; q++) { const t = ta + ((tb - ta) * q) / steps; out.push(at(t, step(t, s, push))); }
-            return out;
-          };
-          addBlock([...arc(s0, inner), ...arc(s1, -outer).reverse()], [at(mid, step(mid, s0, inner)), at(tb, rm), at(mid, step(mid, s1, -outer)), at(ta, rm)], key);
-        }
-      }
-    });
   }
+  const maxR = Math.max(...wall.map((p) => span(p, ctr))) + 24;
+  const gridLines: Pt[][] = design.streets === "grid" || mixed ? [...U.map((u) => [fromLat([u, -maxR]), fromLat([u, maxR])]), ...V.map((v) => [fromLat([-maxR, v]), fromLat([maxR, v])])] : [];
+  const streetDry = (p: Pt) => !(water[nearDry(p[0], p[1])] || onRiver[nearDry(p[0], p[1])]) && !wetAt(p) && !nearRiver(p, 4);
+  const gateSquares: Pt[][] = gates.flatMap((g) => {
+    if (!g.street || g.street.length < 2) return [];
+    let at: Pt = g.street[1];
+    for (const q of g.street) if (span(q, [g.x, g.y]) >= 13) { at = q; break; }
+    return [Array.from({ length: 8 }, (_, k): Pt => round1([at[0] + Math.cos((k / 8) * Math.PI * 2 + 0.4) * 8.5, at[1] + Math.sin((k / 8) * Math.PI * 2 + 0.4) * 8.5]))];
+  });
+  const zoneOf = (q: Plan, k: number) => ({ id: q.id, kind: q.kind, area: landArea[k], zone: region(landArea[k]) });
+  const coasts = [...coastLines(chain(coastSegs(m, shownWater))), ...(shore ? [{ points: shore.line.map(round1), closed: shore.closed }] : [])];
+  const inGround = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
+  const waterLines: Pt[][] = [
+    ...rivers.flatMap((r) => [1, -1].flatMap((side) => runsWhere(beside(r.points, side * (r.width / 2 + 1.5)), inGround))),
+    ...coasts.flatMap((line) => runsWhere(line.closed ? [...line.points, line.points[0]] : line.points, inGround)),
+  ];
+  const _t2 = performance.now(); (globalThis as any).__T = { main: _t2 - _t1, faces: 0 };
+  const net = buildNet({
+    seed: S + idNum(c.id), ctr, ground: wall, walled, wallWidth: design.wall === "palisade" ? 4 : 8,
+    inGround: (p) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))), wet: (p) => !streetDry(p),
+    inner: innerWalls.map((w) => ({ points: w.points, closed: w.closed })), water: waterLines,
+    zones: plans.flatMap((q, k) => q.kind === "gate" ? [] : [zoneOf(q, k)]), gateZones: plans.flatMap((q, k) => q.kind === "gate" ? [zoneOf(q, k)] : []),
+    mains: mainOwn, plaza: routed.plaza ?? (custom && !marketGround ? marketShape(S + idNum(c.id), ctr, wallMean, gates.map((g) => Math.atan2(g.y - ctr[1], g.x - ctr[0]))) : null), ...(marketGround ? { marketZone: marketGround } : {}), gateSquares,
+    pattern: design.streets, lines: design.streets === "radial" ? ringLines : gridLines, core: (p) => core(p, del.find(p[0], p[1])),
+    density: built,
+  });
+  const blocks: Pt[][] = net.faces.map((f) => f.poly);
 
+  (globalThis as any).__M?.('water');
   // The author's water: bridges where streets cross rivers, quays along the banks and the shore, and a small harbour where none was placed.
   const quays: Pt[][] = [];
   const onSheet = (p: Pt) => p[0] > 3 && p[0] < W - 3 && p[1] > 3 && p[1] < H - 3;
@@ -812,6 +829,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     }
   }
 
+  (globalThis as any).__M?.('suburbs');
   // suburbs along roads outside the walls, trees and peaks beyond
   const gl: Glyph[] = [];
   const roadBox = roads.map((r) => ({ r: r.points, x0: Math.min(...r.points.map((p) => p[0])) - 16, x1: Math.max(...r.points.map((p) => p[0])) + 16, y0: Math.min(...r.points.map((p) => p[1])) - 16, y1: Math.max(...r.points.map((p) => p[1])) + 16 }));
@@ -888,6 +906,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   gl.sort((a, b) => a.y - b.y);
   for (const g of gl) { g.x = f1(g.x); g.y = f1(g.y); g.scale = Math.round(g.scale * 100) / 100; }
 
+  (globalThis as any).__M?.('landmarkdraw');
   // landmarks, drawn from where they stand and the way they face
   const landmarks: Landmark[] = plans.map((p) => {
     let angle = p.angle;
@@ -935,6 +954,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     if (to && g.landmark !== g.toId) labels.push({ id: g.toId, text: `to ${to.name}`, x: f1(g.x + (dx / L) * 44), y: f1(g.y + (dy / L) * 44), kind: "gate", size: 14 });
   }
 
+  (globalThis as any).__M?.('log');
   // what happened
   const gn = roadGn, other = kids.filter((k) => k.type !== "district");
   if (c.blobs.length > 1) rule(`${c.name} is shaped from ${c.blobs.length} blobs, so its ${walled ? "wall" : "outline"} and blocks cover all of them.`);
@@ -988,6 +1008,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   if (stranded.length) rule(`${stranded.map(named).join(", ")} ${stranded.length > 1 ? "lie" : "lies"} out beyond the ground of ${c.name} on the world map, so ${stranded.length > 1 ? "they stand" : "it stands"} at its nearest edge; drag ${stranded.length > 1 ? "them" : "it"} to where you want ${stranded.length > 1 ? "them" : "it"}.`);
   if (other.length) rule(`${other.map((k) => k.name).join(", ")} ${other.length > 1 ? "stand where you placed them" : "stands where you placed it"}; move them here or on the world map.`);
 
+  (globalThis as any).__M?.('rings');
   // each district's outline, for its border and tint: its wall shape's own outline, else the cell boundary of its ground and of the districts inside it
   const within = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
   // a parent's outline is drawn first: what lies inside it is held inside its rings
@@ -1013,6 +1034,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     ...(d.p!.tint ? {} : { auto: true as const }), ...(d.p!.walled ? { walled: true as const } : {}),
   })).sort((x, y) => lay.tree.ancestors(x.id).length - lay.tree.ancestors(y.id).length);
 
+  (globalThis as any).__M?.('preLots');
   // the houses of every block; each quarter has its own roofs (the deepest district a block stands in, else the ground's own patches)
   const buildings: House[] = [], courtyards: Pt[][] = [];
   const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, rings: rings.map((ring) => region(ring)) }));
@@ -1020,19 +1042,42 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return quarters[q].tone;
     return Math.min(ROOF_TONES - 1, Math.floor(Math.max(0, Math.min(0.999, (fbm(p[0] / 120, p[1] / 120, S + 31) - 0.25) / 0.5)) * ROOF_TONES));
   };
-  blocks.forEach((block, k) => {
-    const made = buildBlock(block, k, S, roofAt);
-    buildings.push(...made.buildings);
-    if (made.courtyard) courtyards.push(made.courtyard);
+  (globalThis as any).__M?.('lots');
+  // the plots along every street, and what is left of each block is its yard
+  const forecourts: Square[] = landmarks.filter((l) => l.kind === "temple").map((l) => {
+    const t = (l.angle * Math.PI) / 180, dx = Math.cos(t), dy = Math.sin(t), px = -dy, py = dx, at = (u: number, v: number): Pt => round1([l.x + dx * u * l.r + px * v * l.r, l.y + dy * u * l.r + py * v * l.r]);
+    return { kind: "forecourt" as const, points: [at(0.9, -0.5), at(1.55, -0.68), at(1.55, 0.68), at(0.9, 0.5)] };
   });
-  // open ground that is not tiny has a few houses standing in it; some stays garden
-  gardens.forEach((garden, k) => {
-    if (hash2(k, 71, S) < 0.2 || Math.abs(polygonArea(garden)) < 60) return;
-    buildings.push(...buildBlock(garden, blocks.length + k, S, roofAt, true).buildings);
-  });
+  const squares: Square[] = [...net.squares, ...forecourts];
+  const squareZones = squares.map((q) => region(q.points));
+  const landBoxes = landArea.map((area) => region(area));
+  const boxOfRegion = (r: ReturnType<typeof region>) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of r.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { r, x0, y0, x1, y1 }; };
+  const zoneBoxes = [...squareZones, ...landBoxes].map(boxOfRegion);
+  const openGround = (p: Pt) => !water[nearDry(p[0], p[1])] && !shore?.wet(p, 1) && !nearRiver(p, 1.4);
+  const _t3 = performance.now(); (globalThis as any).__T.net = _t3 - _t2;
+  const lots = buildLots(net.faces, {
+    seed: S, tone: roofAt, density: built, fade: design.wall === "none" ? 0.6 : 0.15,
+    free: (poly) => {
+      for (const p of poly) if (!openGround(p) || !wallRegion.has(...p)) return false;
+      const cx = poly.reduce((s_, p) => s_ + p[0], 0) / poly.length, cy = poly.reduce((s_, p) => s_ + p[1], 0) / poly.length;
+      if (!openGround([cx, cy])) return false;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      for (const z of zoneBoxes) {
+        // a ground whose box the house does not touch cannot hold it or be held by it
+        if (z.x1 < x0 || z.x0 > x1 || z.y1 < y0 || z.y0 > y1) continue;
+        if (z.r.has(cx, cy) || poly.some((p) => z.r.has(p[0], p[1])) || z.r.points.some((p) => polygonContains(poly, p))) return false;
+      }
+      return true;
+    },
+  }); (globalThis as any).__T.lots = performance.now() - _t3;
+  buildings.push(...lots.buildings);
+  courtyards.push(...lots.courtyards);
+  const gardens = lots.gardens;
+  gl.push(...lots.glyphs);
+  gl.sort((a, b) => a.y - b.y);
 
   const nearWet = finder(m);
-  const coasts = [...coastLines(chain(coastSegs(m, shownWater))), ...(shore ? [{ points: shore.line.map(round1), closed: shore.closed }] : [])];
   const inkedWater = cityShore(coasts, rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })), (p) => !!shore?.wet(p, 0) || !!shownWater[nearWet(p[0], p[1])], S + idNum(c.id));
 
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
@@ -1060,6 +1105,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
       ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
-    gardens, blocks, lots, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, streets: net.streets, squares, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

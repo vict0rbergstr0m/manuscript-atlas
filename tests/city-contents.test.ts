@@ -37,7 +37,8 @@ describe("a district's size and shape", () => {
       const plain = buildCity(town({ walled }, [], true), "city")!;
       const sized = buildCity(town({ walled, reach: reachOf(25) }, [], true), "city")!;
       const blobbed = buildCity(town({ walled, blobs: [{ x: 49.6, y: 50.2, reach: reachOf(15) }] }, [], true), "city")!;
-      const digests = [plain, sized, blobbed].map((city) => digest(unlabelled(city)));
+      // the ground a district claims shows in its tint rings (the streets no longer follow it unless it is walled)
+      const digests = [plain, sized, blobbed].map((city) => digest([unlabelled(city), city.districts.map(({ id, rings }) => [id, rings])]));
       expect(new Set(digests).size, walled ? "walled" : "unwalled").toBe(3);
       expect(buildCity(town({ walled, reach: reachOf(25) }, [], true), "city")).toEqual(sized);
     }
