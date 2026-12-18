@@ -35,6 +35,8 @@ const ablations: Record<string, (terrain: Element) => void> = {
 export async function runBench() {
   // `&life` measures with the animated life on: the choice lives in localStorage, so it is set and the page loaded again.
   if (new URLSearchParams(location.search).has("life") && localStorage.getItem("atlas-map-life") !== "on") { localStorage.setItem("atlas-map-life", "on"); location.reload(); return; }
+  // `&reader` measures with the reader's map on, the same way.
+  if (new URLSearchParams(location.search).has("reader") && localStorage.getItem("atlas-map-reader") !== "on") { localStorage.setItem("atlas-map-reader", "on"); location.reload(); return; }
   while (!document.querySelector(".map-terrain svg")) await wait(100);
   await document.fonts.ready;
   await wait(1500);

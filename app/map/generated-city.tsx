@@ -9,6 +9,8 @@ import { CityRivers, CityWater, LandmarkShape, Merged, Roofs, Towers, WallBand, 
 import { CityFrame } from "./frame";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { LifeCanvas } from "./life-canvas";
+import { CLOSED, FogLayer, useFog, type ReaderView } from "./fog";
+import type { Life } from "../../lib/map-gen/life";
 import { cityLifeOf } from "../../lib/map-gen/city-life";
 import { curve, Labels, Markers, shapes, Sheet } from "./sheet";
 import { Fields } from "./town-ink";
@@ -125,17 +127,19 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
 });
 
 /** The names: over the walls and the life of the sheet. */
-const CityNames = memo(function CityNames({ city }: { city: CityMap }) {
+const CityNames = memo(function CityNames({ city, hidden, hideAll }: { city: CityMap; hidden?: ReadonlySet<string>; hideAll?: boolean }) {
+  const markers = useMemo(() => hideAll ? [] : hidden?.size ? city.markers.filter(({ id }) => !hidden.has(id)) : city.markers, [city, hidden, hideAll]);
+  const labels = useMemo(() => hideAll ? [] : hidden?.size ? city.labels.filter(({ id }) => !hidden.has(id)) : city.labels, [city, hidden, hideAll]);
   return (
     <>
-      <Markers markers={city.markers} ranks={city.ranks} />
-      <Labels labels={city.labels} ranks={city.ranks} />
+      <Markers markers={markers} ranks={city.ranks} />
+      <Labels labels={labels} ranks={city.ranks} />
     </>
   );
 });
 
 /** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, borders = true, painted = true, view, pixelScale, alive = false, zoom = 1, children, ...rest }: {
+export function GeneratedCity({ city, borders = true, painted = true, view, pixelScale, alive = false, zoom = 1, reader, traveller, children, ...rest }: {
   city: CityMap; children?: ReactNode;
   /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
   view?: View; pixelScale?: number;
@@ -145,17 +149,24 @@ export function GeneratedCity({ city, borders = true, painted = true, view, pixe
   painted?: boolean;
   /** The moving life: people, animals and boats (see `LifeCanvas`); `zoom` is the camera's, which says how much of it shows. */
   alive?: boolean; zoom?: number;
+  /** The reading map: fog over the whole sheet when nothing in the city has been reached (see fog.tsx). */
+  reader?: ReaderView;
+  /** The one traveller of a selected character's journey. */
+  traveller?: Life | null;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   const layers = useMemo(() => [[...city.glyphs.map(sprite), ...landmarkGlyphs(city.landmarks)].sort((a, b) => a.y - b.y)], [city]);
   const moving = useMemo(() => alive ? cityLifeOf(city) : null, [city, alive]);
+  const fog = useFog(city.width, city.height, reader?.holes, reader?.from ?? 0, reader?.chapter ?? 0);
   return (
     <>
       <Sheet width={city.width} height={city.height} plain={!painted} {...rest}><CityBase city={city} borders={borders} /></Sheet>
       <GlyphCanvas layers={layers} width={city.width} height={city.height} view={view} pixelScale={pixelScale} />
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true"><CityTop city={city} /></Sheet>
-      {moving && pixelScale ? <LifeCanvas life={moving} width={city.width} height={city.height} view={view} pixelScale={pixelScale} zoom={zoom} /> : null}
+      {moving && pixelScale ? <LifeCanvas life={moving} width={city.width} height={city.height} view={view} pixelScale={pixelScale} zoom={zoom} reveal={reader ? fog.reveal ?? CLOSED : undefined} /> : null}
+      {reader && <FogLayer canvas={fog.canvas} />}
+      {alive && traveller && pixelScale ? <LifeCanvas life={traveller} width={city.width} height={city.height} view={view} pixelScale={pixelScale} zoom={zoom} /> : null}
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
-        <CityNames city={city} />
+        <CityNames city={city} hidden={reader?.hidden} hideAll={reader?.hideAll} />
         <CityFrame width={city.width} height={city.height} />
         {children}
       </Sheet>

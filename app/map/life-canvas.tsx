@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
+import { revealAt, type Reveal } from "../../lib/map-gen/reader";
 import { creaturesIn, frameAt, K, KINDS, newPose, poseAt, zoomAlpha, type Life } from "../../lib/map-gen/life";
 import { spriteImage, tilePixels, type View } from "./glyph-canvas";
 import { LIFE_SPRITES } from "./life-sprites";
@@ -25,8 +26,10 @@ const SHADOW = [3.4, 5.2] as const;
 /** Frame costs in ms are pushed here when a page sets `window.__lifeProfile = []`, for measuring. */
 type Profile = { __lifeProfile?: number[] };
 
-export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, pixelScale, zoom }: {
+export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, pixelScale, zoom, reveal }: {
   life: Life; width: number; height: number; view?: View; pixelScale: number; zoom: number;
+  /** The reading map's open ground: a creature shows only as far as the ground it stands on is open (see `Reveal`). */
+  reveal?: Reveal;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const x0 = view?.x0 ?? 0, y0 = view?.y0 ?? 0, x1 = view?.x1 ?? width, y1 = view?.y1 ?? height;
@@ -63,7 +66,7 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
       for (let a = 0; a < n; a++) {
         const i = active[a], kind = life.kind[i];
         poseAt(life, i, t, pose);
-        const alpha = pose.alpha * shown[kind];
+        const alpha = pose.alpha * shown[kind] * (reveal ? revealAt(reveal, pose.x, pose.y) : 1);
         if (alpha < 0.03 || pose.x < x0 - 16 || pose.x > x1 + 16 || pose.y < y0 - 16 || pose.y > y1 + 16) continue;
         // What it is drawn as: a bird that has taken off is another picture.
         const shape = pose.air ? KINDS[kind].flies ?? kind : kind;
@@ -119,7 +122,7 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
       document.removeEventListener("visibilitychange", sync);
       reduced.removeEventListener("change", sync);
     };
-  }, [life, width, height, x0, y0, x1, y1, pixelScale, zoom]);
+  }, [life, width, height, x0, y0, x1, y1, pixelScale, zoom, reveal]);
   return (
     <div data-layer="life" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none", userSelect: "none" }}>
       <canvas ref={canvas} style={{ position: "absolute", display: "block", pointerEvents: "none", userSelect: "none" }} />

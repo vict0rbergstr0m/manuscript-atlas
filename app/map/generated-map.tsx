@@ -2,6 +2,8 @@ import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import { labelBox, rhumbOrigin, seaLife, type Box, type Glyph, type World } from "../../lib/map-gen";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { LifeCanvas } from "./life-canvas";
+import { CLOSED, FogLayer, useFog, type ReaderView } from "./fog";
+import type { Life } from "../../lib/map-gen/life";
 import { lifeOf } from "../../lib/map-gen/life";
 import { curve, Labels, Markers, Sheet } from "./sheet";
 import { Fields, Roads, RoadBridges, Settlements } from "./town-ink";
@@ -64,17 +66,22 @@ const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: 
 });
 
 /** Place markers and names, over the glyphs. */
-const WorldTop = memo(function WorldTop({ world, borders }: { world: World; borders: boolean }) {
+const WorldTop = memo(function WorldTop({ world, borders, hidden }: { world: World; borders: boolean; hidden?: ReadonlySet<string> }) {
+  const markers = useMemo(() => hidden?.size ? world.markers.filter(({ id }) => !hidden.has(id)) : world.markers, [world, hidden]);
+  const labels = useMemo(() => {
+    const shown = borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region");
+    return hidden?.size ? shown.filter(({ id }) => !hidden.has(id)) : shown;
+  }, [world, borders, hidden]);
   return (
     <>
-      <Markers markers={world.markers} ranks={world.ranks} />
-      <Labels labels={borders ? world.labels : world.labels.filter(({ kind }) => kind !== "realm" && kind !== "region")} ranks={world.ranks} />
+      <Markers markers={markers} ranks={world.ranks} />
+      <Labels labels={labels} ranks={world.ranks} />
     </>
   );
 });
 
 /** The world as an inked sheet. `children` draw on top of the map, for rings and handles. */
-export function GeneratedMap({ world, borders = true, painted = true, view, pixelScale, cartouche, title, caption, kmPerPx, life = false, alive = false, zoom = 1, children, ...rest }: {
+export function GeneratedMap({ world, borders = true, painted = true, view, pixelScale, cartouche, title, caption, kmPerPx, life = false, alive = false, zoom = 1, reader, traveller, children, ...rest }: {
   world: World; children?: ReactNode;
   /** The frame is always drawn. The cartouche stands where `cartouche` says (see `cartouchePlace`) when there is a `title` for it, with `caption` under it; `kmPerPx` sets the lengths of the frame's band. */
   cartouche?: Box; title?: string; caption?: string; kmPerPx?: number;
@@ -82,6 +89,10 @@ export function GeneratedMap({ world, borders = true, painted = true, view, pixe
   life?: boolean;
   /** The moving life: carts, boats, birds and animals (see `LifeCanvas`). The ships then sail, in place of the still ones. `zoom` is the camera's, which says how much of it shows. */
   alive?: boolean; zoom?: number;
+  /** The reading map: fog over what is not reached, and no names or markers for it (see fog.tsx). */
+  reader?: ReaderView;
+  /** The one traveller of a selected character's journey (see journey.tsx); it walks while `alive`. */
+  traveller?: Life | null;
   /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
   view?: View; pixelScale?: number;
   /** Draw the realms' tints and borders. */
@@ -105,13 +116,16 @@ export function GeneratedMap({ world, borders = true, painted = true, view, pixe
   const layers = useMemo<Glyph[][]>(() => still.length ? [houses, world.glyphs, still] : [houses, world.glyphs], [houses, world.glyphs, still]);
   const moving = useMemo(() => alive ? lifeOf(world, sea, avoid) : null, [world, alive, sea, avoid]);
   const origin = useMemo(() => life ? rhumbOrigin(world) : null, [world, life]);
+  const fog = useFog(world.width, world.height, reader?.holes, reader?.from ?? 0, reader?.chapter ?? 0);
   return (
     <>
       <Sheet width={world.width} height={world.height} plain={!painted} {...rest}><WorldBase world={world} borders={borders} painted={painted} />{origin && <Rhumbs origin={origin} width={world.width} height={world.height} />}</Sheet>
       <GlyphCanvas layers={layers} width={world.width} height={world.height} view={view} pixelScale={pixelScale} />
-      {moving && pixelScale ? <LifeCanvas life={moving} width={world.width} height={world.height} view={view} pixelScale={pixelScale} zoom={zoom} /> : null}
+      {moving && pixelScale ? <LifeCanvas life={moving} width={world.width} height={world.height} view={view} pixelScale={pixelScale} zoom={zoom} reveal={reader ? fog.reveal ?? CLOSED : undefined} /> : null}
+      {reader && <FogLayer canvas={fog.canvas} />}
+      {alive && traveller && pixelScale ? <LifeCanvas life={traveller} width={world.width} height={world.height} view={view} pixelScale={pixelScale} zoom={zoom} /> : null}
       <Sheet width={world.width} height={world.height} paper={false} aria-hidden="true">
-        <WorldTop world={world} borders={borders} />
+        <WorldTop world={world} borders={borders} hidden={reader?.hidden} />
         {cartouche && title && <Cartouche box={cartouche} title={title} subtitle={caption} />}
         <WorldFrame width={world.width} height={world.height} kmPerPx={kmPerPx} />
         {children}

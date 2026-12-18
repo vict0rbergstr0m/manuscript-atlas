@@ -15,6 +15,9 @@ import { visibleView } from "./glyph-canvas";
 import { useGrain } from "./grain";
 import { Compass, curve } from "./sheet";
 import { ViewControls } from "./view-controls";
+import type { ReaderView } from "./fog";
+import { JourneyLines, journeyLife, type Journey } from "./journey";
+import { savePostcard } from "./postcard";
 
 export type Point = { x: number; y: number };
 /** Which label wins a tie of rank: realms first, then cities, down to buildings. */
@@ -167,7 +170,7 @@ const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharac
   </>;
 });
 
-export function MapCanvas({ world, city, widthKm, title, caption, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
+export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber, reader, readerOn, onReader, journey, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
@@ -175,6 +178,14 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
   /** The title for the cartouche on the world map (the book's), and the line under it. */
   title?: string;
   caption?: string;
+  /** The chapter shown, for the postcard's file name. */
+  chapterNumber?: number;
+  /** The reading map's fog and what it hides, when it is on (`readerOn`); `onReader` switches it, and no switch shows without it. */
+  reader?: ReaderView;
+  readerOn?: boolean;
+  onReader?: (on: boolean) => void;
+  /** The journey of the selected character, up to the chapter shown. */
+  journey?: Journey;
   spots: Spot[];
   standing: Standing[];
   selectedCharacter?: string;
@@ -236,6 +247,8 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
   useEffect(() => { const stored = localStorage.getItem("atlas-map-life"); if (stored) setLifeChoice(stored === "on"); }, []);
   const alive = lifeChoice ?? !editable;
   const showLife = (on: boolean) => { setLifeChoice(on); localStorage.setItem("atlas-map-life", on ? "on" : "off"); };
+  const traveller = useMemo(() => journeyLife(journey), [journey]);
+  const [postcarding, setPostcarding] = useState(false);
   const [iconSize, setIconSize] = useState(100);
   useEffect(() => { setIconSize(loadIconSize(localStorage)); }, []);
   function sizeIcons(value: number) {
@@ -380,6 +393,14 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
     const over = document.elementFromPoint(clientX, clientY);
     if (!over || !viewport.current?.contains(over) || over.closest(".map-overlay")) return;
     return pointAt(clientX, clientY);
+  }
+  async function postcard() {
+    const element = terrain.current, window_ = viewport.current;
+    if (!element || !window_ || postcarding) return;
+    setPostcarding(true);
+    try { await savePostcard(element, window_, { width: sheet.width, height: sheet.height }, title ?? "map", chapterNumber); }
+    catch (error) { console.error(error); window.alert(`The postcard could not be made: ${error instanceof Error ? error.message : error}`); }
+    finally { setPostcarding(false); }
   }
   const resetView = () => { aim(homeCamera, true); onReset?.(); };
   // The page drives the view and the ghost from the keyboard and from the panel.
@@ -573,8 +594,10 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
   }, [spots, always, mins, scale, sheet, view]);
   // Labels sit beside their icon, in the first free spot (label-layout.ts). This reads the drawn labels and icons, so it waits for the view to settle; what always shows is marked at once.
   const crowd = people ? [openCluster, standing.length, camera.zoom >= OPEN_ZOOM].join() : "";
-  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche });
-  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche };
+  // What the reading map hides takes names out of the layout, so a different set is a new layout.
+  const hiding = reader ? `${reader.chapter}:${reader.hidden.size}:${reader.hideAll ?? false}` : "";
+  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche, hiding });
+  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche, hiding };
   const settled = useRef<{ sheet: unknown; key: string }>(undefined);
   /** The place under the pointer, by its handle, icon or label: they light up together (data-hot). */
   const hot = useRef<string>(undefined);
@@ -593,9 +616,9 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
     if (gesture.current !== undefined) return;
     const root = terrain.current;
     if (!root) return;
-    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots, labelSize: factor, cartouche: panel } = latest.current;
+    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots, labelSize: factor, cartouche: panel, hiding: hid } = latest.current;
     // Nothing that changes the labels or where they are on the sheet: the last placing still holds. Panning does not.
-    const key = [now, tinted, icons, dots, factor, panel?.x0, panel?.y0, [...keep].sort().join("\n")].join("|");
+    const key = [now, tinted, icons, dots, factor, hid, panel?.x0, panel?.y0, [...keep].sort().join("\n")].join("|");
     if (settled.current?.sheet === drawn && settled.current.key === key) return;
     settled.current = { sheet: drawn, key };
     const elements = [...root.querySelectorAll<SVGElement>("[data-id]")];
@@ -672,7 +695,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
       if (element.hasAttribute("data-cull") === show) element.toggleAttribute("data-cull", !show);
     }
   };
-  useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize, cartouche]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
+  useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize, cartouche, hiding]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
     const timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
@@ -728,6 +751,8 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
           style={{ ...detailStyle, width, height, left: (size.width - width) / 2 + camera.x, top: (size.height - height) / 2 + camera.y }}>
           {width > 0 && (() => {
             const overlay = <>
+              {journey && <JourneyLines journey={journey} scale={scale} />}
+              <g data-overlay>
               <RoadHits roads={city ? none : roadPaths} selectedRoad={selectedRoad} onSelect={selectRoad} />
               {zone && <path className="zone" d={zone} fillRule="evenodd" />}
               {selected && <circle className="sel" cx={selected.x * kx} cy={selected.y * ky} r={iconHandle(selected.type) * 1.25} />}
@@ -749,17 +774,18 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
               <SpotHandles spots={spots} visible={visible} city={Boolean(city)} editable={editable} selectedId={selected?.id} selectedIds={selectedIds}
                 handle={handle} symbolScale={symbolScale} kx={kx} ky={ky} on={on} />
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
+              </g>
             </>;
             return city
-              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} alive={alive} zoom={camera.zoom} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
-              : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} cartouche={cartouche} title={title} caption={caption} kmPerPx={widthKm / world.width} life={seaLife} alive={alive} zoom={camera.zoom} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} alive={alive} zoom={camera.zoom} reader={reader} traveller={traveller} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} cartouche={cartouche} title={title} caption={caption} kmPerPx={widthKm / world.width} life={seaLife} alive={alive} zoom={camera.zoom} reader={reader} traveller={traveller} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers key={city ? "city" : "world"} layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
         </div>
         {/* Fixed to the corners of the view; the scale bar follows the zoom. */}
         <Compass />
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
-          onReset={resetView}
+          onReset={resetView} onPostcard={postcard} postcardBusy={postcarding} reader={onReader ? readerOn : undefined} onReader={(on) => onReader?.(on)}
           borders={(city ? city.districts.length : world.territories.length) > 0 ? borders : undefined} onBorders={setBorders}
           people={standing.length > 0 ? people : undefined} onPeople={showPeople} seaLife={city ? undefined : seaLife} onSeaLife={showSeaLife} alive={alive} onAlive={showLife} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
         {bar && (

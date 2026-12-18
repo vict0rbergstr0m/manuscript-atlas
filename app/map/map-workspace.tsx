@@ -23,6 +23,10 @@ import { clusterKey } from "./character-clusters";
 import { MapCanvas, statusLabel, type CanvasApi, type Point, type Spot, type Standing } from "./map-canvas";
 import { applyFeatures, applyPlaces, confirmed, editingFeature, notYetSaved, removingFeatures, rolledBack, type FeatureChange, type Layer, type Override } from "./layers";
 import { MapDefs } from "./map-defs";
+import type { ReaderView } from "./fog";
+import { journeyOf } from "../../lib/map-gen/journey";
+import { readerHoles } from "../../lib/map-gen/reader";
+import { journeyTo } from "../../lib/map-reach";
 import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry,
   onWallEntry, settingsEntry, settlementEntry, tintEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
 import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
@@ -196,8 +200,8 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   const holderRings = (id: string) => { const holder = holderOf(id); return holder && city?.districts.find((district) => district.id === holder.id)?.rings; };
   // While such a place is dragged, its parent's ground is shaded: it can be dropped only there.
   const holderZone = holding && city ? holderRings(holding)?.map((ring) => `M${ring.map(([x, y]) => `${x},${y}`).join("L")}Z`).join("") : undefined;
-  /** What the side list shows: everything, or in a city view the city and what lies inside it. */
-  const shown = useMemo(() => {
+  /** What the side list shows before the reading map takes out what is not reached: everything, or in a city view the city and what lies inside it. */
+  const inView = useMemo(() => {
     if (!city) return list;
     return list.filter((place) => {
       for (let at: MapListPlace | undefined = place, guard = 0; at && guard < 50; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) if (at.id === cityId) return true;
@@ -208,6 +212,29 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   const index = Math.max(0, model.frames.findIndex(({ id }) => id === chapterId));
   const frame = model.frames[index];
   const selectedPlace = placeId ? byId.get(placeId) : undefined;
+
+  // The reading map: what the story has not reached by this chapter is under fog, with no names, markers or list entries. It is on while reading and off while editing until the choice is made.
+  const chapterNumber = frame?.number ?? 0;
+  const [readerChoice, setReaderChoice] = useState<boolean>();
+  useEffect(() => { const stored = localStorage.getItem("atlas-map-reader"); if (stored) setReaderChoice(stored === "on"); }, []);
+  const chooseReader = (on: boolean) => { setReaderChoice(on); localStorage.setItem("atlas-map-reader", on ? "on" : "off"); };
+  /** Without anywhere the story is set there is nothing to ink in, so the map stays whole. */
+  const storyPlaced = chapterNumber > 0 && Object.keys(model.reachedAt).length > 0;
+  const readerOn = storyPlaced && (readerChoice ?? !editor);
+  // The chapter the reader came from, which the fog grows the new ground in from (see useFog).
+  const [track, setTrack] = useState({ chapter: chapterNumber, from: chapterNumber });
+  if (track.chapter !== chapterNumber) setTrack({ chapter: chapterNumber, from: track.chapter });
+  const reachedHere = (id: string | undefined) => id !== undefined && (model.reachedAt[id] ?? Infinity) <= chapterNumber;
+  /** A city nothing has reached is fog all over; one that is reached is open wholly, whatever is inside it. */
+  const sheetOpen = Boolean(city && reachedHere(cityId));
+  const unreached = useMemo(() => readerOn && !sheetOpen ? new Set(list.filter(({ id }) => !((model.reachedAt[id] ?? Infinity) <= chapterNumber)).map(({ id }) => id)) : undefined, [readerOn, sheetOpen, list, model.reachedAt, chapterNumber]);
+  const worldHoles = useMemo(() => readerOn && !city ? readerHoles(world, model.reachedAt, chapterNumber, model.visitedAt) : undefined, [readerOn, city, world, model.reachedAt, model.visitedAt, chapterNumber]);
+  const reader = useMemo<ReaderView | undefined>(() => {
+    if (!unreached) return undefined;
+    if (city) return { holes: [], hidden: unreached, hideAll: true, from: track.from, chapter: chapterNumber };
+    return worldHoles && { holes: worldHoles, hidden: unreached, from: track.from, chapter: chapterNumber };
+  }, [unreached, city, worldHoles, track.from, chapterNumber]);
+  const shown = useMemo(() => unreached ? inView.filter(({ id }) => !unreached.has(id)) : inView, [inView, unreached]);
 
   function position(place?: MapListPlace) {
     if (place?.hidden) return undefined;
@@ -243,6 +270,21 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   /* eslint-enable react-hooks/exhaustive-deps */
   const onMap = new Set(standing.map(({ character }) => character.id));
   const selectedCharacter = visible.find(({ id }) => id === characterId);
+  // The selected character's journey up to this chapter: the places they were set at, as spots on the sheet shown.
+  /* eslint-disable react-hooks/exhaustive-deps -- spotOf and onSheet only read these */
+  const journey = useMemo(() => {
+    if (!selectedCharacter || !chapterNumber) return undefined;
+    const sheet = city ?? world;
+    const stops = journeyTo(model.itineraries[selectedCharacter.id], chapterNumber).flatMap(({ locationId, chapterNumber: chapter }) => {
+      const found = spotOf(locationId), at = found && (!city || found.within) ? onSheet(found.x, found.y) : undefined;
+      if (!at) return [];
+      const ids: string[] = [];
+      for (let up = byId.get(mappedPlaceId(locationId)), guard = 0; up && guard < 50; up = up.parentId ? byId.get(up.parentId) : undefined, guard++) ids.push(up.id);
+      return [{ x: at.x * sheet.width / 100, y: at.y * sheet.height / 100, ids, chapter }];
+    });
+    return stops.length ? journeyOf(city ? [] : world.roads, stops) : undefined;
+  }, [selectedCharacter?.id, chapterNumber, model.itineraries, city, world, byId, cityId]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   const clusterMembers = openCluster ? standing.filter(({ x, y }) => clusterKey(x, y) === openCluster).sort((a, b) => Number(a.character.status === "last-known") - Number(b.character.status === "last-known") || a.character.name.localeCompare(b.character.name)) : [];
   // A cluster is opened for one chapter and one map.
   useEffect(() => setOpenCluster(undefined), [chapterId, cityId]);
@@ -257,9 +299,9 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
         ...(place.x === undefined && (world.autoPlaced[place.id] || city?.autoPlaced[place.id]) ? { auto: true } : {}) }] : [];
     });
     // Unnamed features belong to the world, not to a city's sheet.
-    if (!city) for (const feature of featureById.values()) out.push({ id: feature.id, name: featureName(feature.type), type: feature.type, x: feature.x, y: feature.y, unnamed: true });
+    if (!city && !readerOn) for (const feature of featureById.values()) out.push({ id: feature.id, name: featureName(feature.type), type: feature.type, x: feature.x, y: feature.y, unnamed: true });
     return out;
-  }, [shown, city, world, cityId, featureById]);
+  }, [shown, city, world, cityId, featureById, readerOn]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const selectedSpot = spots.find(({ id }) => id === placeId);
   // A city opened with something selected centres on it, once.
@@ -944,7 +986,8 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   // On the world map, the city the selection lies in (or is) has a button in the top bar; it opens with the selection kept.
   const cityOfSelection = !city && selectedPlace ? cityOf(byId, selectedPlace.id, (place) => Boolean(place.type && openable.includes(place.type) && position(place))) : undefined;
   const openHref = cityOfSelection && selectedPlace ? cityHref(cityOfSelection.id, selectedPlace.id) : undefined;
-  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} title={bookTitle} caption={frame ? `Chapter ${frame.number} · ${frame.title}` : undefined} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
+  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} title={bookTitle} caption={frame ? `Chapter ${frame.number} · ${frame.title}` : undefined} chapterNumber={frame?.number}
+    reader={reader} readerOn={readerOn} onReader={storyPlaced ? chooseReader : undefined} journey={journey} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
     reachDraft={reachDraft && reachDraft.id === placeId ? (inDistrict ? reachDraft.value / metresPerReach : reachDraft.value) : undefined} zone={city ? holderZone : zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}

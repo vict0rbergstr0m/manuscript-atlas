@@ -2,6 +2,9 @@ import { characterLooks, type Look } from "../lib/character-colors";
 import { buildPlaces, describePlace } from "../lib/places";
 import { scenesInChapter, type Manuscript } from "../lib/manuscript";
 import { fullName } from "../lib/schema/titles";
+import { placeTree } from "../lib/place-tree";
+import { mappedPlaceId } from "../lib/schema/place-names";
+import { reachOf, type Visit } from "../lib/map-reach";
 
 export { buildMapPlaces, type MapListPlace } from "../lib/map-list";
 export type FileEditor = { manuscript: string; revision: string };
@@ -29,6 +32,8 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
   const places = new Map(map.locations.map((place) => [place.id, place]));
   const appearances = new Map<string, Source>();
   const lastKnown = new Map<string, KnownPlace>();
+  // Where the story has been, in reading order: the reading map inks in what it has reached, and a character's journey is the places they went.
+  const visits: Visit[] = [];
 
   const frames = data.chapters.map((chapter, index) => {
     const source = { chapterId: chapter.id, chapterNumber: index + 1 };
@@ -42,6 +47,7 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       const locationId = scene.locationId ?? catalog.scenes.get(scene.id)?.mapLocationId;
       if (locationId) {
         chapterPlaces.add(locationId);
+        visits.push({ chapterNumber: index + 1, locationId, characterIds: scene.characterIds });
       }
       for (const id of scene.characterIds) {
         appearances.set(id, sceneSource);
@@ -57,6 +63,7 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       }
       if (!latest.has(id)) appearances.set(id, source);
       if (override.status === "at") {
+        visits.push({ chapterNumber: index + 1, locationId: override.locationId, characterIds: [id] });
         latest.set(id, override.locationId);
         lastKnown.set(id, { locationId: override.locationId, source });
       } else {
@@ -79,6 +86,7 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
       });
     }
 
+    if (chapter.primaryLocationId && places.has(chapter.primaryLocationId)) visits.push({ chapterNumber: index + 1, locationId: chapter.primaryLocationId });
     const settings = chapter.primaryLocationId ? [chapter.primaryLocationId] : [...chapterPlaces];
     return {
       id: chapter.id,
@@ -94,7 +102,9 @@ export function buildMap(data: Manuscript, filename: string, catalog: ReturnType
     // The reading map only needs descriptions that have a release chapter.
     return [[place.id, { ...details, note: details.visibleFrom ? details.note : undefined }]];
   }));
-  return { frames, placeDetails };
+  const tree = placeTree(new Map([...catalog.places].map(([id, { name }]) => [id, { id, name }])), data.map?.locations);
+  const { reachedAt, visitedAt, itineraries } = reachOf(visits, mappedPlaceId, tree.ancestors);
+  return { frames, placeDetails, reachedAt, visitedAt, itineraries };
 }
 
 export type MapModel = ReturnType<typeof buildMap>;

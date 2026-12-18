@@ -5,8 +5,12 @@ import { LayersIcon } from "./icons";
 import { LABEL_SIZES } from "./label-layout";
 
 /** Zoom, reset and the layers popover, floating at the bottom right of the map. */
-export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, borders, onBorders, people, onPeople, seaLife, onSeaLife, alive, onAlive, iconSize, onIconSize, labelSize, onLabelSize }: {
+export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, onPostcard, postcardBusy, reader, onReader, borders, onBorders, people, onPeople, seaLife, onSeaLife, alive, onAlive, iconSize, onIconSize, labelSize, onLabelSize }: {
   canZoomOut: boolean; canZoomIn: boolean; onZoomOut: () => void; onZoomIn: () => void; onReset: () => void;
+  /** Saves the view as a picture; busy while it is made. */
+  onPostcard: () => void; postcardBusy?: boolean;
+  /** The reading map: what the story has not reached stays under fog (left out where the book has no chapters). */
+  reader?: boolean; onReader: (on: boolean) => void;
   /** Left out when the map has no borders (or, for people, nobody standing on it). */
   borders?: boolean; onBorders: (on: boolean) => void;
   people?: boolean; onPeople: (on: boolean) => void;
@@ -32,6 +36,7 @@ export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onRes
     <div className="map-view-controls map-overlay" role="group" aria-label="Map view" ref={box} onPointerDown={(event) => event.stopPropagation()}>
       {open && (
         <div className="map-layers" role="group" aria-label="Layers">
+          {reader !== undefined && <button type="button" className="map-control" aria-pressed={reader} onClick={() => onReader(!reader)} title="Ink in the map as the chapters reach it">Reader&apos;s map</button>}
           {borders !== undefined && <button type="button" className="map-control" aria-pressed={borders} onClick={() => onBorders(!borders)}>Borders</button>}
           {people !== undefined && <button type="button" className="map-control" aria-pressed={people} onClick={() => onPeople(!people)}>Characters</button>}
           {seaLife !== undefined && <button type="button" className="map-control" aria-pressed={seaLife} onClick={() => onSeaLife(!seaLife)}>Ships and sea creatures</button>}
@@ -53,6 +58,7 @@ export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onRes
         <button type="button" className="map-control" aria-label="Zoom out" disabled={!canZoomOut} onClick={onZoomOut}>−</button>
         <button type="button" className="map-control" aria-label="Zoom in" disabled={!canZoomIn} onClick={onZoomIn}>+</button>
         <button type="button" className="map-control" onClick={onReset}>Reset</button>
+        <button type="button" className="map-control" disabled={postcardBusy} onClick={onPostcard} title="Save this view as a picture">Postcard</button>
       </div>
     </div>
   );

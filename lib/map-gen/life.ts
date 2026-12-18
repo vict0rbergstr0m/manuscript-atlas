@@ -138,7 +138,11 @@ export function poseAt(life: Life, i: number, t: number, pose: Pose): Pose {
     case M.PING: case M.LOOP: case M.PACE: {
       const p = life.path[i], length = life.paths.length[p];
       let d: number, forward = 1, standing = false;
-      if (motion === M.LOOP) { d = wrap(phase + t * speed, length); if (speed < 0) forward = -1; }
+      if (motion === M.LOOP) {
+        d = wrap(phase + t * speed, length); if (speed < 0) forward = -1;
+        // An open path walked round and round (a journey's leg, `fade`): it fades out at the end and in again at the start, as a traveller does in a settlement.
+        if (life.ra[i] > 0) { const fade = fadeLength(length), edge = Math.min(d, length - d); if (edge < fade) pose.alpha = edge / fade; }
+      }
       else if (motion === M.PACE) {
         // Up and down a stretch that stays in sight, with a pause at each end, facing the way it will go next.
         const rest = life.ra[i] * Math.abs(speed), u = wrap(phase + t * speed, 2 * length + 2 * rest);
@@ -254,9 +258,9 @@ export class LifeBuilder {
     for (const [x, y] of list) this.xy.push(x, y);
     return this.start.length - 1;
   }
-  /** A creature walking a path to the end and back (`PING`), or round it (`LOOP`). `phase` is px along. */
-  walker(kind: Kind, path: number, speed: number, phase: number, options: { side?: number; jitter?: number; size?: number; loop?: boolean } = {}) {
-    this.creatures.push({ kind, motion: options.loop ? M.LOOP : M.PING, path, phase, speed, hx: 0, hy: 0, ra: 0, rb: 0, side: options.side ?? 0, jitter: options.jitter ?? 0, size: options.size ?? 1 });
+  /** A creature walking a path to the end and back (`PING`), or round it (`LOOP`; with `fade`, a path that is open, so it fades at the ends and starts again). `phase` is px along. */
+  walker(kind: Kind, path: number, speed: number, phase: number, options: { side?: number; jitter?: number; size?: number; loop?: boolean; fade?: boolean } = {}) {
+    this.creatures.push({ kind, motion: options.loop ? M.LOOP : M.PING, path, phase, speed, hx: 0, hy: 0, ra: options.loop && options.fade ? 1 : 0, rb: 0, side: options.side ?? 0, jitter: options.jitter ?? 0, size: options.size ?? 1 });
   }
   /** A creature that mills about `home`, `ra` by `rb` px, at a pace `w` (rad/s) of its sines. */
   wanderer(kind: Kind, home: Pt, ra: number, rb: number, w: number, phase: number, size = 1) {

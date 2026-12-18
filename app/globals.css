@@ -1757,3 +1757,7 @@ body[data-carrying] * { cursor: grabbing !important; }
 .nav-pending[data-pending] { opacity: 1; animation: nav-pending 1.2s ease-out forwards; }
 @keyframes nav-pending { to { transform: scaleX(.9); } }
 @media (prefers-reduced-motion: reduce) { .nav-pending[data-pending] { animation: none; transform: scaleX(1); } }
+
+/* The reading map's journey line: a dashed ink line with the chapter of each stop in a small paper disc. */
+.atlas-sheet .journey { pointer-events: none; }
+.atlas-sheet .journey-number { font-family: var(--map-serif, var(--serif)); fill: var(--map-ink); text-anchor: middle; font-weight: 400; }
