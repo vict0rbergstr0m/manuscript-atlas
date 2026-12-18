@@ -639,7 +639,6 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .town-tower { fill: var(--map-paper-light); stroke: var(--map-ink); stroke-width: .7; }
 .atlas-sheet .wall { fill: var(--map-wall); stroke: var(--map-ink); stroke-width: 3.2; stroke-linejoin: round; }
 .atlas-sheet .pal { fill: none; stroke: var(--map-ink); stroke-width: 1.1; stroke-dasharray: 2.2 1.6; opacity: .85; }
-.atlas-sheet .tower { fill: var(--map-paper); stroke: var(--map-ink); stroke-width: 1.2; }
 .atlas-sheet .ft { fill: var(--map-forest-light); opacity: .24; }
 .atlas-sheet .fh { fill: var(--map-forest-dark); opacity: .16; }
 .atlas-sheet .fr { fill: none; stroke: var(--map-forest-dark); stroke-width: 1; opacity: .3; stroke-linejoin: round; }
@@ -664,52 +663,76 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .bd { fill: none; stroke: var(--map-border); stroke-width: 2.4; stroke-dasharray: .1 5; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 .atlas-sheet .bd[data-kind="region"] { stroke-width: 1.5; opacity: .4; }
 .atlas-sheet .dtint, .atlas-sheet .dline { pointer-events: none; }
-.atlas-sheet .dfill { fill-opacity: .17; stroke: none; }
-.atlas-sheet .dline { fill: none; stroke-width: 1.8; stroke-dasharray: .1 4.5; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
-.atlas-sheet .dline[data-walled] { opacity: .5; }
 .atlas-sheet .crown { opacity: .55; pointer-events: none; }
 .atlas-sheet .place-icon { transform: scale(var(--map-icon-scale, 1)); transform-origin: 0 0; }
 .atlas-sheet .crown[data-selected] { opacity: 1; }
 .atlas-sheet .sel { fill: none; stroke: var(--map-accent); stroke-width: 1.6; stroke-dasharray: 4 3; pointer-events: none; }
 .atlas-sheet .rad { fill: var(--map-accent); fill-opacity: .05; stroke: var(--map-accent); stroke-width: 1; stroke-dasharray: 2 5; pointer-events: none; }
-.atlas-sheet .ground { fill: var(--map-paper-ground); }
-.atlas-sheet .blk { fill: var(--map-town-block); stroke: var(--map-ink); stroke-width: .9; stroke-linejoin: round; }
-.atlas-sheet .lot { fill: none; stroke: var(--map-ink); stroke-width: .5; opacity: .55; }
-.atlas-sheet .garden { fill: var(--map-town-garden); opacity: .4; }
-.atlas-sheet .fld { stroke: var(--map-town-field); stroke-width: .7; }
-.atlas-sheet .wquay { fill: none; stroke: var(--map-ink); stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
-.atlas-sheet .bdeck { fill: var(--map-town-deck); stroke: none; }
-.atlas-sheet .bpara { fill: none; stroke: var(--map-ink); stroke-width: 1.6; }
+/* The city sheet: pale paved streets between the houses, roofs lit from the north-west, walls as bands of stone. */
+.atlas-sheet .ground { fill: var(--map-city-street); }
+.atlas-sheet .ground-stipple { fill: url(#city-stipple); pointer-events: none; }
+.atlas-sheet .st-edge { fill: none; stroke: var(--map-city-kerb); stroke-opacity: .6; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .st { fill: none; stroke: var(--map-city-street); stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .st-main { stroke: var(--map-city-main); }
+.atlas-sheet .st-road { stroke: var(--map-city-main); stroke-opacity: .92; }
+.atlas-sheet .dfill { fill-opacity: .1; stroke: none; }
+.atlas-sheet .dline { fill: none; stroke-width: .8; stroke-dasharray: 5 3.2; stroke-linecap: butt; stroke-linejoin: round; opacity: .7; }
+.atlas-sheet .dline[data-walled] { opacity: .45; }
+.atlas-sheet .garden { fill: var(--map-city-yard); opacity: .55; }
+.atlas-sheet .yard { fill: var(--map-city-yard); stroke: var(--map-city-yard-edge); stroke-width: .5; stroke-opacity: .7; stroke-linejoin: round; opacity: .8; }
+.atlas-sheet .roof-shadow { fill: var(--map-ink-umber); fill-opacity: .15; stroke: none; }
+.atlas-sheet .roof { stroke: var(--map-ink); stroke-width: .35; stroke-linejoin: round; stroke-opacity: .85; }
+.atlas-sheet .roof-lit[data-tone="0"] { fill: var(--map-city-roof-clay-lit); }
+.atlas-sheet .roof-shade[data-tone="0"] { fill: var(--map-city-roof-clay-shade); }
+.atlas-sheet .roof-lit[data-tone="1"] { fill: var(--map-city-roof-slate-lit); }
+.atlas-sheet .roof-shade[data-tone="1"] { fill: var(--map-city-roof-slate-shade); }
+.atlas-sheet .roof-lit[data-tone="2"] { fill: var(--map-city-roof-thatch-lit); }
+.atlas-sheet .roof-shade[data-tone="2"] { fill: var(--map-city-roof-thatch-shade); }
+.atlas-sheet .roof-lit[data-tone="3"] { fill: var(--map-city-roof-weathered-lit); }
+.atlas-sheet .roof-shade[data-tone="3"] { fill: var(--map-city-roof-weathered-shade); }
+.atlas-sheet .roof-lit.lm-stall { fill: var(--map-town-stall); }
+.atlas-sheet .roof-shade.lm-stall { fill: var(--map-town-stall-shade); }
+.atlas-sheet .glaze { fill: var(--map-sea-shallow); fill-opacity: .3; stroke: none; }
+.atlas-sheet .wquay-band { fill: none; stroke: var(--map-homes-stone-lit); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .wquay { fill: none; stroke: var(--map-ink); stroke-width: .9; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.atlas-sheet .bdeck { fill: var(--map-town-deck); stroke: var(--map-ink); stroke-width: .6; }
+.atlas-sheet .bpara { fill: none; stroke: var(--map-ink); stroke-width: 1.4; }
 .atlas-sheet .bpost { fill: none; stroke: var(--map-ink); stroke-width: 2.2; stroke-linecap: round; }
-.atlas-sheet .pier { fill: var(--map-town-deck); stroke: var(--map-ink); stroke-width: .9; }
-.atlas-sheet .croadE { fill: none; stroke: var(--map-town-street-edge); stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .croad { fill: none; stroke: var(--map-town-street); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cringE { fill: none; stroke: var(--map-town-street-edge); stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cring { fill: none; stroke: var(--map-town-street); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cwall { fill: none; stroke: var(--map-ink); stroke-width: 8; stroke-linejoin: round; }
-.atlas-sheet .cwall2 { fill: none; stroke: var(--map-wall-stone); stroke-width: 3.5; stroke-linejoin: round; }
-.atlas-sheet .cpal { fill: none; stroke: var(--map-ink-umber); stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .cpost { fill: none; stroke: var(--map-ink); stroke-width: 3.4; stroke-dasharray: 0 6.2; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .cpostcap { fill: var(--map-paper); stroke: var(--map-ink); stroke-width: 1.2; }
-.atlas-sheet .owall { fill: none; stroke: var(--map-ink); stroke-width: 4.6; stroke-linejoin: round; }
-.atlas-sheet .owall2 { fill: none; stroke: var(--map-wall-stone); stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .iwall { fill: none; stroke: var(--map-ink-bark); stroke-width: 4.5; stroke-linejoin: round; }
-.atlas-sheet .iwall2 { fill: none; stroke: var(--map-wall-inner); stroke-width: 1.8; stroke-linejoin: round; }
-.atlas-sheet .gate { fill: var(--map-town-street); stroke: var(--map-ink); stroke-width: 1.4; }
-.atlas-sheet .lm-ground { fill: url(#lm-cobble); stroke: var(--map-ink); stroke-width: .8; stroke-opacity: .55; stroke-linejoin: round; }
+.atlas-sheet .pier { fill: var(--map-homes-wood-lit); stroke: var(--map-ink); stroke-width: .8; stroke-linejoin: round; }
+.atlas-sheet .city-fields .field-fill { opacity: .6; }
+.atlas-sheet .city-fields .field-furrow { stroke-width: .8; }
+.atlas-sheet .city-fields .field-hedge { stroke-width: 1.4; }
+.atlas-sheet .wall-band { pointer-events: none; }
+.atlas-sheet .wb-shadow { fill: none; stroke: var(--map-ink-umber); stroke-opacity: .25; stroke-linejoin: round; }
+.atlas-sheet .wb-edge { fill: none; stroke: var(--map-ink); stroke-linejoin: round; }
+.atlas-sheet .wb-shade { fill: none; stroke: var(--map-city-wall-shade); stroke-linejoin: round; }
+.atlas-sheet .wb-lit { fill: none; stroke: var(--map-city-wall-lit); stroke-linejoin: round; }
+.atlas-sheet .wb-top { fill: none; stroke: var(--map-city-wall-shade); stroke-opacity: .85; stroke-linejoin: round; }
+.atlas-sheet .wall-band.light .wb-edge { stroke: var(--map-ink-bark); }
+.atlas-sheet .wall-band.light .wb-shade { stroke: var(--map-city-wall-inner); }
+.atlas-sheet .wall-band.light .wb-lit { stroke: var(--map-city-wall-top); }
+.atlas-sheet .tw-shadow { fill: var(--map-ink-umber); fill-opacity: .28; stroke: none; }
+.atlas-sheet .tw-base { fill: var(--map-city-wall-shade); stroke: var(--map-ink); stroke-width: 1; }
+.atlas-sheet .tw-lit { fill: var(--map-city-wall-lit); stroke: none; }
+.atlas-sheet .tw-roof { fill: var(--map-city-wall-top); stroke: var(--map-ink); stroke-width: .5; stroke-opacity: .7; }
+.atlas-sheet .gate { fill: var(--map-city-main); stroke: var(--map-ink); stroke-width: 1; }
+.atlas-sheet .cpal { fill: none; stroke: var(--map-ink-umber); stroke-width: 1.2; stroke-linejoin: round; opacity: .55; }
+.atlas-sheet .cpost { fill: none; stroke: var(--map-ink-umber); stroke-width: 2.6; stroke-dasharray: .1 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-sheet .cpost-lit { stroke: var(--map-wall-palisade); stroke-width: 1.3; }
+.atlas-sheet .cpostcap { fill: var(--map-wall-palisade); stroke: var(--map-ink); stroke-width: 1; }
+.atlas-sheet .lm-ground { fill: url(#lm-cobble); stroke: var(--map-ink); stroke-width: .6; stroke-opacity: .45; stroke-linejoin: round; }
 .atlas-sheet .lm-castle .lm-ground { fill: var(--map-town-castle); stroke-opacity: .25; }
-.atlas-sheet .lm-park .lm-ground { fill: url(#lm-turf); stroke: var(--map-town-turf-edge); stroke-opacity: .8; stroke-width: 1.1; }
-.atlas-sheet .lm-b { stroke: var(--map-ink); stroke-width: 1; stroke-linejoin: round; }
-.atlas-sheet .lm-keep { fill: url(#lm-roof-dark); stroke-width: 1.3; }
-.atlas-sheet .lm-hall { fill: url(#lm-roof); }
-.atlas-sheet .lm-stall { fill: var(--map-town-stall); stroke-width: .8; }
-.atlas-sheet .lm-gatehouse { fill: var(--map-town-street); stroke-width: 1.3; }
+.atlas-sheet .lm-park .lm-ground { fill: url(#lm-turf); stroke: var(--map-town-turf-edge); stroke-opacity: .8; stroke-width: 1; }
+.atlas-sheet .lm-harbour .lm-ground { fill: var(--map-homes-stone-lit); stroke-opacity: .6; }
+.atlas-sheet .lm-stone { fill: var(--map-city-wall-lit); stroke: var(--map-ink); stroke-width: .8; stroke-linejoin: round; }
+.atlas-sheet .lm-stone-top { fill: var(--map-city-wall-top); stroke: var(--map-ink); stroke-width: .5; stroke-opacity: .7; stroke-linejoin: round; }
+.atlas-sheet .lm-gatehouse { fill: var(--map-city-wall-lit); stroke: var(--map-ink); stroke-width: 1; stroke-linejoin: round; }
 .atlas-sheet .lm-passage { fill: var(--map-ink); fill-opacity: .8; stroke: none; }
-.atlas-sheet .lm-pier { fill: var(--map-town-deck); }
+.atlas-sheet .lm-pier { fill: var(--map-homes-wood-lit); stroke: var(--map-ink); stroke-width: .8; stroke-linejoin: round; }
 .atlas-sheet .lm-causeway { fill: none; stroke: var(--map-town-causeway); stroke-width: 8; }
-.atlas-sheet .lm-quay { fill: none; stroke: var(--map-ink); stroke-width: 2.2; stroke-linecap: round; }
+.atlas-sheet .lm-quay { fill: none; stroke: var(--map-ink); stroke-width: 1.8; stroke-linecap: round; }
 .atlas-sheet .lm-path { fill: none; stroke: var(--map-town-path); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-sheet .lm-kerb { fill: var(--map-town-kerb); stroke: var(--map-ink); stroke-width: 1.1; }
+.atlas-sheet .lm-kerb { fill: var(--map-town-kerb); stroke: var(--map-ink); stroke-width: 1; }
 .atlas-sheet .lm-well { fill: var(--map-sea-water); stroke: var(--map-ink); stroke-width: 1; }
 .atlas-sheet .lm-pond { fill: var(--map-sea-water); stroke: var(--map-river); stroke-width: 1.3; }
 .atlas-sheet .lm-box { fill: none; stroke: none; pointer-events: none; }

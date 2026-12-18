@@ -17,6 +17,8 @@ import { breakWall, districtWall, largest, shapedWall, wallCrosses, wallGates, w
 import { colourDistricts, groundRings, inset, outlineRing } from "./district-area";
 import { blendRadii, bendRadii, fromPolar, holdRadii, isPinned, polarOf, polarWhere, radiusAt, roundedHull, wallOwnerId, type Circle } from "./wall-shape";
 import { icons, solveWorld } from "./world";
+import { buildBlock, ROOF_TONES, type House } from "./buildings";
+import { cityShore } from "./city-shore";
 
 export const ZOOM = 4;
 const OPENABLE = ["city", "town", "port", "castle"];
@@ -690,7 +692,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     if (m.poly[i].some((point) => !wallRegion.has(...point) || (footprint && !footprint.has(...toWd(...point))) || wetAt(point))) continue;
     const density = world.settlements[c.id]?.density ?? 10000;
     if (hash2(i, 70, S) > Math.min(0.98, 0.3 + Math.log(density / 250) / Math.log(200) * 0.68)) { gardens.push(shrink(m.poly[i], 4).pts.map(round1)); continue; }
-    const sh = shrink(m.poly[i], edge ? 6 : 3);
+    const sh = shrink(m.poly[i], edge ? 5 : 1.7);
     if (innerWalls.some((w) => wallCrosses(sh.pts, w.points, w.closed))) continue;
     if (outer && hash2(i, 13, S) < fade) { gardens.push(sh.pts.map(round1)); continue; }
     blocks.push(sh.pts.map(round1));
@@ -1011,6 +1013,28 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     ...(d.p!.tint ? {} : { auto: true as const }), ...(d.p!.walled ? { walled: true as const } : {}),
   })).sort((x, y) => lay.tree.ancestors(x.id).length - lay.tree.ancestors(y.id).length);
 
+  // the houses of every block; each quarter has its own roofs (the deepest district a block stands in, else the ground's own patches)
+  const buildings: House[] = [], courtyards: Pt[][] = [];
+  const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, rings: rings.map((ring) => region(ring)) }));
+  const roofAt = (p: Pt) => {
+    for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return quarters[q].tone;
+    return Math.min(ROOF_TONES - 1, Math.floor(Math.max(0, Math.min(0.999, (fbm(p[0] / 120, p[1] / 120, S + 31) - 0.25) / 0.5)) * ROOF_TONES));
+  };
+  blocks.forEach((block, k) => {
+    const made = buildBlock(block, k, S, roofAt);
+    buildings.push(...made.buildings);
+    if (made.courtyard) courtyards.push(made.courtyard);
+  });
+  // open ground that is not tiny has a few houses standing in it; some stays garden
+  gardens.forEach((garden, k) => {
+    if (hash2(k, 71, S) < 0.2 || Math.abs(polygonArea(garden)) < 60) return;
+    buildings.push(...buildBlock(garden, blocks.length + k, S, roofAt, true).buildings);
+  });
+
+  const nearWet = finder(m);
+  const coasts = [...coastLines(chain(coastSegs(m, shownWater))), ...(shore ? [{ points: shore.line.map(round1), closed: shore.closed }] : [])];
+  const inkedWater = cityShore(coasts, rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })), (p) => !!shore?.wet(p, 0) || !!shownWater[nearWet(p[0], p[1])], S + idNum(c.id));
+
   const idx = (f: (i: number) => boolean) => cellsPath(m, cellsWhere(n, f));
   const fillPath = (points: Pt[]) => `M${points.map(([x, y]) => `${f1(x)},${f1(y)}`).join("L")}Z`;
   const outerGates = doubled ? gates.map((g): Spot => { const a = outward([g.x, g.y]); return { x: f1(g.x + Math.cos((a * Math.PI) / 180) * 12), y: f1(g.y + Math.sin((a * Math.PI) / 180) * 12), angle: a }; }) : [];
@@ -1026,8 +1050,9 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     center: { x: c.x / 10, y: (c.y * 100) / lay.H }, zoom: Z, ky: lay.H / H,
     areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!shownWater[i]) + (shore?.kind === "coast" ? fillPath(shore.fill) : ""), ...(shore?.kind === "lake" ? { lake: fillPath(shore.fill) } : {}) },
     fields,
-    coast: [...coastLines(chain(coastSegs(m, shownWater))), ...(shore ? [{ points: shore.line.map(round1), closed: shore.closed }] : [])],
+    coast: coasts,
     rivers: rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })),
+    shore: inkedWater,
     roads: roads.map((r) => ({ ...r, points: r.points.map(round1) })),
     piers,
     ...(mode === "river" || shore ? { water: { mode: mode as "river" | "coast" | "lake", quays } } : {}),
@@ -1035,6 +1060,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
       ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
-    gardens, blocks, lots, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, lots, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

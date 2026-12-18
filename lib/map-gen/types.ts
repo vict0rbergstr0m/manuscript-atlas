@@ -5,6 +5,7 @@ import type { LandmarkType, PlaceType } from "../schema/place-types";
 import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 import type { ReliefGrid } from "./relief-grid";
+import type { CityShore } from "./city-shore";
 import type { Shore } from "./shore";
 import type { RoadClass } from "./traffic";
 
@@ -117,6 +118,8 @@ export type CityMap = {
   fields: { points: Pt[]; pattern: number }[];
   coast: Coast[];
   rivers: Line[];
+  /** The water as it is inked: coast, ripples, glaze and river ribbons (see city-shore.ts). */
+  shore: CityShore;
   roads: { points: Pt[]; fromId: string; toId: string; junctionIndex?: number }[];
   /** A pier's `scale` stretches it. */
   piers: Spot[];
@@ -133,6 +136,10 @@ export type CityMap = {
   gardens: Pt[][]; blocks: Pt[][];
   /** Short strokes from a block's middle to its edges. */
   lots: [Pt, Pt][];
+  /** The houses cut from the blocks: a ring along each block's edge, or a few whole ones in a small block. `ridge` is a chord of the outline along its long axis, which splits the roof into its two slopes; `tone` is the kind of roof (an index of the quarter's roofs, see lib/map-style/roofs.ts). */
+  buildings: { points: Pt[]; ridge: [Pt, Pt]; tone: number }[];
+  /** The yards the rings of houses stand round. */
+  courtyards: Pt[][];
   gates: { x: number; y: number; angle: number; toId: string; street?: Pt[]; /** The ID of the gate landmark that stands here: drawn bigger. */ landmark?: string }[];
   /** Castles, temples, markets, harbours, parks and gates, in the order they are drawn. */
   landmarks: Landmark[];

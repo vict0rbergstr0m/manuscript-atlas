@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { Spot, World } from "../../lib/map-gen";
+import type { Pt, Spot, World } from "../../lib/map-gen";
 import { wallRuns } from "../../lib/map-gen/walls";
 import { ROAD_STYLE, furrows, palette, polyPath, roadKey, roadLines } from "../../lib/map-style";
 import type { RoadClass } from "../../lib/map-gen/traffic";
@@ -47,20 +47,20 @@ export const RoadBridges = memo(function RoadBridges({ bridges }: { bridges: Spo
 });
 
 /** Farmland: patches in four tones with a hedge's thin line round each and furrows across it. */
-export const Fields = memo(function Fields({ fields }: { fields: World["fields"] }) {
+export const Fields = memo(function Fields({ fields, spacing = 2.1, className = "fields" }: { fields: { points: readonly Pt[]; tone: number; angle: number }[]; /** How far apart the furrows are; a city sheet is drawn larger than the world, so it asks for more. */ spacing?: number; className?: string }) {
   const drawn = useMemo(() => {
     const tones: string[][] = [[], [], [], []];
     let lines = "", outline = "";
     for (const { points, tone, angle } of fields) {
       tones[tone % 4].push(`M${points.map(([x, y]) => `${x} ${y}`).join("L")}Z`);
       outline += `M${points.map(([x, y]) => `${x} ${y}`).join("L")}Z`;
-      for (const [a, b] of furrows(points, angle, 2.1)) lines += `M${Math.round(a[0] * 10) / 10} ${Math.round(a[1] * 10) / 10}L${Math.round(b[0] * 10) / 10} ${Math.round(b[1] * 10) / 10}`;
+      for (const [a, b] of furrows(points, angle, spacing)) lines += `M${Math.round(a[0] * 10) / 10} ${Math.round(a[1] * 10) / 10}L${Math.round(b[0] * 10) / 10} ${Math.round(b[1] * 10) / 10}`;
     }
     return { tones: tones.map((list) => list.join("")), lines, outline };
-  }, [fields]);
+  }, [fields, spacing]);
   if (!fields.length) return null;
   return (
-    <g className="fields">
+    <g className={className}>
       {drawn.tones.map((d, tone) => d && <path key={tone} className="field-fill" data-tone={tone} d={d} />)}
       <path className="field-furrow" d={drawn.lines} />
       <path className="field-hedge" d={drawn.outline} />

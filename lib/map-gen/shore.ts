@@ -139,7 +139,9 @@ const smoothed = (values: number[], closed: boolean, radius: number) => values.m
 });
 
 /** The coast lines of a world, smoothed through their points and given a small wander, with the shade and rim worked out from which way the water lies. */
-export function inkCoast(coast: readonly { points: Pt[]; closed: boolean }[], grid: ShoreGrid, seed: number): InkCoast[] {
+export function inkCoast(coast: readonly { points: Pt[]; closed: boolean }[], grid: ShoreGrid | ((x: number, y: number) => number), seed: number): InkCoast[] {
+  // `grid` is a distance grid, or a function that is positive on water and negative on land (a city has no grid)
+  const sideAt = typeof grid === "function" ? grid : (x: number, y: number) => shoreAt(grid, x, y);
   const lines: InkCoast[] = [];
   for (const { points: raw, closed } of coast) {
     if (raw.length < 3) continue;
@@ -148,7 +150,7 @@ export function inkCoast(coast: readonly { points: Pt[]; closed: boolean }[], gr
     const side: number[] = [], normal: Pt[] = points.map((p, i) => {
       const a = points[closed ? (i + n - 1) % n : Math.max(0, i - 1)], b = points[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
       const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy) || 1, nx = dy / length, ny = -dx / length;
-      side.push(shoreAt(grid, p[0] + nx * 2.5, p[1] + ny * 2.5) - shoreAt(grid, p[0] - nx * 2.5, p[1] - ny * 2.5));
+      side.push(sideAt(p[0] + nx * 2.5, p[1] + ny * 2.5) - sideAt(p[0] - nx * 2.5, p[1] - ny * 2.5));
       return [nx, ny];
     });
     // One chain can wind either way, but a short stretch of it cannot: the side is the sign of the sum over its neighbours.

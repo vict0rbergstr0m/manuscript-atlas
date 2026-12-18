@@ -28,6 +28,7 @@ const ablations: Record<string, (terrain: Element) => void> = {
   clip: (terrain) => terrain.querySelectorAll("[clip-path]").forEach((element) => element.removeAttribute("clip-path")),
   roadhits: (terrain) => terrain.querySelectorAll(".road-hit").forEach((hit) => hit.remove()),
   labels: (terrain) => terrain.querySelectorAll("text.lbl").forEach((label) => label.remove()),
+  roofs: (terrain) => terrain.querySelectorAll(".roof, .roof-shadow, .yard").forEach((roof) => roof.remove()),
   strokes: (terrain) => terrain.querySelectorAll<SVGPathElement>("path").forEach((path) => path.style.setProperty("stroke", "none")),
 };
 

@@ -41,6 +41,7 @@ export const palette = {
   homes: {
     wall: { lit: "#e6d9b9", shade: "#c4ae86" }, door: "#5a4532",
     thatch: { lit: "#d3b872", shade: "#a98b4b" }, clay: { lit: "#c4785c", shade: "#964f3b" }, slate: { lit: "#8d98a2", shade: "#626d79" },
+    weathered: { lit: "#b8a889", shade: "#86755d" },
     stone: { lit: "#d3c9b0", shade: "#a0957e" }, wood: { lit: "#a98660", shade: "#7a5c3c" },
     mound: { lit: "#b3bd80", shade: "#7f9058" }, sail: "#f6eed6", hull: "#7a5a3c", flag: "#b3261e", water: "#8fb3b0",
   },
@@ -54,7 +55,14 @@ export const palette = {
   wall: { base: "#e7d9bb", palisade: "#ebdfc4", stone: "#cdbb95", inner: "#d8c9a6" },
   town: {
     block: "#c9ad84", garden: "#93ab72", field: "#c2ad80", deck: "#d6c39b", street: "#e3d4b1", streetEdge: "#8a6a46", castle: "#e2d5b3",
-    turfEdge: "#5f7a45", stall: "#c4574c", causeway: "#d9c79f", path: "#e6d8b6", kerb: "#cddcd4",
+    turfEdge: "#5f7a45", stall: "#c4574c", stallShade: "#9a3f38", causeway: "#d9c79f", path: "#e6d8b6", kerb: "#cddcd4",
+  },
+  /** The city sheet: the paved `street` between the houses, the lighter `main` of a main street and the `plaza` of a square, `yard` the garden behind a ring of houses, and the `wall` of a city, a band of stone lit on its north-west face. */
+  city: {
+    street: "#eadfc3", main: "#f3ead2", plaza: "#ece1c4", kerb: "#8a6a46", yard: "#b7c48e", yardEdge: "#7f9363",
+    /** The roofs seen from above, muted toward the paper: a dusty terracotta, a grey slate, straw, and weathered wood; the lit slope and the shaded one. */
+    roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d7c696", shade: "#ab9b6b" }, weathered: { lit: "#c3b79f", shade: "#908470" } },
+    wall: { lit: "#e1d5b8", shade: "#9d8e72", top: "#efe5cc", inner: "#d8cdb0" },
   },
   border: { base: "#5b3f2a" },
   label: { base: "#2a2119", district: "#5b2b21", terrain: "#4b3d2e", sea: "#2f555c", realm: "#5b3f2a" },

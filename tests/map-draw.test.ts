@@ -26,7 +26,7 @@ describe("the drawn map", () => {
     expect(count(html, /<path class="fld"/g)).toBeLessThanOrEqual(3);
     expect(city.towers.length).toBeGreaterThan(1);
     // the wall's towers, its gates' towers and the outer wall's, but no circle each
-    expect(count(html, /<path class="tower"/g)).toBeLessThanOrEqual(4 + city.landmarks.length + 2 * city.innerWalls.length);
+    expect(count(html, /<path class="tw-base"/g)).toBeLessThanOrEqual(2 + city.landmarks.length);
     expect(count(html, /<(circle|rect) class="(tower|gate|pier|bdeck)"/g)).toBe(0);
     expect(count(html, /<path class="(gate|wquay|pier|bdeck|bpara|bpost)"/g)).toBeLessThanOrEqual(8);
     expect(count(html, /<path class="lm-ground"/g)).toBeLessThanOrEqual(city.landmarks.length);
@@ -35,12 +35,12 @@ describe("the drawn map", () => {
   it("draws the districts' tints under the houses and their borders, and leaves both out with borders off", () => {
     const city = buildCity(crowded(), "city")!, html = renderToStaticMarkup(createElement(GeneratedCity, { city })), off = renderToStaticMarkup(createElement(GeneratedCity, { city, borders: false }));
     expect(city.districts.length).toBeGreaterThan(0);
-    expect(count(html, /<g class="dtint"/g)).toBe(city.districts.length);
+    expect(count(html, /<path class="dfill"/g)).toBe(city.districts.length);
     expect(count(html, /<path class="dline"/g)).toBe(city.districts.length);
     // in the ground's sheet, before the first of the glyph bands
-    expect(html.indexOf('class="dtint"')).toBeLessThan(html.indexOf("<use"));
-    expect(html.indexOf('class="dtint"')).toBeLessThan(html.indexOf('class="blk"'));
-    expect(off).not.toMatch(/dtint|dline|dfill/);
+    expect(html.indexOf('class="dfill"')).toBeLessThan(html.indexOf("<use"));
+    expect(html.indexOf('class="dfill"')).toBeLessThan(html.indexOf('class="roof'));
+    expect(off).not.toMatch(/dline|dfill/);
     expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.dtint, \.atlas-sheet \.dline \{ pointer-events: none/);
   });
 
