@@ -6,6 +6,7 @@ import { InkCoastline, InkRivers, Ripples } from "./shore-ink";
 import { usePaintedBase } from "./painted-base";
 import "./water-sprites";
 import "./relief-sprites";
+import "./tree-sprites";
 import { useSoftLayers, type SoftImage } from "./soft-layers";
 
 /** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */

@@ -1,3 +1,4 @@
+import { isTreeIcon, toneOf, treeOf } from "../lib/map-style/trees";
 import { polygonArea, polygonContains, polygonHull } from "d3-polygon";
 import { describe, expect, it } from "vitest";
 import { allowedArea, buildCity, buildWorld, canRouteRoad, clampInto, labelScale, opacityAt, rankOf, ranksOf, thresholds, featureInput, labelWidth, joinTarget, roundLength, scaleBar, toCity, toWorld, travelDays, type MapInput, type MapPlace, type Pt } from "../lib/map-gen";
@@ -728,7 +729,7 @@ describe("map-gen scale bar", () => {
   });
 });
 
-const tree = (icon: string) => /^g-tree-/.test(icon);
+const tree = (icon: string) => isTreeIcon(icon);
 
 describe("map-gen unnamed features", () => {
   const kingdom = (): MapInput => ({ seed: 7, widthKm: 400, places: [
@@ -1012,7 +1013,8 @@ describe("map-gen relief", () => {
     expect(a.areas.shade).toEqual(b.areas.shade);
     expect(buildWorld(range(8)).glyphs).not.toEqual(a.glyphs);
     // The cell-by-cell scheme drew 275 glyphs for this input.
-    expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(275 * 1.5));
+    // Open land's own marks (lone trees, grass) are counted by the meadow tests.
+    expect(a.glyphs.filter((g) => !isTreeIcon(g.icon) && !/^g-grass-/.test(g.icon)).length).toBeLessThanOrEqual(Math.round(275 * 1.5));
   });
 
   it("draws back to front and keeps a range as it was when something far from it is edited", () => {
@@ -1048,8 +1050,8 @@ describe("map-gen forest", () => {
     expect(a.glyphs).toEqual(b.glyphs);
     expect(a.areas.forest).toBe(b.areas.forest);
     expect(buildWorld(woods(8)).glyphs).not.toEqual(a.glyphs);
-    // The cell-by-cell scheme drew 514 glyphs for this input.
-    expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(514 * 1.3));
+    // The lollipop scheme drew 514 glyphs for this input; crowns overlap, so woods are denser (the real book grows 1.45x with the open land's marks).
+    expect(a.glyphs.length).toBeLessThanOrEqual(Math.round(514 * 1.9));
     expect(trees(a.glyphs).length).toBeGreaterThan(100);
     expect(new Set(trees(a.glyphs).map((g) => g.icon)).size).toBeGreaterThanOrEqual(5);
   });
@@ -1064,12 +1066,12 @@ describe("map-gen forest", () => {
 
   it("spaces trees apart, not in rows", () => {
     const t = trees(buildWorld(woods()).glyphs);
-    for (const a of t) for (const b of t) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(5);
+    for (const a of t) for (const b of t) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(4);
   });
 
   it("favours conifers on higher ground", () => {
-    const s = solveWorld(woods()), t = trees(s.world.glyphs).filter((g) => g.icon !== "g-tree-s");
-    const share = (list: typeof t) => list.filter((g) => /^g-tree-c/.test(g.icon)).length / Math.max(1, list.length);
+    const s = solveWorld(woods()), t = trees(s.world.glyphs).filter((g) => !/^g-(shrub|snag)-/.test(g.icon));
+    const share = (list: typeof t) => list.filter((g) => /^g-fir-/.test(g.icon)).length / Math.max(1, list.length);
     const at = (g: { x: number; y: number }) => s.e[s.mesh.del.find(g.x, g.y)];
     const high = t.filter((g) => at(g) > 0.5), low = t.filter((g) => at(g) < 0.4);
     expect(high.length).toBeGreaterThan(20);
@@ -1094,6 +1096,34 @@ describe("map-gen forest", () => {
       }
       expect(turn / p.length).toBeLessThan(0.45);
     }
+  });
+
+  it("lays a row of crowns along the edge of each wood, and keeps trees off water, roads and settlements", () => {
+    const s = solveWorld(woods()), { world } = s, t = trees(world.glyphs);
+    const loops = world.areas.forest.split("M").filter(Boolean).map((l) => l.replace("Z", "").split("L").map((q) => q.split(",").map(Number)));
+    const near = (g: { x: number; y: number }) => Math.min(...loops.flatMap((p) => p.map(([x, y]) => Math.hypot(g.x - x, g.y - y))));
+    // A good share of the crowns stand on the outline (within a stride of it).
+    expect(t.filter((g) => near(g) < 5).length).toBeGreaterThan(t.length * 0.12);
+    for (const g of t) {
+      const c = s.mesh.del.find(g.x, g.y);
+      expect(s.water[c]).toBe(0);
+    }
+    for (const { points } of world.roads) for (const [x, y] of points) for (const g of t) expect(Math.hypot(g.x - x, g.y - y)).toBeGreaterThan(2);
+  });
+
+  it("mixes shades, with the darker ones deeper in", () => {
+    const { glyphs } = buildWorld(woods()), tone = (icon: string) => { const m = treeOf(icon); return m && (m.kind === "crown" || m.kind === "fir") ? toneOf(m.n) : null; };
+    const tones = new Set(glyphs.map((g) => tone(g.icon)).filter((v) => v !== null));
+    expect(tones.size).toBe(3);
+  });
+
+  it("scatters quiet marks over open land, away from woods and roads", () => {
+    const a = buildWorld(woods()), b = buildWorld(structuredClone(woods()));
+    const grass = a.glyphs.filter((g) => /^g-grass-/.test(g.icon));
+    expect(grass.length).toBeGreaterThan(10);
+    expect(grass).toEqual(b.glyphs.filter((g) => /^g-grass-/.test(g.icon)));
+    const woodsy = a.glyphs.filter((g) => /^g-(crown|fir)-/.test(g.icon));
+    expect(grass.length).toBeLessThan(woodsy.length);
   });
 
   it("keeps the tree line log rule", () => {

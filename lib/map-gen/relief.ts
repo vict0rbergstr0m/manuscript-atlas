@@ -24,7 +24,7 @@ export type Relief = {
 export type Ground = {
   mesh: Mesh; seed: number;
   /** Elevation per cell, and the share of it that mountains lend. */ e: Float32Array; mt: Float32Array;
-  fw: Float32Array; water: Uint8Array; blocked: Uint8Array; onRoad: Uint8Array;
+  fw: Float32Array; /** Marsh weight; the woods put dead trees where it is high. */ mw?: Float32Array; water: Uint8Array; blocked: Uint8Array; onRoad: Uint8Array;
   rivers: Pt[][];
   /** Elevation at a point, smoothed over the cell and its neighbours. */ elevation: (x: number, y: number) => number;
 };

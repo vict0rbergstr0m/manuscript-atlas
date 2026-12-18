@@ -10,6 +10,7 @@ import { cellsPath, cellsWhere, coastSegs, finder, makeMesh, meshRows, type Mesh
 import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
 import { buildForest } from "./forest";
+import { buildMeadow } from "./meadow";
 import { buildRelief } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
@@ -441,8 +442,9 @@ function solve(input: MapInput): Solved {
   for (const p of terr.filter((p) => p.type === "forest")) if (treeline && mountains.some((q) => p.blobs.some((a) => q.blobs.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)))) rule(`${p.name} thins out where the ground climbs past the tree line.`);
   // Relief is laid on the ground's structure rather than cell by cell, once per world.
   const relief = buildRelief({ mesh, seed: S, e, mt, fw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
-  const forest = buildForest({ mesh, seed: S, e, mt, fw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
-  gl.push(...relief.glyphs, ...forest.glyphs);
+  const forest = buildForest({ mesh, seed: S, e, mt, fw, mw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation });
+  const meadow = buildMeadow({ mesh, seed: S, e, mt, fw, mw, water, blocked, onRoad, rivers: rivers.map((r) => r.pts), elevation }, [...relief.glyphs, ...forest.glyphs]);
+  gl.push(...relief.glyphs, ...forest.glyphs, ...meadow);
   gl.sort((a, b) => a[1] - b[1]);
 
   // houses fill walls and palisades, and cluster round open settlements

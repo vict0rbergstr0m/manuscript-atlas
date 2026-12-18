@@ -17,6 +17,10 @@ export const palette = {
     // Each tree: a lit crown and the darker shade on its south-east, the side away from `LIGHT`.
     b1: { lit: "#8fae62", shade: "#6c8a45" }, b2: { lit: "#9bb86c", shade: "#738f4a" }, b3: { lit: "#86a25e", shade: "#657f40" },
     c1: { lit: "#74935a", shade: "#4f6c3a" }, c2: { lit: "#6c8c52", shade: "#4a6837" }, shrub: { lit: "#93b068", shade: "#6f8d49" },
+    // The crowns of the woods in three shades (`edge` the lightest, `heart` the darkest), broadleaf and conifer, and the shrubs; `ground` is the pale green of the grass tufts of open land, `snag` the grey of a dead tree.
+    crown: { edge: { lit: "#a3c070", shade: "#7b9a50" }, mid: { lit: "#8cab5f", shade: "#667f41" }, heart: { lit: "#71915a", shade: "#4d6838" } },
+    fir: { edge: { lit: "#7ea068", shade: "#587b48" }, mid: { lit: "#678a55", shade: "#476a3a" }, heart: { lit: "#547549", shade: "#37562f" } },
+    copse: { lit: "#9db96f", shade: "#79944f" }, grass: "#6d8a4c", snag: "#6b5a46",
   },
   /** Mountains and hills: `lit` the face towards the light, `shade` the warm grey-brown of the face away from it, `shadow` the ink of its hatching; a snowcap is `snow` in the light and `snowShade` out of it (blue-grey). */
   rock: { lit: "#e2d3b2", shadow: "#3b2f23", shade: "#a8916d", snow: "#fdfcf7", snowShade: "#aebccb" },
