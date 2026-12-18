@@ -9,8 +9,8 @@ import { LIFE_SPRITES } from "./life-sprites";
  * The life of a sheet, drawn on one canvas over the glyphs and under the names: it covers `view` (what the camera shows, like the glyph tiles) and is
  * drawn in the sheet's own units. A frame is `drawImage` calls from cached sprites, one per creature in view, and nothing else: where each creature is
  * comes from `poseAt` (a pure function of time), so there is no state to keep, and React is never asked to render for a frame. The loop runs only while
- * the tab is shown, the view holds still (no frames during a wheel, pinch or drag: the canvas is part of the terrain and moves with it) and the user has
- * not asked for reduced motion, in which case one still frame is drawn. Frames are at most about 30 a second.
+ * the tab is shown, also through a wheel, pinch or drag (the canvas is part of the terrain and moves with it; a frame costs about a millisecond), and
+ * the user has not asked for reduced motion, in which case one still frame is drawn. Frames are at most about 30 a second.
  */
 
 /** Milliseconds between frames. */
@@ -100,7 +100,6 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
       if (profile) profile.push(performance.now() - began);
     };
 
-    const terrain = element.closest(".map-terrain");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0, last = 0;
     const clock = () => performance.now() / 1000 + 40;
@@ -108,10 +107,8 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
     const sync = () => {
       cancelAnimationFrame(frame); frame = 0;
       if (reduced.matches) { draw(STILL_TIME); return; }
-      if (document.visibilityState === "visible" && !terrain?.hasAttribute("data-moving")) frame = requestAnimationFrame(tick);
+      if (document.visibilityState === "visible") frame = requestAnimationFrame(tick);
     };
-    const moves = terrain ? new MutationObserver(sync) : undefined;
-    moves?.observe(terrain!, { attributes: true, attributeFilter: ["data-moving"] });
     document.addEventListener("visibilitychange", sync);
     reduced.addEventListener("change", sync);
     // The first frame at once, so a settled view is never blank for a frame.
@@ -119,7 +116,6 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
     sync();
     return () => {
       cancelAnimationFrame(frame);
-      moves?.disconnect();
       document.removeEventListener("visibilitychange", sync);
       reduced.removeEventListener("change", sync);
     };
