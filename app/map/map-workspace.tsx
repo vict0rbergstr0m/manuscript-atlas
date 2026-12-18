@@ -12,6 +12,8 @@ import { reachOfMetres, sizeMetres } from "../../lib/map-gen/district-area";
 import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
+import { roadKey } from "../../lib/map-gen/road-key";
+import type { RoadClass } from "../../lib/map-gen/traffic";
 import type { Tint } from "../../lib/schema/tints";
 import { describeCondition } from "../../lib/schema/conditions";
 import { mappedPlaceId } from "../../lib/schema/place-names";
@@ -27,7 +29,7 @@ import type { ReaderView } from "./fog";
 import { journeyOf } from "../../lib/map-gen/journey";
 import { readerHoles } from "../../lib/map-gen/reader";
 import { journeyTo } from "../../lib/map-reach";
-import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry,
+import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadClassEntry, roadRemoveEntry, roadSizeEntry,
   onWallEntry, settingsEntry, settlementEntry, tintEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
 import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
 import { SettlementControls } from "./settlement-controls";
@@ -56,6 +58,8 @@ const DISTRICT_SIZE = 6;
 const DISTRICT_MIN_M = 40, DISTRICT_MAX_SHARE = 0.8;
 const openable: PlaceType[] = ["city", "town", "port", "castle"];
 const territoryTypes: PlaceType[] = ["realm", "region"];
+
+const roadClassNames: Record<RoadClass, string> = { king: "King's road", road: "Road", track: "Track", path: "Path" };
 
 /** The map page's address: the world, or a city's own map. */
 /** What a place shows once population, density and the city plan are changed the way `settings` says. */
@@ -313,7 +317,9 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   }, [city, highlightedPlace, selectedSpot, cityId]);
   const selectedFeature = placeId ? featureById.get(placeId) : undefined;
   const nameOf = (id: string) => byId.get(id)?.name ?? (featureById.get(id) ? featureName(featureById.get(id)!.type) : "a place");
-  const road = roadId ? world.roads.find((entry) => entry.roadId === roadId) : undefined;
+  const road = roadId ? world.roads.find((entry) => roadKey(entry) === roadId) : undefined;
+  /** The road feature behind the selected road, when the author drew it or gave it a size. */
+  const drawnRoad = road?.roadId ? featureList.find((entry) => entry.id === road.roadId && entry.type === "road") : undefined;
 
   // The side list: what matches the search and chips, with the places they lie inside kept for context.
   const terms = fold(query).split(/\s+/).filter(Boolean), filtering = terms.length > 0 || chips.length > 0;
@@ -713,6 +719,27 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
     }
   }
 
+  /** Sets the size of the selected road. On a road the author drew it is kept on that road; on a generated one it is drawn as a road of its own between the same two places, which the map then treats as that leg. */
+  async function saveRoadClass(next: RoadClass | null) {
+    if (!editor || !road) return;
+    if (drawnRoad?.type === "road") {
+      const id = drawnRoad.id, before = drawnRoad.roadClass;
+      if (before === (next ?? undefined)) return;
+      const saved = await editFeature({ action: "roadclass", id, roadClass: next }, next ? "Road size saved." : "Road size back to automatic.",
+        (list) => list.map((entry) => entry.id === id && entry.type === "road" ? (({ roadClass: _, ...rest }) => ({ ...rest, ...(next ? { roadClass: next } : {}) }))(entry) as MapFeature : entry));
+      if (saved) remember(roadClassEntry(id, before, next));
+      return;
+    }
+    if (!next) return;
+    const from = roadEnd(road.fromId), to = roadEnd(road.toId);
+    if (!from || !to) return edit.setNotice({ text: "This road does not join two locations, so its size cannot be set.", error: true });
+    const saved = await editFeature({ action: "road", fromId: from, toId: to, roadClass: next }, "Road size saved.");
+    if (saved && saved.id) {
+      remember(roadSizeEntry({ id: saved.id, type: "road", fromId: from, toId: to, roadClass: next }));
+      selectRoad(saved.id);
+    }
+  }
+
   async function makeLocation(event: FormEvent) {
     event.preventDefault();
     const name = promoting?.name.trim();
@@ -901,7 +928,7 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
     function keys(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : null, typing = inTextField(target);
       if (event.key === "Delete") {
-        const ids = selectionForDelete(event, typing, Boolean(editor) && !roadMode, selectedIds, selectedSpot?.id, roadId);
+        const ids = selectionForDelete(event, typing, Boolean(editor) && !roadMode, selectedIds, selectedSpot?.id, road?.roadId);
         if (!ids) return;
         event.preventDefault();
         void removeSelected(ids);
@@ -950,7 +977,7 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   useEffect(() => {
     if (placeId && !byId.has(placeId) && !featureById.has(placeId)) selectPlace(undefined);
     // A road just added is not in the map until its build lands.
-    if (roadId && !stale && !world.roads.some((entry) => entry.roadId === roadId)) selectRoad(undefined);
+    if (roadId && !stale && !world.roads.some((entry) => roadKey(entry) === roadId)) selectRoad(undefined);
   }, [placeId, roadId, byId, featureById, world, stale]);
   /** A click on a Place button or a tile of the tray: the next click on the map puts it there. A second click cancels. */
   function armPlacing(source: Carried) {
@@ -1059,8 +1086,20 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
         <header>
           <h3>Road</h3>
           <p className="muted">{nameOf(road.fromId)} to {nameOf(road.toId)} · {Math.round(road.km)} km</p>
+          <p className="muted">{roadClassNames[road.class]} · {drawnRoad?.type === "road" && drawnRoad.roadClass ? "set by you" : "automatic (from traffic)"}</p>
         </header>
-        {editor && <div className="map-edit-buttons"><button type="button" className="map-control" onClick={() => void removeRoad(roadId!)}>Remove</button></div>}
+        {editor && (
+          <div className="map-road-control" role="group" aria-label="Road size">
+            <div className="map-segments">
+              {([null, "king", "road", "track", "path"] as const).map((value) => (
+                <button key={value ?? "auto"} type="button" className="map-control" disabled={hold} aria-pressed={(drawnRoad?.type === "road" ? drawnRoad.roadClass ?? null : null) === value}
+                  onClick={() => void saveRoadClass(value)}>{value ? roadClassNames[value] : "Auto"}</button>
+              ))}
+            </div>
+            <p className="muted">Auto sizes the road by the traffic between the places it joins.</p>
+          </div>
+        )}
+        {editor && road.roadId && <div className="map-edit-buttons"><button type="button" className="map-control" onClick={() => void removeRoad(road.roadId!)}>Remove</button></div>}
       </section>
     ) : selectedPlace ? (
       <DetailCard selectionKey={selectedPlace.id} label="Selected location" title={<Link href={selectedPlace.href}>{selectedPlace.name}</Link>}

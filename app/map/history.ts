@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import type { RoadClass } from "../../lib/map-gen/traffic";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import type { Tint } from "../../lib/schema/tints";
 import { planKeys, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
@@ -148,6 +149,16 @@ export function featureRemoveEntry(feature: MapFeature, name: string, roads: Map
 
 export function roadAddEntry(road: MapFeature): Entry {
   return { label: "adding the road", undo: [featureBody({ action: "unroad", id: road.id })], redo: [restore(road)] };
+}
+
+/** A road's size set on a road already drawn: the size before (none is the traffic's choice) comes back. */
+export function roadClassEntry(id: string, before: RoadClass | undefined, after: RoadClass | null): Entry {
+  return { label: "size of the road", undo: [featureBody({ action: "roadclass", id, roadClass: before ?? null })], redo: [featureBody({ action: "roadclass", id, roadClass: after })] };
+}
+
+/** A size chosen on an automatic road, which draws it as a road with that size: undone by taking that road off again. */
+export function roadSizeEntry(road: MapFeature): Entry {
+  return { label: "size of the road", undo: [featureBody({ action: "unroad", id: road.id })], redo: [restore(road)] };
 }
 
 export function roadRemoveEntry(road: MapFeature): Entry {

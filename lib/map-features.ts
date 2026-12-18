@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { MapBlob, MapFeature } from "./schema/map";
+import type { RoadClass } from "./map-gen/traffic";
 import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
 import { tints, type Tint } from "./schema/tints";
@@ -92,7 +93,9 @@ export type FeatureEdit =
   | { action: "remove"; id: string }
   /** Extra blobs of a terrain or settlement feature. */
   | { action: "blob"; id: string; blob: BlobEdit }
-  | { action: "road"; fromId: string; toId: string }
+  | { action: "road"; fromId: string; toId: string; roadClass?: RoadClass }
+  /** Sets how a drawn road is sized, or (null) leaves it to the traffic between its places. */
+  | { action: "roadclass"; id: string; roadClass: RoadClass | null }
   | { action: "unroad"; id: string }
   /** Turns a feature into a location with this name, in the same save. */
   | { action: "promote"; id: string; name: string }
@@ -178,8 +181,17 @@ export function editFeatures({ own, known, places, master = new Set(), removed =
       throw new ManuscriptEditError("Those two are already joined by a road.");
     }
     const id = fresh(known, places, "r");
-    own.push({ id, type: "road", fromId: edit.fromId, toId: edit.toId });
+    own.push({ id, type: "road", fromId: edit.fromId, toId: edit.toId, ...(edit.roadClass ? { roadClass: edit.roadClass } : {}) });
     return id;
+  } else if (edit.action === "roadclass") {
+    const road = known.find((entry) => entry.id === edit.id && entry.type === "road");
+    if (!road) throw new ManuscriptEditError(gone);
+    // A road of the analysis keeps a copy of it in the author's list, as a moved feature does.
+    let mine = own.find((entry) => entry.id === edit.id);
+    if (!mine) own.push(mine = { ...road });
+    if (mine.type !== "road") throw new ManuscriptEditError(gone);
+    if (edit.roadClass) mine.roadClass = edit.roadClass;
+    else delete mine.roadClass;
   } else {
     if (!known.some((entry) => entry.id === edit.id && entry.type === "road")) throw new ManuscriptEditError(gone);
     take(edit.id);

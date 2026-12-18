@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildWorld, type MapInput, type MapPlace } from "../lib/map-gen";
+import { roadKey } from "../lib/map-gen/road-key";
 import { rng } from "../lib/map-gen/noise";
 import { FLOOR, NEAREST, ROAD_CLASSES, roadTraffic, type Leg, type RoadClass } from "../lib/map-gen/traffic";
 
@@ -98,5 +99,26 @@ describe("road classes on the world", () => {
     expect(mine.length).toBeGreaterThan(0);
     for (const road of mine) expect(road.class).toBe(road.roadId === "r1" ? "king" : "path");
     expect(quiet.class).not.toBe("king");
+  });
+
+  it("keys an automatic road by its two ends in either order, and a drawn one by its ID", () => {
+    expect(roadKey({ fromId: "b", toId: "a" })).toBe("auto:a>b");
+    expect(roadKey({ fromId: "a", toId: "b" })).toBe(roadKey({ fromId: "b", toId: "a" }));
+    expect(roadKey({ roadId: "r-1", fromId: "a", toId: "b" })).toBe("r-1");
+    const keys = buildWorld(input()).roads.map(roadKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("sizes an automatic road with a road of its own between the same places: one road, not two, and Auto clears it", () => {
+    const plain = buildWorld(input()), leg = plain.roads.find((r) => !r.roadId)!;
+    const set = buildWorld(input([{ id: "r-x", fromId: leg.toId, toId: leg.fromId, roadClass: leg.class === "path" ? "king" : "path" }]));
+    expect(set.roads).toHaveLength(plain.roads.length);
+    const same = set.roads.filter((r) => [r.fromId, r.toId].sort().join() === [leg.fromId, leg.toId].sort().join());
+    expect(same).toHaveLength(1);
+    expect(same[0].roadId).toBe("r-x");
+    expect(same[0].class).toBe(leg.class === "path" ? "king" : "path");
+    const cleared = buildWorld(input([{ id: "r-x", fromId: leg.fromId, toId: leg.toId }]));
+    expect(cleared.roads).toHaveLength(plain.roads.length);
+    expect(cleared.roads.find((r) => r.roadId === "r-x")!.class).toBe(leg.class);
   });
 });

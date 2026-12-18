@@ -3,7 +3,7 @@ import * as editRequest from "../lib/edit-request";
 import { PATCH } from "../app/map-places/route";
 import {
   asRequest, autoRoadsEntry, blobsEntry, combine, emptyHistory, featureAddEntry, featureRemoveEntry, historyLimit, moveFeatureEntry, placeEntry, reachEntry,
-  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadRemoveEntry, settingsEntry, settlementEntry, undone, wallEntry, wallShapeEntry, onWallEntry, tintEntry, type Entry,
+  record, redone, removalEntry, removeManyEntry, roadAddEntry, roadClassEntry, roadRemoveEntry, roadSizeEntry, settingsEntry, settlementEntry, undone, wallEntry, wallShapeEntry, onWallEntry, tintEntry, type Entry,
 } from "../app/map/history";
 
 const entry = (label: string): Entry => ({ label, undo: [{ placeId: label, unplace: true }], redo: [{ placeId: label, x: 1, y: 2 }] });
@@ -160,6 +160,14 @@ describe("what takes an edit back", () => {
     const removed = featureRemoveEntry(village, "Village", [road, other]);
     expect(removed.undo).toEqual([village, road, other].map((feature) => ({ feature: { action: "restore", feature } })));
     expect(removed.redo).toEqual([{ feature: { action: "remove", id: "f-1" } }]);
+  });
+
+  it("undoes a road's size, and a size given to an automatic road", () => {
+    expect(roadClassEntry("r-1", undefined, "king")).toMatchObject({ undo: [{ feature: { action: "roadclass", id: "r-1", roadClass: null } }], redo: [{ feature: { action: "roadclass", id: "r-1", roadClass: "king" } }] });
+    expect(roadClassEntry("r-1", "path", null).undo).toEqual([{ feature: { action: "roadclass", id: "r-1", roadClass: "path" } }]);
+    const sized = { ...road, roadClass: "track" as const };
+    expect(roadSizeEntry(sized).undo).toEqual([{ feature: { action: "unroad", id: "r-1" } }]);
+    expect(roadSizeEntry(sized).redo).toEqual([{ feature: { action: "restore", feature: sized } }]);
   });
 
   it("adds and removes roads both ways", () => {

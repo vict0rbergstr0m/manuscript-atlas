@@ -621,6 +621,24 @@ describe("feature edits", () => {
     expect((await features()).map(({ id }) => id)).toEqual([a]);
   });
 
+  it("sets and clears the size of a road, and keeps one that came with the road", async () => {
+    const book = bookV1();
+    Object.assign(book.map.locations[0], { type: "village" });
+    await writeFile(master, JSON.stringify(book));
+    await upgrade();
+    const a = await feature({ action: "add", type: "town", x: 10, y: 10 });
+    const sized = await feature({ action: "road", fromId: a, toId: "quay", roadClass: "track" });
+    const road = () => features().then((list) => list.find(({ id }) => id === sized));
+    expect(await road()).toMatchObject({ type: "road", roadClass: "track" });
+    await feature({ action: "roadclass", id: sized, roadClass: "king" });
+    expect(await road()).toMatchObject({ roadClass: "king" });
+    await feature({ action: "roadclass", id: sized, roadClass: null });
+    expect(await road()).not.toHaveProperty("roadClass");
+    await expect(saved({ kind: "feature", edit: { action: "roadclass", id: a, roadClass: "path" } })).rejects.toThrow("no longer");
+    await expect(saved({ kind: "feature", edit: { action: "roadclass", id: "r-gone", roadClass: "path" } })).rejects.toThrow("no longer");
+    expect((await features()).filter(({ type }) => type === "road")).toHaveLength(1);
+  });
+
   it("adds a road when the author file leaves out empty sections", async () => {
     const book = bookV1();
     Object.assign(book.map.locations[0], { type: "village" });

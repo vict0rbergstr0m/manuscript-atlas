@@ -16,6 +16,7 @@ const blobEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reach"), index: z.number().int().min(0), reach: z.number().min(0.000001).max(24) }),
   z.object({ action: z.literal("remove"), index: z.number().int().min(0) }),
 ]);
+const roadClass = z.enum(["king", "road", "track", "path"]);
 const blobList = z.array(blobSchema).max(MAX_BLOBS);
 const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), type: z.enum(featureTypes), x: coordinate, y: coordinate }),
@@ -26,7 +27,8 @@ const featureEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), id }),
   z.object({ action: z.literal("blob"), id, blob: blobEdit }),
   z.object({ action: z.literal("blobs"), id, blobs: blobList }),
-  z.object({ action: z.literal("road"), fromId: id, toId: id }),
+  z.object({ action: z.literal("road"), fromId: id, toId: id, roadClass: roadClass.optional() }),
+  z.object({ action: z.literal("roadclass"), id, roadClass: roadClass.nullable() }),
   z.object({ action: z.literal("unroad"), id }),
   z.object({ action: z.literal("promote"), id, name: z.string().trim().min(1).max(200) }),
   z.object({ action: z.literal("restore"), feature: mapFeatureSchema }),

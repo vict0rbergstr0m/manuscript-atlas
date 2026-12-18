@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
+import { roadKey } from "../../lib/map-gen/road-key";
 import { cartouchePlace, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, titleLines, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
@@ -76,11 +77,11 @@ type SpotHandlers = {
   lost: () => void;
 };
 
-const RoadHits = memo(function RoadHits({ roads, selectedRoad, onSelect }: { roads: { roadId: string; d: string }[]; selectedRoad?: string; onSelect: (id: string) => void }) {
-  return roads.map(({ roadId, d }) => (
-    <g key={roadId}>
-      {selectedRoad === roadId && <path className="road-sel" d={d} />}
-      <path className="road-hit" d={d} onPointerDown={stop} onClick={() => onSelect(roadId)} />
+const RoadHits = memo(function RoadHits({ roads, selectedRoad, onSelect }: { roads: { key: string; d: string }[]; selectedRoad?: string; onSelect: (id: string) => void }) {
+  return roads.map(({ key, d }) => (
+    <g key={key}>
+      {selectedRoad === key && <path className="road-sel" d={d} />}
+      <path className="road-hit" d={d} onPointerDown={stop} onClick={() => onSelect(key)} />
     </g>
   ));
 });
@@ -577,7 +578,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber,
   const view = city ? "city" : "world";
   const mins = useMemo(() => thresholds(view, Object.values(sheet.ranks)), [view, sheet]);
   const rankOpacity = (rank: number) => opacityAt(mins[Math.min(rank, mins.length - 1)], scale);
-  const picked = selectedRoad && !city ? world.roads.find(({ roadId }) => roadId === selectedRoad) : undefined;
+  const picked = selectedRoad && !city ? world.roads.find((entry) => roadKey(entry) === selectedRoad) : undefined;
   const always = useMemo(() => {
     const ids = new Set<string>();
     for (const id of [selected?.id, roadFrom, ghost?.id]) if (id) ids.add(id);
@@ -712,7 +713,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber,
   }), []);
   const selectRoad = useCallback((id: string) => handlers.current.onSelectRoad?.(id), []);
   const selectCharacter = useCallback((id: string) => handlers.current.onSelectCharacter(id), []);
-  const roadPaths = useMemo(() => world.roads.flatMap(({ points, roadId, junctionIndex }) => roadId ? [{ roadId, d: curve.road(points, junctionIndex) }] : []), [world]);
+  const roadPaths = useMemo(() => world.roads.map((entry) => ({ key: roadKey(entry), d: curve.road(entry.points, entry.junctionIndex) })), [world]);
   // Every cluster is open once the view is close enough; the camera only commits when a gesture settles, so this changes then.
   const zoomedIn = camera.zoom >= OPEN_ZOOM;
   const layout = useMemo(() => layoutClusters(standing.map((item) => ({ ...item, id: item.character.id, name: item.character.name, status: item.character.status })), { openId: openCluster, zoomed: zoomedIn }), [standing, openCluster, zoomedIn]);
