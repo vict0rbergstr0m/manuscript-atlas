@@ -17,7 +17,7 @@ import { LIFE_SPRITES } from "./life-sprites";
 export const FRAME_MS = 32;
 /** The time of the still frame under reduced motion, seconds. */
 export const STILL_TIME = 41;
-/** How much smaller creatures are (sheet px) as the camera zooms in, so on screen they only grow a little: size is zoom to the power of this. */
+/** How much smaller creatures are (sheet px) as the camera zooms in, so on screen they only grow a little: size is zoom to the power of this (the world's; a `Life` says its own). */
 export const SIZE_ZOOM = -0.7;
 /** Where a flock's shadow falls from it, sheet px: to the south east, away from the light. */
 const SHADOW = [3.4, 5.2] as const;
@@ -41,13 +41,14 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
     element.width = tilePixels(x1 - x0, res); element.height = tilePixels(y1 - y0, res);
     Object.assign(element.style, { left: `${x0 / width * 100}%`, top: `${y0 / height * 100}%`, width: `${(x1 - x0) / width * 100}%`, height: `${(y1 - y0) / height * 100}%` });
 
-    const size = zoom ** SIZE_ZOOM;
+    // A city's people are drawn smaller than the road's travellers (`unit`), and show from a nearer view (`reveal`).
+    const size = zoom ** life.shrink * life.unit;
     // A picture of each kind, made (once, then cached by the glyph canvas) for the size it is drawn at, and how much of the kind shows at this zoom.
     const pictures = KINDS.map((_, kind) => LIFE_SPRITES[kind].map((name) => spriteImage(name, res * size * (kind >= K.SHIP1 && kind <= K.SHIP3 ? 1.5 : 1.2))));
-    const shown = KINDS.map((info) => zoomAlpha(info, zoom));
+    const shown = KINDS.map((info) => zoomAlpha(info, zoom / life.reveal));
     const area = { x0, y0, x1, y1 };
     const active = creaturesIn(life, area, 16).filter((i) => shown[life.kind[i]] > 0.01);
-    const n = active.length, order = new Int32Array(n), ys = new Float32Array(n), xs = new Float32Array(n), dxs = new Float32Array(n), alphas = new Float32Array(n), frames = new Uint8Array(n), who = new Int32Array(n);
+    const n = active.length, order = new Int32Array(n), ys = new Float32Array(n), xs = new Float32Array(n), dxs = new Float32Array(n), dys = new Float32Array(n), alphas = new Float32Array(n), frames = new Uint8Array(n), who = new Int32Array(n), shapes = new Uint8Array(n);
     const dirty = new Float32Array(4 * n);
     let dirtyCount = 0;
     const pose = newPose();
@@ -64,29 +65,35 @@ export const LifeCanvas = memo(function LifeCanvas({ life, width, height, view, 
         poseAt(life, i, t, pose);
         const alpha = pose.alpha * shown[kind];
         if (alpha < 0.03 || pose.x < x0 - 16 || pose.x > x1 + 16 || pose.y < y0 - 16 || pose.y > y1 + 16) continue;
-        who[count] = i; xs[count] = pose.x; ys[count] = pose.y; dxs[count] = pose.dx; alphas[count] = alpha;
-        frames[count] = frameAt(KINDS[kind], i, t, pose.pace);
+        // What it is drawn as: a bird that has taken off is another picture.
+        const shape = pose.air ? KINDS[kind].flies ?? kind : kind;
+        who[count] = i; xs[count] = pose.x; ys[count] = pose.y; dxs[count] = pose.dx; dys[count] = pose.dy; alphas[count] = alpha; shapes[count] = shape;
+        frames[count] = frameAt(KINDS[shape], i, t, pose.pace);
         // In the air last, the rest by how far down the sheet they stand, so what is nearer is in front: an insertion sort of a list that hardly changes.
-        const air = KINDS[kind].air ? 1e5 : 0, key = ys[count] + air;
+        const air = KINDS[shape].air ? 1e5 : 0, key = ys[count] + air;
         let j = count;
-        while (j > 0 && ys[order[j - 1]] + (KINDS[life.kind[who[order[j - 1]]]].air ? 1e5 : 0) > key) { order[j] = order[j - 1]; j--; }
+        while (j > 0 && ys[order[j - 1]] + (KINDS[shapes[order[j - 1]]].air ? 1e5 : 0) > key) { order[j] = order[j - 1]; j--; }
         order[j] = count;
         count++;
       }
       const put = (c: number, offX: number, offY: number, fade: number) => {
-        const i = who[c], kind = life.kind[i], picture = pictures[kind][frames[c]];
+        const i = who[c], kind = shapes[c], picture = pictures[kind][frames[c]];
         if (!picture) return;
         const info = KINDS[kind], scale = size * life.size[i];
         // A boat or a bird comes about by narrowing; the rest turn at once.
         const turn = info.turns ? Math.max(-1, Math.min(1, dxs[c] * 2.5)) : dxs[c] < 0 ? -1 : 1, flip = Math.abs(turn) < 0.12 ? (turn < 0 ? -0.12 : 0.12) : turn;
         const cx = (xs[c] + offX - x0) * res, cy = (ys[c] + offY - y0) * res, r = picture.reach * scale * res + 2;
         context.globalAlpha = alphas[c] * fade;
-        context.setTransform(res * scale * flip, 0, 0, res * scale, cx, cy);
+        if (info.tilts) {
+          // Turned to the way it heads: the picture faces right, so a heading to the left is the mirror image, tilted by the reversed heading.
+          const s = dxs[c] < 0 ? -1 : 1, tilt = Math.atan2(dys[c] * s, dxs[c] * s), cos = Math.cos(tilt) * res * scale, sin = Math.sin(tilt) * res * scale;
+          context.setTransform(cos * s, sin * s, -sin, cos, cx, cy);
+        } else context.setTransform(res * scale * flip, 0, 0, res * scale, cx, cy);
         context.drawImage(picture.image, -picture.reach, -picture.reach, picture.side, picture.side);
         if (dirtyCount < n) { dirty[4 * dirtyCount] = Math.floor(cx - r - SHADOW[0] * res); dirty[4 * dirtyCount + 1] = Math.floor(cy - r - 1); dirty[4 * dirtyCount + 2] = Math.ceil(2 * r + SHADOW[0] * res + 2); dirty[4 * dirtyCount + 3] = Math.ceil(2 * r + SHADOW[1] * res + 2); dirtyCount++; }
       };
       // The shadows of what flies, then the rest.
-      for (let c = 0; c < count; c++) if (KINDS[life.kind[who[c]]].air && life.kind[who[c]] !== K.GULL) put(c, SHADOW[0] * size, SHADOW[1] * size, 0.14);
+      for (let c = 0; c < count; c++) if (KINDS[shapes[c]].air && shapes[c] !== K.GULL) put(c, SHADOW[0] * size, SHADOW[1] * size, 0.14);
       for (let o = 0; o < count; o++) put(order[o], 0, 0, 1);
       context.globalAlpha = 1;
       context.setTransform(1, 0, 0, 1, 0, 0);

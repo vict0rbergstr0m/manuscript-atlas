@@ -5,7 +5,7 @@ import "./sea-sprites";
 
 /**
  * The little figures of the sheet's life, drawn by code in the palette: a cart and a rider, walkers, a covered wagon, a shepherd and his sheep, boats, birds, deer,
- * wolves, goats, ducks and cattle. Each has two pictures (the two steps of its gait) registered as `life-<kind>-a` and `-b`; the ships are the sea sprites.
+ * wolves, goats, ducks and cattle, and for the city sheet townsfolk, guards, dogs, cats, hens, pigeons and small boats. Each has two pictures (the two steps of its gait) registered as `life-<kind>-a` and `-b`; the ships are the sea sprites.
  * Each is drawn facing right with its feet on the point 0,0, 4 to 10 px tall at scale 1, in the same ink and wash as the rest: lit from the upper left, shaded
  * below and on the right.
  */
@@ -226,6 +226,123 @@ const barge = (_frame: number) => (context: Context) => {
   context.globalAlpha = 1;
 };
 
+// The city sheet's own: smaller and plainer than the road's travellers, for a street seen from above and a little to the south.
+const TOWN = [
+  { cloak: "#a8483b", hair: "#4a3326", cap: false }, { cloak: "#4f6f8f", hair: "#6b5136", cap: true }, { cloak: "#c0a15a", hair: "#2f2a26", cap: false },
+] as const;
+/** A townsperson, 5.4 tall to the top of the head, in a cloak of the variant's colour; `frame` is the step. */
+const townsman = (variant: 0 | 1 | 2) => (frame: number) => (context: Context) => {
+  const { cloak, hair, cap } = TOWN[variant], swing = frame ? 0.8 : -0.8;
+  stroke(context, INK, 0.5); context.beginPath(); context.moveTo(-0.3, -2.2); context.lineTo(-0.3 + swing, 0); context.moveTo(0.3, -2.2); context.lineTo(0.3 - swing, 0); context.stroke();
+  // The cloak, a little wider at the hem and lit on the left.
+  fill(context, cloak); context.beginPath(); context.moveTo(-1.2, -1.7); context.lineTo(-0.8, -4.1); context.lineTo(0.8, -4.1); context.lineTo(1.2, -1.7); context.closePath(); context.fill();
+  fill(context, INK, 0.2); context.beginPath(); context.moveTo(0.2, -1.7); context.lineTo(0.3, -4.1); context.lineTo(0.8, -4.1); context.lineTo(1.2, -1.7); context.closePath(); context.fill();
+  stroke(context, INK, 0.4, 0.8); context.beginPath(); context.moveTo(-1.2, -1.7); context.lineTo(-0.8, -4.1); context.lineTo(0.8, -4.1); context.lineTo(1.2, -1.7); context.closePath(); context.stroke();
+  fill(context, "#e0c19a"); oval(context, 0, -4.8, 0.78, 0.82); context.fill(); stroke(context, INK, 0.35, 0.8); context.stroke();
+  // Hair, or a cap.
+  fill(context, cap ? "#8a5d3d" : hair); context.beginPath(); context.ellipse(-0.05, -5.15, 0.85, 0.55, 0, Math.PI, Math.PI * 2); context.fill();
+  context.globalAlpha = 1;
+};
+
+/** A guard in a grey helm and a red tabard, with a spear held upright in the front hand. */
+const guard = (frame: number) => (context: Context) => {
+  const swing = frame ? 0.6 : -0.6;
+  stroke(context, INK, 0.55); context.beginPath(); context.moveTo(-0.3, -2.3); context.lineTo(-0.3 + swing, 0); context.moveTo(0.3, -2.3); context.lineTo(0.3 - swing, 0); context.stroke();
+  fill(context, "#7b7d84"); context.beginPath(); context.moveTo(-1.2, -1.8); context.lineTo(-0.9, -4.3); context.lineTo(0.9, -4.3); context.lineTo(1.2, -1.8); context.closePath(); context.fill();
+  fill(context, "#a8483b"); context.beginPath(); context.moveTo(-0.7, -1.8); context.lineTo(-0.5, -4.2); context.lineTo(0.5, -4.2); context.lineTo(0.7, -1.8); context.closePath(); context.fill();
+  stroke(context, INK, 0.4, 0.8); context.beginPath(); context.moveTo(-1.2, -1.8); context.lineTo(-0.9, -4.3); context.lineTo(0.9, -4.3); context.lineTo(1.2, -1.8); context.closePath(); context.stroke();
+  fill(context, "#e0c19a"); oval(context, 0, -5, 0.75, 0.78); context.fill(); stroke(context, INK, 0.35, 0.8); context.stroke();
+  fill(context, "#8d8f96"); context.beginPath(); context.ellipse(0, -5.25, 0.9, 0.7, 0, Math.PI, Math.PI * 2); context.fill(); stroke(context, INK, 0.3, 0.8); context.stroke();
+  // The spear: a pale shaft and a bright head.
+  stroke(context, HORSE.mane, 0.45); context.beginPath(); context.moveTo(1.9, 0.2); context.lineTo(1.9, -8.4); context.stroke();
+  fill(context, "#c9ccd2"); context.beginPath(); context.moveTo(1.5, -8.2); context.lineTo(1.9, -9.6); context.lineTo(2.3, -8.2); context.closePath(); context.fill(); stroke(context, INK, 0.3, 0.8); context.stroke();
+  context.globalAlpha = 1;
+};
+
+const dog = (frame: number) => (context: Context) => {
+  const { hx, hy } = beast(context, { coat: "#b79165", shade: "#7a5a3c", length: 4.4, depth: 0.95, height: 3.1, head: 0, neck: 0.7, tail: 1.7, legWidth: 0.45 }, frame);
+  // A floppy ear and a darker muzzle.
+  fill(context, "#7a5a3c"); oval(context, hx + 0.1, hy + 0.2, 0.45, 0.8, 0.3); context.fill();
+  fill(context, "#4a3a2c"); oval(context, hx + 1.5, hy + 0.2, 0.5, 0.4); context.fill();
+  context.globalAlpha = 1;
+};
+
+const cat = (frame: number) => (context: Context) => {
+  const { hx, hy } = beast(context, { coat: "#8b8478", shade: "#5a554d", length: 3.3, depth: 0.7, height: 2.2, head: 0, neck: 0.5, tail: 1.9, legWidth: 0.4 }, frame);
+  fill(context, "#5a554d"); context.beginPath(); context.moveTo(hx - 0.1, hy - 0.6); context.lineTo(hx + 0.2, hy - 1.4); context.lineTo(hx + 0.6, hy - 0.6); context.closePath(); context.fill();
+  context.globalAlpha = 1;
+};
+/** A cat sitting, seen from the side: a haunch, an upright chest, a head with two ears and a tail laid round the feet (frame 2: the tip lifted). */
+const catSit = (frame: number) => (context: Context) => {
+  fill(context, "#9a9185"); oval(context, -0.3, -1.1, 1.5, 1.1); context.fill();
+  fill(context, "#6b655b", 0.5); oval(context, 0, -0.6, 1.4, 0.6); context.fill();
+  stroke(context, INK, 0.35, 0.8); oval(context, -0.3, -1.1, 1.5, 1.1); context.stroke();
+  fill(context, "#9a9185"); context.beginPath(); context.moveTo(0.4, -1); context.lineTo(0.8, -3.2); context.lineTo(1.7, -2.9); context.lineTo(1.7, -1); context.closePath(); context.fill(); stroke(context, INK, 0.35, 0.8); context.stroke();
+  fill(context, "#9a9185"); oval(context, 1.2, -3.4, 0.85, 0.75); context.fill(); stroke(context, INK, 0.3, 0.8); context.stroke();
+  fill(context, "#6b655b"); context.beginPath(); context.moveTo(0.7, -3.9); context.lineTo(0.8, -4.7); context.lineTo(1.2, -4); context.moveTo(1.3, -4); context.lineTo(1.7, -4.7); context.lineTo(1.8, -3.8); context.fill();
+  stroke(context, "#6b655b", 0.7); context.beginPath(); context.moveTo(-1.6, -0.5); context.quadraticCurveTo(-2.6, frame ? -1.8 : 0.2, frame ? -1.4 : 0.4, frame ? -2.4 : 0.2); context.stroke();
+  context.globalAlpha = 1;
+};
+
+/** A hen, her head up (frame 1) or down to the ground, pecking. */
+const chicken = (frame: number) => (context: Context) => {
+  stroke(context, "#c98a3c", 0.35); context.beginPath(); context.moveTo(-0.3, -1.1); context.lineTo(-0.3, 0); context.moveTo(0.4, -1.1); context.lineTo(0.5, 0); context.stroke();
+  fill(context, "#d9c8a4"); oval(context, 0, -1.9, 1.5, 1.05); context.fill();
+  fill(context, "#8a6a47", 0.8); oval(context, -0.4, -1.8, 0.9, 0.55); context.fill();
+  stroke(context, INK, 0.3, 0.75); oval(context, 0, -1.9, 1.5, 1.05); context.stroke();
+  // The tail, a fan of feathers.
+  fill(context, "#8a6a47"); context.beginPath(); context.moveTo(-1.3, -2); context.lineTo(-2.4, -3.3); context.lineTo(-1.8, -1.4); context.closePath(); context.fill();
+  const hx = 1.5, hy = frame ? -1.0 : -3.1;
+  stroke(context, "#d9c8a4", 0.9); context.beginPath(); context.moveTo(1, -2.2); context.lineTo(hx, hy); context.stroke();
+  fill(context, "#d9c8a4"); oval(context, hx + 0.15, hy, 0.55, 0.5); context.fill(); stroke(context, INK, 0.25, 0.8); context.stroke();
+  fill(context, "#b8452f"); oval(context, hx, hy - 0.5, 0.25, 0.3); context.fill();
+  stroke(context, "#c98a3c", 0.3); context.beginPath(); context.moveTo(hx + 0.6, hy); context.lineTo(hx + 1.1, hy + (frame ? 0.3 : 0.1)); context.stroke();
+  context.globalAlpha = 1;
+};
+
+/** A pigeon on the ground: grey, with a darker neck, its head up or pecking. */
+const pigeon = (frame: number) => (context: Context) => {
+  stroke(context, "#b0605a", 0.3); context.beginPath(); context.moveTo(-0.2, -0.9); context.lineTo(-0.2, 0); context.moveTo(0.4, -0.9); context.lineTo(0.5, 0); context.stroke();
+  fill(context, "#9d9ea3"); oval(context, 0, -1.5, 1.4, 0.9, -0.15); context.fill();
+  fill(context, "#6f7077", 0.6); oval(context, -0.3, -1.4, 0.9, 0.45); context.fill();
+  stroke(context, INK, 0.28, 0.75); oval(context, 0, -1.5, 1.4, 0.9, -0.15); context.stroke();
+  fill(context, "#80868f"); context.beginPath(); context.moveTo(-1.2, -1.6); context.lineTo(-2.2, -1.3); context.lineTo(-1.2, -1); context.closePath(); context.fill();
+  const hx = 1.2, hy = frame ? -0.7 : -2.5;
+  fill(context, "#6a6f7c"); oval(context, hx, hy, 0.55, 0.5); context.fill(); stroke(context, INK, 0.22, 0.8); context.stroke();
+  stroke(context, "#d9a45c", 0.3); context.beginPath(); context.moveTo(hx + 0.5, hy); context.lineTo(hx + 0.95, hy + 0.15); context.stroke();
+  context.globalAlpha = 1;
+};
+/** A pigeon in flight, seen from below with its wings up (frame 1) or down. */
+const pigeonFly = (frame: number) => (context: Context) => {
+  fill(context, "#9d9ea3"); oval(context, 0, 0, 1.3, 0.6); context.fill();
+  stroke(context, "#b7b8bd", 1.1, 0.9); context.beginPath(); context.moveTo(-0.2, 0); context.lineTo(frame ? -0.5 : -0.9, frame ? -2.3 : 1.7); context.moveTo(0.2, 0); context.lineTo(frame ? 0.3 : 0.5, frame ? -2.4 : 1.8); context.stroke();
+  stroke(context, INK, 0.3, 0.8); context.beginPath(); context.moveTo(-0.2, 0); context.lineTo(frame ? -0.5 : -0.9, frame ? -2.3 : 1.7); context.moveTo(0.2, 0); context.lineTo(frame ? 0.3 : 0.5, frame ? -2.4 : 1.8); context.stroke();
+  fill(context, "#6a6f7c"); oval(context, 1.4, -0.1, 0.45, 0.4); context.fill();
+  context.globalAlpha = 1;
+};
+
+/** A small boat for a man with oars, sitting low: the oars forward and in (frame 1) or back and out. */
+const rowboat = (frame: number) => (context: Context) => {
+  stroke(context, palette.sea.ripple, 0.45, 0.7); context.beginPath(); context.moveTo(-6, 1.1); context.quadraticCurveTo(-1, 1.9, 5, 1); context.moveTo(-4.8, 2); context.quadraticCurveTo(0, 2.5, 3.6, 1.9); context.stroke();
+  const hull = new Path2D(); hull.moveTo(-4.4, -1.5); hull.quadraticCurveTo(0, -0.9, 4.8, -2.1); hull.quadraticCurveTo(3.4, 0.9, 0, 0.9); hull.quadraticCurveTo(-3.8, 0.9, -4.4, -1.5); hull.closePath();
+  fill(context, palette.homes.hull); context.fill(hull); fill(context, INK, 0.25); context.fillRect(-4.2, -0.1, 8.6, 1); stroke(context, INK, 0.5); context.stroke(hull);
+  person(context, -0.6, -1.1, 3.6, CLOTH.brown, true);
+  // Two oars to the near side, swung by the stroke.
+  stroke(context, HORSE.mane, 0.4); context.beginPath(); context.moveTo(-0.4, -1.8); context.lineTo(frame ? 1.6 : -2.6, frame ? 1.2 : 1.4); context.stroke();
+  stroke(context, palette.sea.ripple, 0.5, 0.8); context.beginPath(); context.arc(frame ? 1.6 : -2.6, frame ? 1.2 : 1.4, 0.7, 0, Math.PI); context.stroke();
+  context.globalAlpha = 1;
+};
+/** A boat at its mooring: an empty hull with a furled sail laid along a short mast, a line to the quay. */
+const moored = (_frame: number) => (context: Context) => {
+  stroke(context, palette.sea.ripple, 0.45, 0.7); context.beginPath(); context.moveTo(-6.4, 1.2); context.quadraticCurveTo(-1, 2, 5.6, 1); context.moveTo(-5, 2.2); context.quadraticCurveTo(0, 2.8, 4.2, 2.1); context.stroke();
+  const hull = new Path2D(); hull.moveTo(-5.2, -1.8); hull.quadraticCurveTo(0, -1, 5.6, -2.6); hull.quadraticCurveTo(4, 1, 0, 1); hull.quadraticCurveTo(-4.4, 1, -5.2, -1.8); hull.closePath();
+  fill(context, palette.homes.hull); context.fill(hull); fill(context, INK, 0.28); context.fillRect(-5.2, -0.2, 10.6, 1.2); stroke(context, INK, 0.55); context.stroke(hull);
+  fill(context, palette.homes.wood.shade, 0.6); context.fillRect(-3.4, -1.6, 6.4, 0.5);
+  stroke(context, INK, 0.45); context.beginPath(); context.moveTo(0.6, -1.5); context.lineTo(0.6, -6); context.stroke();
+  fill(context, palette.homes.sail); context.beginPath(); context.moveTo(-3, -2.1); context.lineTo(3.2, -2.5); context.lineTo(3, -3.3); context.lineTo(-3, -2.9); context.closePath(); context.fill(); stroke(context, INK, 0.3, 0.8); context.stroke();
+  context.globalAlpha = 1;
+};
+
 /** The two pictures of each kind (see `K`), as the names they are registered under: the ships have one. */
 export const LIFE_SPRITES: readonly (readonly [string, string])[] = KINDS.map(({ name }, kind): readonly [string, string] =>
   kind === K.SHIP1 ? ["g-ship1", "g-ship1"] : kind === K.SHIP2 ? ["g-ship2", "g-ship2"] : kind === K.SHIP3 ? ["g-ship3", "g-ship3"] : [`life-${name}-a`, `life-${name}-b`]);
@@ -234,12 +351,15 @@ export const LIFE_SPRITES: readonly (readonly [string, string])[] = KINDS.map(({
 const REACH: Partial<Record<number, number>> = {
   [K.CART]: 15, [K.RIDER]: 10, [K.WALKER]: 8, [K.WAGON]: 19, [K.SHEPHERD]: 9, [K.SHEEP]: 5, [K.FISHER]: 9, [K.BARGE]: 10,
   [K.FLOCK5]: 12, [K.FLOCK7]: 14, [K.FLOCK9]: 16, [K.GULL]: 5, [K.DEER]: 11, [K.WOLF]: 8, [K.GOAT]: 8, [K.DUCK]: 5, [K.COW]: 9,
+  [K.TOWN1]: 7, [K.TOWN2]: 7, [K.TOWN3]: 7, [K.GUARD]: 11, [K.DOG]: 6, [K.CAT]: 4, [K.CATSIT]: 6, [K.CHICKEN]: 4, [K.PIGEON]: 4, [K.PIGEONFLY]: 4, [K.ROWBOAT]: 8, [K.MOORED]: 9,
 };
 
 const DRAW: Partial<Record<number, (frame: number) => (context: Context) => void>> = {
   [K.CART]: cart, [K.RIDER]: rider, [K.WALKER]: (f) => walker(f, CLOTH.brown, true), [K.WAGON]: wagon, [K.SHEPHERD]: (f) => walker(f, CLOTH.grey, true, true), [K.SHEEP]: sheep,
   [K.FISHER]: fisher, [K.BARGE]: barge, [K.FLOCK5]: (f) => flock(5, f), [K.FLOCK7]: (f) => flock(7, f), [K.FLOCK9]: (f) => flock(9, f), [K.GULL]: gull,
   [K.DEER]: deer, [K.WOLF]: wolf, [K.GOAT]: goat, [K.DUCK]: duck, [K.COW]: cow,
+  [K.TOWN1]: townsman(0), [K.TOWN2]: townsman(1), [K.TOWN3]: townsman(2), [K.GUARD]: guard, [K.DOG]: dog, [K.CAT]: cat, [K.CATSIT]: catSit, [K.CHICKEN]: chicken,
+  [K.PIGEON]: pigeon, [K.PIGEONFLY]: pigeonFly, [K.ROWBOAT]: rowboat, [K.MOORED]: moored,
 };
 
 KINDS.forEach((_, kind) => {

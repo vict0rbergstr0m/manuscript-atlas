@@ -12,7 +12,7 @@ export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onRes
   people?: boolean; onPeople: (on: boolean) => void;
   /** The ships and sea creatures (left out on a city's map). */
   seaLife?: boolean; onSeaLife: (on: boolean) => void;
-  /** The moving life: carts, boats, birds and animals (left out on a city's map). */
+  /** The moving life: people, carts, boats, birds and animals. */
   alive?: boolean; onAlive: (on: boolean) => void;
   iconSize: number; onIconSize: (value: number) => void;
   labelSize: number; onLabelSize: (value: number) => void;

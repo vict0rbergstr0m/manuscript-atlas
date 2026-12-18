@@ -751,7 +751,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
               {ghost && <circle className="ghost" cx={ghost.x * kx} cy={ghost.y * ky} r={handle * 0.85} />}
             </>;
             return city
-              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} alive={alive} zoom={camera.zoom} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} cartouche={cartouche} title={title} caption={caption} kmPerPx={widthKm / world.width} life={seaLife} alive={alive} zoom={camera.zoom} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers key={city ? "city" : "world"} layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
@@ -761,7 +761,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, spots, standin
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
           onReset={resetView}
           borders={(city ? city.districts.length : world.territories.length) > 0 ? borders : undefined} onBorders={setBorders}
-          people={standing.length > 0 ? people : undefined} onPeople={showPeople} seaLife={city ? undefined : seaLife} onSeaLife={showSeaLife} alive={city ? undefined : alive} onAlive={showLife} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
+          people={standing.length > 0 ? people : undefined} onPeople={showPeople} seaLife={city ? undefined : seaLife} onSeaLife={showSeaLife} alive={alive} onAlive={showLife} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
         {bar && (
           <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>
             <i className="map-scale-bar" />

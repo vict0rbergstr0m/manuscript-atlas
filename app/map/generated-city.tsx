@@ -8,11 +8,14 @@ import { tintColors } from "../../lib/schema/tints";
 import { CityRivers, CityWater, LandmarkShape, Merged, Roofs, Towers, WallBand, group, landmarkGlyphs, polys } from "./city-ink";
 import { CityFrame } from "./frame";
 import { GlyphCanvas, type View } from "./glyph-canvas";
+import { LifeCanvas } from "./life-canvas";
+import { cityLifeOf } from "../../lib/map-gen/city-life";
 import { curve, Labels, Markers, shapes, Sheet } from "./sheet";
 import { Fields } from "./town-ink";
 import "./relief-sprites";
 import "./tree-sprites";
 import "./town-sprites";
+import "./life-sprites";
 
 const f = (v: number) => Math.round(v * 10) / 10;
 
@@ -81,7 +84,7 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
   );
 });
 
-/** The walls, gates, landmarks, markers and labels: over the glyphs. */
+/** The walls, gates and landmarks: over the glyphs, under the life. */
 const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
   const wall = useMemo(() => curve.closed(city.wall), [city.wall]);
   const gates = useMemo(() => city.gates.filter(({ landmark }) => !landmark), [city.gates]);
@@ -117,6 +120,14 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
         );
       })}
       <Towers towers={innerTowers} />
+    </>
+  );
+});
+
+/** The names: over the walls and the life of the sheet. */
+const CityNames = memo(function CityNames({ city }: { city: CityMap }) {
+  return (
+    <>
       <Markers markers={city.markers} ranks={city.ranks} />
       <Labels labels={city.labels} ranks={city.ranks} />
     </>
@@ -124,7 +135,7 @@ const CityTop = memo(function CityTop({ city }: { city: CityMap }) {
 });
 
 /** A city as an inked sheet. `children` draw on top, for rings and handles. */
-export function GeneratedCity({ city, borders = true, painted = true, view, pixelScale, children, ...rest }: {
+export function GeneratedCity({ city, borders = true, painted = true, view, pixelScale, alive = false, zoom = 1, children, ...rest }: {
   city: CityMap; children?: ReactNode;
   /** The part of the sheet to draw the glyphs over (its units), and the screen px per unit; see `GlyphCanvas`. */
   view?: View; pixelScale?: number;
@@ -132,14 +143,19 @@ export function GeneratedCity({ city, borders = true, painted = true, view, pixe
   borders?: boolean;
   /** The stained paper; off, the sheet is plain (the lab's before and after). */
   painted?: boolean;
+  /** The moving life: people, animals and boats (see `LifeCanvas`); `zoom` is the camera's, which says how much of it shows. */
+  alive?: boolean; zoom?: number;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   const layers = useMemo(() => [[...city.glyphs.map(sprite), ...landmarkGlyphs(city.landmarks)].sort((a, b) => a.y - b.y)], [city]);
+  const moving = useMemo(() => alive ? cityLifeOf(city) : null, [city, alive]);
   return (
     <>
       <Sheet width={city.width} height={city.height} plain={!painted} {...rest}><CityBase city={city} borders={borders} /></Sheet>
       <GlyphCanvas layers={layers} width={city.width} height={city.height} view={view} pixelScale={pixelScale} />
+      <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true"><CityTop city={city} /></Sheet>
+      {moving && pixelScale ? <LifeCanvas life={moving} width={city.width} height={city.height} view={view} pixelScale={pixelScale} zoom={zoom} /> : null}
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
-        <CityTop city={city} />
+        <CityNames city={city} />
         <CityFrame width={city.width} height={city.height} />
         {children}
       </Sheet>

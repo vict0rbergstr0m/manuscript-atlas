@@ -18,6 +18,8 @@ import { shoreAt } from "./shore";
 export const K = {
   CART: 0, RIDER: 1, WALKER: 2, WAGON: 3, SHEPHERD: 4, SHEEP: 5, SHIP1: 6, SHIP2: 7, SHIP3: 8, FISHER: 9, BARGE: 10,
   FLOCK5: 11, FLOCK7: 12, FLOCK9: 13, GULL: 14, DEER: 15, WOLF: 16, GOAT: 17, DUCK: 18, COW: 19,
+  // The city sheet's own: townsfolk in three cloaks, a guard, a dog, a cat (walking and sitting), a hen, a pigeon (on the ground and in the air), a rowing boat and a moored one.
+  TOWN1: 20, TOWN2: 21, TOWN3: 22, GUARD: 23, DOG: 24, CAT: 25, CATSIT: 26, CHICKEN: 27, PIGEON: 28, PIGEONFLY: 29, ROWBOAT: 30, MOORED: 31,
 } as const;
 export type Kind = (typeof K)[keyof typeof K];
 
@@ -31,6 +33,10 @@ export type KindInfo = {
   air?: boolean;
   /** Turns by narrowing (a boat comes about) rather than flipping at once. */
   turns?: boolean;
+  /** Drawn turned to face where it is heading (a boat along a river or a pier), not only flipped. */
+  tilts?: boolean;
+  /** What it is drawn as while it is in the air (a pigeon that has taken off). */
+  flies?: Kind;
 };
 export const FADE_RANGE = 0.3;
 export const KINDS: readonly KindInfo[] = [
@@ -41,10 +47,14 @@ export const KINDS: readonly KindInfo[] = [
   { name: "flock5", full: 0.5, gait: 4.5, air: true, turns: true }, { name: "flock7", full: 0.5, gait: 4.5, air: true, turns: true }, { name: "flock9", full: 0.5, gait: 4.5, air: true, turns: true },
   { name: "gull", full: 0.8, gait: 3.5, air: true, turns: true },
   { name: "deer", full: 1.1, gait: 2 }, { name: "wolf", full: 1.1, gait: 2.5 }, { name: "goat", full: 1.1, gait: 2 }, { name: "duck", full: 1.1, gait: 1.2 }, { name: "cow", full: 1.1, gait: 1.6 },
+  { name: "town1", full: 1.1, gait: 2 }, { name: "town2", full: 1.1, gait: 2 }, { name: "town3", full: 1.1, gait: 2 }, { name: "guard", full: 1.1, gait: 1.6 },
+  { name: "dog", full: 1.2, gait: 3.2 }, { name: "cat", full: 1.3, gait: 2 }, { name: "catsit", full: 1.3, gait: 0.3 }, { name: "chicken", full: 1.4, gait: 2.4 },
+  { name: "pigeon", full: 1.3, gait: 1.3, flies: K.PIGEONFLY }, { name: "pigeonfly", full: 1.3, gait: 5, air: true, turns: true },
+  { name: "rowboat", full: 0.9, gait: 1.1, tilts: true }, { name: "moored", full: 0.9, gait: 0, tilts: true },
 ];
 
 /** How a creature moves. */
-export const M = { PING: 0, LOOP: 1, WANDER: 2, ORBIT: 3, FLY: 4 } as const;
+export const M = { PING: 0, LOOP: 1, WANDER: 2, ORBIT: 3, FLY: 4, BOB: 5, PACE: 6, HOP: 7 } as const;
 
 /** The lines the creatures follow: each a polyline with the length up to every point, so a place along it is a search and a blend. */
 export type Paths = {
@@ -61,8 +71,12 @@ export type Paths = {
 export type Life = {
   paths: Paths;
   count: number;
+  /** How big the sprites are drawn on this sheet (1 on the world; the city's people are drawn smaller), and how much closer the camera must come for a kind to show (1: as `KINDS` says). */
+  unit: number; reveal: number;
+  /** How the size falls as the camera zooms in (the size is the zoom to this power): steeply on the world, where a creature is a mark, gently on a city, where it is a person. */
+  shrink: number;
   kind: Uint8Array; motion: Uint8Array;
-  /** The path walked (-1 for none). */
+  /** The path walked (-1 for none). A pacer's rest at each end, in seconds, is `ra`; a boat's or a hen's heading is `side`, in radians; a pigeon's flight (seconds) is `side` and the turn of its loop `jitter`. */
   path: Int16Array;
   /** Where in its cycle it starts: px along a path (a ping-pong's cycle includes its rests), radians on an orbit, a phase of the sines of a wanderer. */
   phase: Float32Array;
@@ -90,8 +104,8 @@ export const REACH = 12;
 /** The length of a polyline. */
 export const lengthOf = (points: readonly Pt[]) => { let total = 0; for (let i = 1; i < points.length; i++) total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]); return total; };
 
-export type Pose = { x: number; y: number; dx: number; dy: number; alpha: number; /** px a second, to tell a creature that stands from one that walks. */ pace: number };
-export const newPose = (): Pose => ({ x: 0, y: 0, dx: 1, dy: 0, alpha: 1, pace: 0 });
+export type Pose = { x: number; y: number; dx: number; dy: number; alpha: number; /** px a second, to tell a creature that stands from one that walks. */ pace: number; /** 1 while it is in the air (it is then drawn as `KindInfo.flies`). */ air: number };
+export const newPose = (): Pose => ({ x: 0, y: 0, dx: 1, dy: 0, alpha: 1, pace: 0, air: 0 });
 
 /**
  * The point `distance` along path `p`, clamped to its ends, and the unit direction there. `out` is written, not allocated.
@@ -119,13 +133,20 @@ export const fadeLength = (length: number) => Math.min(FADE_LENGTH, length * 0.3
 /** Where creature `i` is at time `t` (seconds), written into `pose`. A creature at rest in a settlement has `alpha` 0. */
 export function poseAt(life: Life, i: number, t: number, pose: Pose): Pose {
   const motion = life.motion[i], speed = life.speed[i], phase = life.phase[i];
-  pose.alpha = 1;
+  pose.alpha = 1; pose.air = 0;
   switch (motion) {
-    case M.PING: case M.LOOP: {
+    case M.PING: case M.LOOP: case M.PACE: {
       const p = life.path[i], length = life.paths.length[p];
-      let d: number, forward = 1;
+      let d: number, forward = 1, standing = false;
       if (motion === M.LOOP) { d = wrap(phase + t * speed, length); if (speed < 0) forward = -1; }
-      else {
+      else if (motion === M.PACE) {
+        // Up and down a stretch that stays in sight, with a pause at each end, facing the way it will go next.
+        const rest = life.ra[i] * Math.abs(speed), u = wrap(phase + t * speed, 2 * length + 2 * rest);
+        if (u < length) d = u;
+        else if (u < length + rest) { d = length; standing = true; }
+        else if (u < 2 * length + rest) { d = length - (u - length - rest); forward = -1; }
+        else { d = 0; forward = -1; standing = true; }
+      } else {
         const cycle = cycleOf(length, speed), rest = REST * Math.abs(speed), u = wrap(phase + t * speed, cycle);
         if (u < length) d = u;
         else if (u < length + rest) { d = length; pose.alpha = 0; }
@@ -138,7 +159,27 @@ export function poseAt(life: Life, i: number, t: number, pose: Pose): Pose {
       const side = life.side[i], jitter = life.jitter[i];
       if (side !== 0) { pose.x -= pose.dy * side; pose.y += pose.dx * side; }
       if (jitter !== 0) { pose.x += jitter * Math.sin(t * 0.7 + phase * 3.1); pose.y += jitter * 0.7 * Math.sin(t * 0.53 + phase * 1.7 + 1); }
-      pose.pace = Math.abs(speed);
+      pose.pace = standing ? 0 : Math.abs(speed);
+      return pose;
+    }
+    case M.BOB: {
+      // Moored, or pecking about: a small sway round a fixed spot, always facing one way.
+      const a = speed * t + phase, ra = life.ra[i], rb = life.rb[i], angle = life.side[i];
+      pose.x = life.hx[i] + ra * Math.sin(a); pose.y = life.hy[i] + rb * Math.sin(1.31 * a + 1.3 + phase);
+      pose.dx = Math.cos(angle); pose.dy = Math.sin(angle); pose.pace = Math.abs(speed) * (ra + rb);
+      return pose;
+    }
+    case M.HOP: {
+      // Sits at home; on a slow cycle it takes off, flies one loop that comes back to where it began, and settles again.
+      const period = speed, flight = life.side[i], ground = period - flight, u = wrap(t + phase, period), turn = life.jitter[i], ra = life.ra[i], rb = life.rb[i];
+      if (u < ground) {
+        const tx = ra * Math.sin(turn), ty = -rb * Math.cos(turn), v = Math.hypot(tx, ty) || 1;
+        pose.x = life.hx[i]; pose.y = life.hy[i]; pose.dx = tx / v; pose.dy = ty / v; pose.pace = 0.6;
+        return pose;
+      }
+      const a = ((u - ground) / flight) * Math.PI * 2, theta = a + turn + Math.PI, vx = -ra * Math.sin(theta), vy = rb * Math.cos(theta), v = Math.hypot(vx, vy) || 1;
+      pose.x = life.hx[i] + ra * Math.cos(turn) + ra * Math.cos(theta); pose.y = life.hy[i] + rb * Math.sin(turn) + rb * Math.sin(theta);
+      pose.dx = vx / v; pose.dy = vy / v; pose.pace = (v * Math.PI * 2) / flight; pose.air = 1;
       return pose;
     }
     case M.WANDER: {
@@ -229,8 +270,20 @@ export class LifeBuilder {
   flyer(kind: Kind, around: Pt, ra: number, rb: number, rate: number, phase: number, size = 1) {
     this.creatures.push({ kind, motion: M.FLY, path: -1, phase, speed: rate, hx: around[0], hy: around[1], ra, rb, side: 0, jitter: 0, size });
   }
+  /** A creature that stays at `home`, swaying `ra` by `rb` px at `rate` rad/s (a boat at its mooring, a hen pecking), facing `angle`. */
+  bobber(kind: Kind, home: Pt, ra: number, rb: number, rate: number, phase: number, angle: number, size = 1) {
+    this.creatures.push({ kind, motion: M.BOB, path: -1, phase, speed: rate, hx: home[0], hy: home[1], ra, rb, side: angle, jitter: 0, size });
+  }
+  /** A creature that goes up a path and back, resting `pause` seconds at each end in plain sight (a guard on his beat, a dog). `phase` is px along its cycle. */
+  pacer(kind: Kind, path: number, speed: number, phase: number, pause: number, options: { side?: number; size?: number } = {}) {
+    this.creatures.push({ kind, motion: M.PACE, path, phase, speed, hx: 0, hy: 0, ra: pause, rb: 0, side: options.side ?? 0, jitter: 0, size: options.size ?? 1 });
+  }
+  /** A bird that sits at `home` and, every `period` seconds, flies a loop `ra` by `rb` wide (heading `turn` radians out from home) lasting `flight` seconds. `phase` is seconds into the cycle. */
+  hopper(kind: Kind, home: Pt, ra: number, rb: number, period: number, flight: number, phase: number, turn: number, size = 1) {
+    this.creatures.push({ kind, motion: M.HOP, path: -1, phase, speed: period, hx: home[0], hy: home[1], ra, rb, side: flight, jitter: turn, size });
+  }
   get size() { return this.creatures.length; }
-  build(): Life {
+  build(options: { unit?: number; reveal?: number; shrink?: number } = {}): Life {
     const count = this.creatures.length, n = this.start.length;
     const xy = Float32Array.from(this.xy), cum = new Float32Array(this.xy.length / 2), length = new Float32Array(n), pbox = new Float32Array(4 * n);
     const start = Int32Array.from(this.start), points = Int32Array.from(this.points);
@@ -245,7 +298,7 @@ export class LifeBuilder {
       length[p] = total; pbox.set([x0, y0, x1, y1], 4 * p);
     }
     const life: Life = {
-      paths: { count: n, start, points, xy, cum, length, box: pbox }, count,
+      paths: { count: n, start, points, xy, cum, length, box: pbox }, count, unit: options.unit ?? 1, reveal: options.reveal ?? 1, shrink: options.shrink ?? -0.7,
       kind: new Uint8Array(count), motion: new Uint8Array(count), path: new Int16Array(count), phase: new Float32Array(count), speed: new Float32Array(count),
       hx: new Float32Array(count), hy: new Float32Array(count), ra: new Float32Array(count), rb: new Float32Array(count),
       side: new Float32Array(count), jitter: new Float32Array(count), size: new Float32Array(count), box: new Float32Array(4 * count),
@@ -253,9 +306,11 @@ export class LifeBuilder {
     this.creatures.forEach((c, i) => {
       life.kind[i] = c.kind; life.motion[i] = c.motion; life.path[i] = c.path; life.phase[i] = c.phase; life.speed[i] = c.speed;
       life.hx[i] = c.hx; life.hy[i] = c.hy; life.ra[i] = c.ra; life.rb[i] = c.rb; life.side[i] = c.side; life.jitter[i] = c.jitter; life.size[i] = c.size;
-      const reach = REACH + Math.abs(c.side) + c.jitter + (c.kind >= K.SHIP1 && c.kind <= K.SHIP3 ? 22 : 0);
+      const along = c.motion === M.PING || c.motion === M.LOOP || c.motion === M.PACE;
+      const reach = REACH + (along ? Math.abs(c.side) + c.jitter : 0) + (c.kind >= K.SHIP1 && c.kind <= K.SHIP3 ? 22 : 0);
       let x0: number, y0: number, x1: number, y1: number;
-      if (c.motion === M.PING || c.motion === M.LOOP) [x0, y0, x1, y1] = [pbox[4 * c.path], pbox[4 * c.path + 1], pbox[4 * c.path + 2], pbox[4 * c.path + 3]];
+      if (along) [x0, y0, x1, y1] = [pbox[4 * c.path], pbox[4 * c.path + 1], pbox[4 * c.path + 2], pbox[4 * c.path + 3]];
+      else if (c.motion === M.HOP) [x0, y0, x1, y1] = [c.hx - 2 * c.ra, c.hy - 2 * c.rb, c.hx + 2 * c.ra, c.hy + 2 * c.rb];
       else if (c.motion === M.FLY) [x0, y0, x1, y1] = [c.hx - c.ra, c.hy - c.rb, c.hx + c.ra, c.hy + c.rb];
       else [x0, y0, x1, y1] = [c.hx - c.ra, c.hy - c.rb, c.hx + c.ra, c.hy + c.rb];
       life.box.set([x0 - reach, y0 - reach, x1 + reach, y1 + reach], 4 * i);
