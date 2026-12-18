@@ -28,7 +28,8 @@ export type MapBlob = z.infer<typeof blobSchema>;
 const placeSettingsFields = { population: populationSchema.nullable().optional(), density: densitySchema.nullable().optional(), ...planFields, autoRoads: z.boolean().optional() };
 const featureSchema = z.object({ id: recordId, type: z.enum(featureTypes), x: coordinate, y: coordinate, reach: z.number().min(0).max(100).optional(), blobs: z.array(blobSchema).optional(), ...placeSettingsFields });
 /** A road between two locations or features, by ID. */
-const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId });
+/** `roadClass` is how the road is drawn; the traffic between its places decides when it is missing. */
+const roadSchema = z.object({ id: recordId, type: z.literal("road"), fromId: recordId, toId: recordId, roadClass: z.enum(["king", "road", "track", "path"]).optional() });
 export const mapFeatureSchema = z.union([featureSchema, roadSchema]);
 export type MapFeature = z.infer<typeof mapFeatureSchema>;
 

@@ -11,7 +11,8 @@ export const palette = {
   /** The pale rim of beach or rock just inside the inked coast. */
   coast: { rim: "#f7f0dc" },
   river: { base: "#4d7d89", bank: "#38595f" },
-  road: { base: "#7a5634" },
+  /** Roads: the `base` brown of a road and a track, `light` the paler brown of a footpath. */
+  road: { base: "#7a5634", light: "#a58763" },
   forest: {
     light: "#7c9a5a", dark: "#4f6d38", heart: "#4f6d38", tuft: "#55734f",
     // Each tree: a lit crown and the darker shade on its south-east, the side away from `LIGHT`.
@@ -34,6 +35,15 @@ export const palette = {
   stain: { base: "#b79763", vignette: "#6b4a28" },
   /** The ploughed fields round a city, three patterns. */
   field: { a: { fill: "#e4d6b2", line: "#bfa877" }, b: { fill: "#dfd3a8", line: "#b49f6c" }, c: { fill: "#e6dcbc", line: "#c3b083" } },
+  /** The farmland round a settlement: four tones of field, the furrows in them and the hedge between. */
+  farm: { stubble: "#dccf93", crop: "#c3c78a", plough: "#d5ba88", young: "#acbb77", furrow: "#8b7b4b", hedge: "#6e8a4d", ground: "#f6edd2" },
+  /** The buildings of the settlements: plaster walls with their shaded side, three kinds of roof (each with a lit and a shaded slope), stone, wood and the mound of a castle. */
+  homes: {
+    wall: { lit: "#e6d9b9", shade: "#c4ae86" }, door: "#5a4532",
+    thatch: { lit: "#d3b872", shade: "#a98b4b" }, clay: { lit: "#c4785c", shade: "#964f3b" }, slate: { lit: "#8d98a2", shade: "#626d79" },
+    stone: { lit: "#d3c9b0", shade: "#a0957e" }, wood: { lit: "#a98660", shade: "#7a5c3c" },
+    mound: { lit: "#b3bd80", shade: "#7f9058" }, sail: "#f6eed6", hull: "#7a5a3c", flag: "#b3261e", water: "#8fb3b0",
+  },
   roof: { dark: "#9a7455", light: "#c0a27c" },
   cobble: { base: "#e6dabb", dot: "#a89468", dotLight: "#bfae86" },
   turf: { base: "#b5c98c", blade: "#68854a" },

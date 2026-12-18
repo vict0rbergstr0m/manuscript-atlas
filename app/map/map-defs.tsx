@@ -62,6 +62,14 @@ export function MapDefs() {
         <g id="g-castle"><path d="M-10 7V-3H-12V-8H-9V-6H-7V-8H-4V-3H4V-8H7V-6H9V-8H12V-3H10V7Z" fill={palette.paper.base} stroke={ink} strokeWidth="1.2" strokeLinejoin="round" /><path d="M-2 7V2a2 2 0 0 1 4 0V7" fill={ink} /><path d="M0-3V-12L5-10.5L0-9" fill={palette.accent.base} stroke={ink} strokeWidth=".8" /></g>
         <g id="g-town"><circle r="6" fill={palette.paper.base} stroke={ink} strokeWidth="1.7" /><circle r="2.4" fill={palette.accent.base} /></g>
         <g id="g-village"><circle r="3.6" fill={palette.accent.base} stroke={ink} strokeWidth="1.1" /></g>
+        {/* Markers of the settlements on the world map: a small ink ring over the drawn town, and an invisible circle as wide as the drawing, which names are set beside. */}
+        {([["hamlet", 8, 2.1], ["village", 10, 2.3], ["town", 14, 2.7], ["city", 22, 3.1], ["port", 13, 2.5], ["castle", 12, 2.5]] as const).map(([kind, halo, r]) => (
+          <g key={kind} id={`g-mark-${kind}`}>
+            <circle r={halo} fill="none" />
+            <circle r={r} fill={palette.paper.light} fillOpacity=".35" stroke={ink} strokeWidth=".75" strokeOpacity=".8" />
+            <circle r=".85" fill={palette.accent.base} />
+          </g>
+        ))}
         <g id="g-crossroads"><circle r="7" fill={palette.paper.base} stroke={ink} strokeWidth="1" /><path d="M-5 0H5M0-5V5" fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" /></g>
         <g id="g-anchor"><circle r="9.5" fill={palette.paper.base} stroke={ink} strokeWidth="1" /><g fill="none" stroke={ink} strokeWidth="1.5" strokeLinecap="round"><circle cy="-5.5" r="1.8" /><path d="M0-3.7V6M-3.5-1H3.5M-5.5 2Q-4.5 6.5 0 6.5Q4.5 6.5 5.5 2" /></g></g>
         <g id="g-inn"><path d="M-4 7V-7H5" stroke={ink} strokeWidth="1.4" fill="none" /><rect x="0" y="-5" width="6.5" height="5.5" fill={palette.accent.base} stroke={ink} strokeWidth=".8" /></g>

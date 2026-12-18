@@ -1,12 +1,14 @@
 import { memo, useMemo, type ReactNode, type SVGProps } from "react";
 import type { Glyph, World } from "../../lib/map-gen";
 import { GlyphCanvas, type View } from "./glyph-canvas";
-import { Bridges, curve, Labels, Markers, shapes, Sheet } from "./sheet";
+import { curve, Labels, Markers, Sheet } from "./sheet";
+import { Fields, Roads, RoadBridges, Settlements } from "./town-ink";
 import { InkCoastline, InkRivers, Ripples } from "./shore-ink";
 import { usePaintedBase } from "./painted-base";
 import "./water-sprites";
 import "./relief-sprites";
 import "./tree-sprites";
+import "./town-sprites";
 import { useSoftLayers, type SoftImage } from "./soft-layers";
 
 /** A blurred layer's picture. Until it is made nothing shows, which is not told from a layer that is faint; where the browser cannot blur a canvas the shapes are drawn with the live filter. */
@@ -30,6 +32,7 @@ const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: 
             {world.areas.shade.light.map((d, index) => <path key={index} className="sl" d={d} />)}
           </g>
           : <Soft image={soft?.shade} />}
+      <Fields fields={world.fields} />
       {!painted && <>
         <path className="ft" d={world.areas.forest} />
         {soft === null ? <path className="fh" d={world.areas.forestHeart} filter="url(#map-soft)" /> : <Soft image={soft?.heart} />}
@@ -47,17 +50,10 @@ const WorldBase = memo(function WorldBase({ world, borders, painted }: { world: 
         {world.rivers.map(({ points, width }, index) => <path key={index} className="river" strokeWidth={width} d={curve.basis(points)} />)}
         <path className="coast" d={coast} />
       </>}
-      {world.roads.map(({ points, junctionIndex }, index) => <path key={index} className="road" d={curve.road(points, junctionIndex)} />)}
+      <Roads roads={world.roads} />
       {borders && world.borders.map(({ points, kind }, index) => <path key={index} className="bd" data-kind={kind} d={curve.open(points)} />)}
-      <Bridges bridges={world.bridges} />
-      {world.walls.map(({ placeId, kind, points, scale = 1 }) => (
-        <g key={placeId}>
-          <path className={kind === "wall" ? "wall" : "pal"} style={{ strokeWidth: (kind === "wall" ? 3.2 : 1.6) * scale }}
-            fillRule="evenodd" d={[points, ...world.settlements[placeId]?.holes ?? []].map((loop) => curve.closed(loop)).join("")} />
-          {kind === "wall" && <path className="tower" d={points.filter((_, index) => index % Math.max(1, Math.floor(points.length / 10)) === 0)
-            .map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 3.4 * scale)).join("")} />}
-        </g>
-      ))}
+      <RoadBridges bridges={world.bridges} />
+      <Settlements world={world} />
     </>
   );
 });
@@ -83,7 +79,7 @@ export function GeneratedMap({ world, borders = true, painted = true, view, pixe
   painted?: boolean;
 } & Omit<SVGProps<SVGSVGElement>, "width" | "height" | "children">) {
   // The houses are glyphs of g-house, under the rest.
-  const layers = useMemo<Glyph[][]>(() => [world.houses.map(({ x, y, angle, scale = 1 }): Glyph => ({ x, y, angle, scale, icon: "g-house" })), world.glyphs], [world]);
+  const layers = useMemo<Glyph[][]>(() => [world.houses.map(({ x, y, angle, scale = 1, icon = "g-house" }): Glyph => ({ x, y, angle, scale, icon })), world.glyphs], [world]);
   return (
     <>
       <Sheet width={world.width} height={world.height} plain={!painted} {...rest}><WorldBase world={world} borders={borders} painted={painted} /></Sheet>

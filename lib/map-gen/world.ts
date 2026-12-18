@@ -1,4 +1,4 @@
-import { polygonArea } from "d3-polygon";
+import { polygonArea, polygonCentroid } from "d3-polygon";
 import { W, chain, coastLines, dist, f1, region, round1, type Pt } from "./geometry";
 import { Heap } from "./heap";
 import { ranksOf } from "./detail";
@@ -11,9 +11,13 @@ import { fbm, hash2, idNum, rng } from "./noise";
 import { checkConditions, withConditionSpots } from "./conditions";
 import { buildForest } from "./forest";
 import { buildMeadow } from "./meadow";
-import { buildRelief } from "./relief";
+import { buildRelief, nearLines, RIVER_CLEAR } from "./relief";
 import { claimLand, type Claim } from "./territory";
 import { daysPhrase } from "./travel";
+import { roadTraffic, type RoadClass } from "./traffic";
+import { ashore, circleRing, kindOf, minRadius, ringOf, swell, thin, vignette, type Kind } from "./vignette";
+import { gatesOf, wallTowers } from "./walls";
+import { buildFields } from "./fields";
 import { cachedFootprint, type SettlementFootprint } from "./settlement";
 import { bendOutline, isPinned, polarOf, radiusAt, reshapeFootprint, wallOwnerId } from "./wall-shape";
 import { densityExamples, isSizedSettlement, settlementSize } from "../schema/settlement";
@@ -294,7 +298,7 @@ function solve(input: MapInput): Solved {
     return false;
   });
   const usedCrossroads = new Set<string>();
-  const roads: World["roads"] = [], bridgeCells = new Map<number, number>(), onRoad = new Uint8Array(n);
+  const roads: World["roads"] = [], bridgeCells = new Map<number, { angle: number; road: number }>(), onRoad = new Uint8Array(n);
   /** What it costs to walk from cell c to its neighbour m: roads and borders both follow this. */
   const step = (c: number, m: number, road = false) => {
     const L = Math.hypot(pts[m][0] - pts[c][0], pts[m][1] - pts[c][1]);
@@ -368,12 +372,12 @@ function solve(input: MapInput): Solved {
     for (const end of [a, b]) if (end.type === "crossroads") usedCrossroads.add(end.id);
     for (let k = 1; k < cells.length - 1; k++) if (river[cells[k]] && !river[cells[k - 1]]) {
       const [x0, y0] = pts[cells[k - 1]], [x1, y1] = pts[cells[k + 1]];
-      bridgeCells.set(cells[k], Math.atan2(y1 - y0, x1 - x0));
+      bridgeCells.set(cells[k], { angle: Math.atan2(y1 - y0, x1 - x0), road: roads.length });
     }
     let len = 0;
     for (let k = 1; k < line.length; k++) len += dist(line[k], line[k - 1]);
     const kmLen = Math.round(len * kmPx * 10) / 10;
-    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen, ...(roadId ? { roadId } : {}), ...(junctionIndex !== undefined ? { junctionIndex } : {}) });
+    roads.push({ points: line, fromId: a.id, toId: b.id, km: kmLen, ...(roadId ? { roadId } : {}), ...(junctionIndex !== undefined ? { junctionIndex } : {}), class: "path", flow: 0 });
     return { len, kmLen };
   };
   for (const [i, j] of edges) {
@@ -389,30 +393,70 @@ function solve(input: MapInput): Solved {
     }
   }
   // Roads the author drew come on top of the tree, over the same cost, unless the two are already joined.
+  const chosen = new Map<number, RoadClass>();
   for (const r of input.roads ?? []) {
     const a = byId.get(r.fromId), b = byId.get(r.toId);
     if (!a || !b || a === b) continue;
     if (waterPlace(a) || waterPlace(b)) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
     const joined = roads.find((o) => (o.fromId === a.id && o.toId === b.id) || (o.fromId === b.id && o.toId === a.id));
-    if (joined) { joined.roadId ??= r.id; continue; }
+    if (joined) { joined.roadId ??= r.id; if (r.roadClass) chosen.set(roads.indexOf(joined), r.roadClass); continue; }
     const path = route(del.find(a.x, a.y), del.find(b.x, b.y));
     if (!path) { warn(`No land route between ${a.name} and ${b.name}, so the road you drew is not shown.`); continue; }
+    if (r.roadClass) chosen.set(roads.length, r.roadClass);
     rule(`A road runs from ${a.name} to ${b.name}, ${Math.round(lay1(a, b, path, r.id).kmLen)} km.`);
   }
   for (const p of junctions) if (!usedCrossroads.has(p.id)) warn(`${p.name} is not used by a nearby road. Move it nearer a route or connect it manually; roads only prefer crossroads within a 35% terrain-cost detour.`, p.id);
-  const bridges: Spot[] = [...bridgeCells].map(([c, a]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((a * 180) / Math.PI) }));
+  // How much each road carries, between the places it joins: the busiest are drawn as kings' roads, the quietest as footpaths.
+  const traffic = roadTraffic(roads.map(({ fromId, toId, km }, i) => ({ fromId, toId, km, roadClass: chosen.get(i) })), (id) => {
+    const p = byId.get(id);
+    return !p || p.type === "crossroads" ? 0 : settlements[id]?.population ?? (p.type === "castle" ? 300 : 120);
+  });
+  roads.forEach((road, i) => { road.class = traffic[i].class; road.flow = traffic[i].flow; });
+  traffic.forEach(({ class: cls, pair }, i) => {
+    if (cls !== "king" || chosen.has(i) || !pair) return;
+    rule(`The road from ${nameOf(roads[i].fromId)} to ${nameOf(roads[i].toId)} is a king's road: it carries the most trade, chiefly between ${nameOf(pair[0])} and ${nameOf(pair[1])}.`);
+  });
+  const bridgeScale: Record<RoadClass, number> = { king: 1.35, road: 1, track: 0.85, path: 0.7 };
+  const bridges: Spot[] = [...bridgeCells].map(([c, { angle, road }]) => ({ x: f1(pts[c][0]), y: f1(pts[c][1]), angle: f1((angle * 180) / Math.PI), scale: bridgeScale[roads[road].class] }));
   if (bridges.length) rule(`Roads cross rivers in ${bridges.length} place${bridges.length > 1 ? "s" : ""}, so ${bridges.length > 1 ? "bridges were" : "a bridge was"} drawn.`);
 
   // realms and regions claim the land nearest their settlements
   const land = claimLand({ lay, mesh, e, mw, river, water, step });
   log.push(...land.log);
 
+  // Each settlement's ring: its outline drawn at least as big as a symbol of its kind, which its houses, wall and fields keep to.
+  type Ring = { kind: Kind; ring: Pt[]; rMin: number; radius: number; population: number; has: (x: number, y: number) => boolean };
+  const rings = new Map<string, Ring>();
+  for (const s of sets) {
+    const population = settlements[s.id]?.population ?? (s.type === "castle" ? 1000 : 300), kind = kindOf(s.type, population), rMin = minRadius(kind, population);
+    const outline = footprints.get(s.id)?.outline ?? lay.hulls.get(s.id) ?? [];
+    const wet = (x: number, y: number) => water[nearest(x, y)] === 1;
+    let ring = kind !== "castle" && outline.length > 2 ? ringOf(outline, rMin) : circleRing([s.x, s.y], rMin);
+    if (ring.some(([x, y]) => wet(x, y))) { const c = polygonCentroid(ring) as Pt; ring = ashore(ring, wet(c[0], c[1]) ? [s.x, s.y] : c, wet); }
+    ring = thin(ring);
+    rings.set(s.id, { kind, ring, rMin, radius: Math.sqrt(Math.abs(polygonArea(ring)) / Math.PI), population, has: region(ring).has });
+  }
   // where symbols may not go
   const blocked = new Uint8Array(n);
+  // Cells in or just outside a ring (a cell is about 15 px wide) keep their trees and rocks to themselves.
+  const ringsSwollen = [...rings.values()].map(({ ring, radius }) => region(swell(ring, 7 / Math.max(radius, 1))).has);
   for (let i = 0; i < n; i++) {
     const [x, y] = pts[i];
     for (const s of drawn) if (footprints.has(s.id) ? footprints.get(s.id)!.has(x, y) : s.blobs.some((b, k) => Math.hypot(x - b.x, y - b.y) < (k ? Math.max(22, b.r) : 22))) { blocked[i] = 1; break; }
     if (!blocked[i]) for (const [id] of hullList) if (lay.regions.get(id)!.has(x, y)) { blocked[i] = 1; break; }
+    if (!blocked[i]) for (const swollen of ringsSwollen) if (swollen(x, y)) { blocked[i] = 1; break; }
+  }
+  // Farmland round the settlements, on open, dry, gentle ground off the roads and rivers; its cells are then closed to trees and rocks.
+  const nearRiver = nearLines(rivers.map((r) => r.pts), RIVER_CLEAR + 2), nearRoadLine = nearLines(roads.map((r) => r.points), 3.5);
+  const fields = buildFields([...rings].map(([id, r]) => ({ id, kind: r.kind, ring: r.ring })), S, (x, y) => {
+    if (x < 8 || y < 8 || x > W - 8 || y > H - 8) return false;
+    const c = nearest(x, y);
+    return !water[c] && fw[c] <= 0.45 && !(mw[c] > 0.2) && e[c] < 0.44 && e[c] > 0.03 && !nearRiver(x, y);
+  }, nearRoadLine);
+  for (const { points: [a, b, c, d] } of fields) for (const v of [0.15, 0.5, 0.85]) for (const u of [0.15, 0.5, 0.85]) {
+    const top = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], bottom = [d[0] + (c[0] - d[0]) * u, d[1] + (c[1] - d[1]) * u];
+    const cell = nearest(top[0] + (bottom[0] - top[0]) * v, top[1] + (bottom[1] - top[1]) * v);
+    if (cell >= 0) blocked[cell] = 1;
   }
   // The coast and the ground sampled on a grid, with the distance to the shore: the waves keep to deep water and the ink follows the coast.
   const segs = coastSegs(mesh, water), coast = coastLines(chain(segs));
@@ -447,67 +491,37 @@ function solve(input: MapInput): Solved {
   gl.push(...relief.glyphs, ...forest.glyphs, ...meadow);
   gl.sort((a, b) => a[1] - b[1]);
 
-  // houses fill walls and palisades, and cluster round open settlements
+  // The settlements drawn as little towns: roofs, a church, a keep or a quay, laid out in the ring, with a wall of ink round those that have one.
   /** The wall a settlement is drawn with: the author's choice, else a wall for a city and a palisade for the rest; none if the author took it away. */
   const wallKind = (s: Placed): "wall" | "palisade" | null => {
     const style = lay.tree.byId.get(s.id)?.wall ?? "auto";
     return style === "none" ? null : style === "palisade" ? "palisade" : style === "auto" ? (s.type === "city" ? "wall" : "palisade") : "wall";
   };
   const houses: Spot[] = [], walls: World["walls"] = [];
+  const castleIn = (s: Placed) => sets.some((c) => c.type === "castle" && c !== s && rings.get(s.id)?.has(c.x, c.y));
   for (const s of sets) {
-    const footprint = footprints.get(s.id);
-    if (footprint) {
-      const h = footprint.outline;
-      if (!h.length) continue;
-      const kind = wallKind(s);
-      if (lay.hulls.has(s.id) && kind) walls.push({ placeId: s.id, kind, points: h, scale: Math.min(1, Math.sqrt(footprint.area) / 60) });
-      const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
-      const bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0, size = settlements[s.id];
-      const R = rng(idNum(s.id) * 977 + S), want = Math.min(60, Math.max(3, Math.round(Math.sqrt(size.population) / 8)));
-      const scale = Math.min(0.8, Math.sqrt(footprint.area / want) / 10);
-      for (let k = 0, tries = 0; k < want && tries < want * 20; tries++) {
-        const x = x0 + R() * bw, y = y0 + R() * bh;
-        if (!footprint.has(x, y) || !footprint.has(x - scale * 4, y - scale * 4) || !footprint.has(x + scale * 4, y + scale * 4)) continue;
-        houses.push({ x, y, angle: Math.round(R() * 50 - 25), scale }); k++;
-      }
-      continue;
-    }
-    const h = lay.hulls.get(s.id), R = rng(idNum(s.id) * 977 + S), house = (x: number, y: number) => houses.push({ x: f1(x), y: f1(y), angle: Math.round(R() * 50 - 25) });
-    if (h) {
-      const city = s.type === "city", rg = lay.regions.get(s.id)!;
-      const kind = wallKind(s);
-      if (kind) walls.push({ placeId: s.id, kind, points: h.map(round1) });
-      const xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
-      const want = Math.min(80, Math.abs(polygonArea(h)) / (city ? 190 : 260));
-      const mem = [s, ...lay.tree.descendants(s.id).map((id) => byId.get(id)).filter((m): m is Placed => !!m)];
-      for (let k = 0, tries = 0; k < want && tries < 600; tries++) {
-        const x = x0 + R() * bw, y = y0 + R() * bh;
-        if (!rg.has(x, y) || water[del.find(x, y)]) continue;
-        if (mem.some((m) => Math.hypot(m.x - x, m.y - y) < (m === s ? 11 : 9))) continue;
-        house(x, y); k++;
-      }
-    } else {
-      const cnt = ({ town: 7, village: 4, port: 6 } as Record<string, number>)[s.type] || 0, rad = ({ town: 15, village: 11, port: 15 } as Record<string, number>)[s.type];
-      for (let k = 0, tries = 0; k < cnt && tries < 80; tries++) {
-        const a = R() * 6.283, d = 8 + R() * rad, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d;
-        if (water[del.find(x, y)]) continue;
-        house(x, y); k++;
-      }
-      // A blob of its own gets houses in step with its size.
-      for (const b of s.blobs.slice(1)) {
-        const want = Math.max(2, Math.round(cnt * Math.min(1.5, b.r / rad)));
-        for (let k = 0, tries = 0; k < want && tries < 80; tries++) {
-          const a = R() * 6.283, d = Math.sqrt(R()) * b.r, x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d;
-          if (water[del.find(x, y)]) continue;
-          house(x, y); k++;
-        }
-      }
+    const r = rings.get(s.id);
+    if (!r) continue;
+    const info = settlements[s.id], outline = footprints.get(s.id)?.outline ?? lay.hulls.get(s.id) ?? [], kind = wallKind(s);
+    if (info) info.ring = r.ring.map(round1);
+    const inCity = s.type === "castle" && sets.some((c) => c.type === "city" && rings.get(c.id)?.has(s.x, s.y));
+    const placed = vignette({
+      id: s.id, kind: r.kind, population: r.population, seed: S, ring: r.ring, rMin: r.rMin, at: [s.x, s.y], port: s.type === "port",
+      ok: (x, y) => !water[nearest(x, y)], water: (x, y) => water[nearest(x, y)] === 1, keep: !castleIn(s),
+    });
+    for (const spot of placed) houses.push(inCity ? { ...spot, scale: 0.72 } : spot);
+    if (lay.hulls.has(s.id) && kind && outline.length) {
+      const incident = roads.filter((road) => road.fromId === s.id || road.toId === s.id).map((road) => (road.fromId === s.id ? road.points : [...road.points].reverse()));
+      const gates = gatesOf(r.ring, incident), scale = Math.round(Math.max(0.55, Math.min(1, r.radius / 20)) * 100) / 100;
+      walls.push({ placeId: s.id, kind, points: footprints.has(s.id) ? outline : outline.map(round1), scale, gates, towers: kind === "wall" ? wallTowers(r.ring, gates, 4.4 * scale) : [] });
     }
   }
+  houses.sort((a, b) => a.y - b.y);
+
 
   const markers: Marker[] = [];
   for (const p of crossroads) markers.push({ id: p.id, x: p.x, y: p.y, icon: icons.crossroads, scale: 1, ...(p.auto ? { auto: true } : {}) });
-  for (const s of sets) markers.push({ id: s.id, x: s.x, y: s.y, icon: icons[s.type], scale: 1, ...(s.auto ? { auto: true } : {}) });
+  for (const s of sets) markers.push({ id: s.id, x: s.x, y: s.y, icon: `g-mark-${s.type === "port" || s.type === "castle" ? s.type : rings.get(s.id)?.kind ?? s.type}`, scale: 1, ...(s.auto ? { auto: true } : {}) });
   for (const p of inner) if (p.type !== "district") markers.push({ id: p.id, x: p.x, y: p.y, icon: icons[p.type] ?? "g-district", scale: settle.has(p.id) ? 0.8 : 1, ...(p.auto ? { auto: true } : {}) });
 
   const labels: Label[] = [];
@@ -528,8 +542,9 @@ function solve(input: MapInput): Solved {
   for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
     // With several blobs the name sits above the wall near the city's own spot, not above a far blob.
-    const near = h && s.blobs.length > 1 ? h.filter((p) => Math.abs(p[0] - s.x) <= 40) : h;
-    const hh = near?.length ? near : h ?? [];
+    const shown = rings.get(s.id)?.ring ?? h;
+    const near = shown && s.blobs.length > 1 ? shown.filter((p) => Math.abs(p[0] - s.x) <= 40) : shown;
+    const hh = near?.length ? near : shown ?? [];
     if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...hh.map((p) => p[1])) - 9), kind: "city", at: [f1(s.x), f1(s.y)], around: [f1(Math.min(...hh.map((p) => p[0]))), f1(Math.min(...hh.map((p) => p[1]))), f1(Math.max(...hh.map((p) => p[0]))), f1(Math.max(...hh.map((p) => p[1])))] });
     else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", at: [f1(s.x), f1(s.y)] });
   }
@@ -557,7 +572,7 @@ function solve(input: MapInput): Solved {
     coast, shore,
     ridges: relief.spines,
     rivers: rivered,
-    roads, bridges, walls, houses, territories: land.territories, borders: land.borders,
+    roads, bridges, walls, houses, fields, territories: land.territories, borders: land.borders,
     glyphs: gl.map(([x, y, icon, scale]): Glyph => ({ x: f1(x), y: f1(y), icon, scale: Math.round(scale * 100) / 100 })),
     markers, labels: keepOnSheet(labels.concat(land.labels), W, H), ranks: ranksOf(input.places), autoPlaced: lay.autoPlaced, conditionChecks: [], log,
   };

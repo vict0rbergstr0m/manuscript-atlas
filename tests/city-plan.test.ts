@@ -9,8 +9,8 @@ import { baselineInputs, digest, sample, townInput, unlabelled } from "./city-pl
 // Each test builds several whole cities.
 vi.setConfig({ testTimeout: 60_000 });
 
-/** Digests of the sample cities and world, without their labels, as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were). The cities with districts changed when districts grew to their size and left open ground between them. */
-const BEFORE = { world: "ff50c7feb8d2cab8", vell: "ffd7b0b74008d5e1", harrowgate: "2bb6855619762273", saltreach: "7e4b3b95e9b40ac1", highwatch: "7621565e63228471", collis3: "affc9f3b40a692f4", collis5: "84802f5d5d68cb47" };
+/** Digests of the sample cities and world, without their labels, as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were, and when its roads were classed by traffic and its houses became drawn towns with walls, fields and bridges). The cities with districts changed when districts grew to their size and left open ground between them. */
+const BEFORE = { world: "46bab0db28e82c22", vell: "ffd7b0b74008d5e1", harrowgate: "2bb6855619762273", saltreach: "7e4b3b95e9b40ac1", highwatch: "7621565e63228471", collis3: "affc9f3b40a692f4", collis5: "84802f5d5d68cb47" };
 
 /** A city of `town`'s sample map with the plan applied to place `id`. */
 const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput => {

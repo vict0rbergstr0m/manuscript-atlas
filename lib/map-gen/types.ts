@@ -6,6 +6,9 @@ import type { SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 import type { ReliefGrid } from "./relief-grid";
 import type { Shore } from "./shore";
+import type { RoadClass } from "./traffic";
+
+export type { RoadClass };
 
 export type { Pt };
 
@@ -13,7 +16,8 @@ export type { Pt };
 export type MapPlace = SettlementValues & { id: string; name: string; type: PlaceType; parentId?: string; x?: number; y?: number; reach?: number; hidden?: boolean; autoRoads?: boolean; walled?: boolean; /** The wall of the place's district or city runs through its spot. */ onWall?: boolean; /** The colour the author gave a district; automatic when missing. */ tint?: Tint; /** More ground for the place, next to its own spot. */ blobs?: MapBlob[]; /** An unnamed feature: drawn like a place, with no label. */ unnamed?: boolean;
   /** What the text says about where it lies, measured from other places (by `to`, a place ID here). */ conditions?: Condition[] };
 /** An extra road between two placed places, by ID. */
-export type MapRoad = { id: string; fromId: string; toId: string };
+/** `roadClass` is the author's choice of how the road is drawn; without it the traffic between the places decides (see traffic.ts). */
+export type MapRoad = { id: string; fromId: string; toId: string; roadClass?: RoadClass };
 /** `heightKm` is 70% of `widthKm` when missing. y is a percent of the sheet's height, so the sheet's shape follows the two. */
 export type MapInput = { seed: number; widthKm: number; heightKm?: number; places: MapPlace[]; roads?: MapRoad[];
   /** Spots (percent) that conditions chose for places that had none; set by the engine, which then treats the places as placed and auto-placed. */ condAuto?: Record<string, { x: number; y: number }> };
@@ -24,10 +28,15 @@ export type ConditionCheck = { placeId: string; index: number; ok: boolean | nul
 export type LogEntry = { level: "rule" | "warn"; text: string; placeId?: string };
 /** All angles are degrees. All coordinates in outputs are sheet pixels (1000 wide, 700 high unless the map is shaped differently) unless named percent. */
 export type Glyph = { x: number; y: number; icon: string; scale: number; angle?: number };
-export type Spot = { x: number; y: number; angle: number; scale?: number };
+/** `icon` names the glyph a house spot is drawn with (a roof, a church, a quay); a plain `g-house` when missing. */
+export type Spot = { x: number; y: number; angle: number; scale?: number; icon?: string };
+/** A patch of farmland: four corners, a tone of the field palette (0-3) and the turn of its furrows in degrees. */
+export type Field = { points: [Pt, Pt, Pt, Pt]; tone: number; angle: number };
 export type SettlementInfo = {
   population: number; density: number; targetAreaKm2: number; areaKm2: number;
   outline: Pt[]; holes: Pt[][];
+  /** The outline drawn at least as big as a symbol of the settlement needs: where its houses, wall and fields are (set once the world is built). */
+  ring?: Pt[];
 };
 export type Line = { points: Pt[]; width: number };
 export type Coast = { points: Pt[]; closed: boolean };
@@ -62,10 +71,14 @@ export type World = {
   rivers: Line[];
   /** The water as it is inked: ripples, the hand-drawn coast and the rivers as ribbons; same object while the ground is unchanged. */
   shore: Shore;
-  /** `roadId` is the ID of the road the author drew, for roads that came from one. */
-  roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string; junctionIndex?: number }[];
+  /** `roadId` is the ID of the road the author drew, for roads that came from one. `class` and `flow` say how much traffic it carries (see traffic.ts). */
+  roads: { points: Pt[]; fromId: string; toId: string; km: number; roadId?: string; junctionIndex?: number; class: RoadClass; flow: number }[];
+  /** A bridge's `scale` follows the class of its road. */
   bridges: Spot[];
-  walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[]; scale?: number }[];
+  /** `points` is the settlement's own outline; the wall itself runs round its `ring` (see `settlements`), with round `towers` and a gap at each of the `gates` where a road crosses it. */
+  walls: { placeId: string; kind: "wall" | "palisade"; points: Pt[]; scale?: number; towers: Pt[]; gates: Pt[] }[];
+  /** The ground outside each settlement that is farmed. */
+  fields: Field[];
   houses: Spot[];
   territories: Territory[];
   borders: Border[];
