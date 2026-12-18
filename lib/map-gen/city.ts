@@ -61,7 +61,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const toWd = (x: number, y: number): Pt => [(x - W / 2) / Z + c.x, (y - H / 2) / Z + c.y];
 
   const m = makeMesh(idNum(c.id) * 101 + S, 46, 32), { pts, n, nb, del } = m, ctr: Pt = [W / 2, H / 2];
-  (globalThis as any).__M?.('ground');
   // ground: world elevation and forest, smoothly sampled, plus fine noise
   const e = new Float32Array(n), fw = new Float32Array(n), nearWorld = finder(wm);
   for (let i = 0; i < n; i++) {
@@ -163,7 +162,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const inside = Uint8Array.from({ length: n }, (_, i) => (wallRegion.has(...pts[i]) && (!footprint || footprint.has(...toWd(...pts[i]))) ? 1 : 0));
   const water = Uint8Array.from(e, (v) => (v < 0 ? 1 : 0));
 
-  (globalThis as any).__M?.('rivers');
   // rivers and roads carried over from the world map
   const rivers = world.rivers.map((r) => ({ points: r.points.map((p) => toV(...p)), width: Math.min(24, r.width * Z * 1.3) }));
   if (mode === "none") rivers.length = 0;
@@ -217,6 +215,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       riverGrid = new Map();
       for (const { points, width } of rivers) for (let k = 1; k < points.length; k++) {
         const a = points[k - 1], b = points[k], reach = width / 2 + 26;
+        // a stretch off the sheet is never asked about
+        if (Math.max(a[0], b[0]) < -60 || Math.min(a[0], b[0]) > W + 60 || Math.max(a[1], b[1]) < -60 || Math.min(a[1], b[1]) > H + 60) continue;
         for (let ix = Math.floor((Math.min(a[0], b[0]) - reach) / 32); ix <= Math.floor((Math.max(a[0], b[0]) + reach) / 32); ix++) for (let iy = Math.floor((Math.min(a[1], b[1]) - reach) / 32); iy <= Math.floor((Math.max(a[1], b[1]) + reach) / 32); iy++) {
           const key = ix * 4096 + iy, list = riverGrid.get(key);
           if (list) list.push([a, b, width / 2]); else riverGrid.set(key, [[a, b, width / 2]]);
@@ -272,7 +272,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const reach = custom || mixed ? reachFn(wall, ctr) : () => 0;
 
   const waterEdge = shore;
-  (globalThis as any).__M?.('landmarks');
   // landmarks claim ground of their own: a gate snaps to the wall, a harbour to the water
   type Plan = { id: string; kind: LandmarkType; x: number; y: number; r: number; angle: number; dock?: boolean; area: Pt[]; zone: ReturnType<typeof region> };
   const plans: Plan[] = [];
@@ -415,7 +414,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     return path;
   }
 
-  (globalThis as any).__M?.('mainstreets');
   // main streets: each gate to the market square, over the lie of the ground
   const plazaPoint = suggestedPoint(ctr);
   const marketPlan = plans.find((q) => q.kind === "market");
@@ -463,7 +461,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       pending.push({ x: f1(hit[0]), y: f1(hit[1]) }); taken_.push(a);
     }
   }
-  const _t1 = performance.now();
   const routed = routeMain({
     seed: S + idNum(c.id), ctr, ground: wall, inGround: (p) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))),
     hard: hardWet, soft: softWet, elev: (p) => e[nearDry(p[0], p[1])],
@@ -486,7 +483,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     return [k >= 0 && routed.own[k] ? routed.own[k]!.map(round1) : g.street];
   }), ...spokes];
 
-  (globalThis as any).__M?.('districts');
   // districts: the old split gives each the ground nearest to it; it now only caps an automatic size and tells which places a district reaches out to hold
   const dseeds = [{ x: ctr[0], y: ctr[1], p: undefined as (typeof kids[number] | undefined) },
     ...districts.flatMap((district) => { const point = stable.get(district.id); return point ? [{ x: point[0], y: point[1], p: district }] : []; })];
@@ -555,7 +551,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const spotOf = (id: string): Pt => { const plan = plans.find((q) => q.id === id); return plan ? [plan.x, plan.y] : stable.get(id)!; };
   const pinnedKids = kids.filter((k) => isPinned(k) && lay.byId.has(k.id) && stable.has(k.id));
   const familyOf = (k: number) => new Set([k, ...dseeds.flatMap((o, j) => o.p && lay.tree.ancestors(o.p.id).includes(dseeds[k].p!.id) ? [j] : [])]);
-  (globalThis as any).__M?.('wallplaces');
   // places on the city's own wall: no tower stands within reach of one, and each without a footprint of its own is a bastion in the wall
   const cityPins = walled ? pinnedKids.filter((kid) => !wallOwnerId(lay.tree, kid.id)) : [];
   const shaped = new Map<number, Pt[]>(), shapeLog: string[] = [];
@@ -695,7 +690,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       }
     }
   }
-  (globalThis as any).__M?.('districtwalls');
   // a walled district closes a wall round its ground and the ground of the districts inside it
   const innerWalls: CityMap["innerWalls"] = [];
   dseeds.forEach((d, k) => {
@@ -737,7 +731,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     piers.push({ x: f1(x0), y: f1(y0), angle: f1((Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI) });
   }
 
-  (globalThis as any).__M?.('preNet');
   // inside the walls: the streets come first (side streets off the main ones, a lane inside the wall, a grid or rings where the author chose them), then the ground between them is cut into blocks and the blocks into plots
   const ringLines: Pt[][] = [];
   const fits = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))) && dry(p);
@@ -781,7 +774,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     ...rivers.flatMap((r) => [1, -1].flatMap((side) => runsWhere(beside(r.points, side * (r.width / 2 + 1.5)), inGround))),
     ...coasts.flatMap((line) => runsWhere(line.closed ? [...line.points, line.points[0]] : line.points, inGround)),
   ];
-  const _t2 = performance.now(); (globalThis as any).__T = { main: _t2 - _t1, faces: 0 };
   const net = buildNet({
     seed: S + idNum(c.id), ctr, ground: wall, walled, wallWidth: design.wall === "palisade" ? 4 : 8,
     inGround: (p) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))), wet: (p) => !streetDry(p),
@@ -793,7 +785,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   });
   const blocks: Pt[][] = net.faces.map((f) => f.poly);
 
-  (globalThis as any).__M?.('water');
   // The author's water: bridges where streets cross rivers, quays along the banks and the shore, and a small harbour where none was placed.
   const quays: Pt[][] = [];
   const onSheet = (p: Pt) => p[0] > 3 && p[0] < W - 3 && p[1] > 3 && p[1] < H - 3;
@@ -829,7 +820,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     }
   }
 
-  (globalThis as any).__M?.('suburbs');
   // suburbs along roads outside the walls, trees and peaks beyond
   const gl: Glyph[] = [];
   const roadBox = roads.map((r) => ({ r: r.points, x0: Math.min(...r.points.map((p) => p[0])) - 16, x1: Math.max(...r.points.map((p) => p[0])) + 16, y0: Math.min(...r.points.map((p) => p[1])) - 16, y1: Math.max(...r.points.map((p) => p[1])) + 16 }));
@@ -906,7 +896,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   gl.sort((a, b) => a.y - b.y);
   for (const g of gl) { g.x = f1(g.x); g.y = f1(g.y); g.scale = Math.round(g.scale * 100) / 100; }
 
-  (globalThis as any).__M?.('landmarkdraw');
   // landmarks, drawn from where they stand and the way they face
   const landmarks: Landmark[] = plans.map((p) => {
     let angle = p.angle;
@@ -954,7 +943,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     if (to && g.landmark !== g.toId) labels.push({ id: g.toId, text: `to ${to.name}`, x: f1(g.x + (dx / L) * 44), y: f1(g.y + (dy / L) * 44), kind: "gate", size: 14 });
   }
 
-  (globalThis as any).__M?.('log');
   // what happened
   const gn = roadGn, other = kids.filter((k) => k.type !== "district");
   if (c.blobs.length > 1) rule(`${c.name} is shaped from ${c.blobs.length} blobs, so its ${walled ? "wall" : "outline"} and blocks cover all of them.`);
@@ -1008,7 +996,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   if (stranded.length) rule(`${stranded.map(named).join(", ")} ${stranded.length > 1 ? "lie" : "lies"} out beyond the ground of ${c.name} on the world map, so ${stranded.length > 1 ? "they stand" : "it stands"} at its nearest edge; drag ${stranded.length > 1 ? "them" : "it"} to where you want ${stranded.length > 1 ? "them" : "it"}.`);
   if (other.length) rule(`${other.map((k) => k.name).join(", ")} ${other.length > 1 ? "stand where you placed them" : "stands where you placed it"}; move them here or on the world map.`);
 
-  (globalThis as any).__M?.('rings');
   // each district's outline, for its border and tint: its wall shape's own outline, else the cell boundary of its ground and of the districts inside it
   const within = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
   // a parent's outline is drawn first: what lies inside it is held inside its rings
@@ -1034,7 +1021,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     ...(d.p!.tint ? {} : { auto: true as const }), ...(d.p!.walled ? { walled: true as const } : {}),
   })).sort((x, y) => lay.tree.ancestors(x.id).length - lay.tree.ancestors(y.id).length);
 
-  (globalThis as any).__M?.('preLots');
   // the houses of every block; each quarter has its own roofs (the deepest district a block stands in, else the ground's own patches)
   const buildings: House[] = [], courtyards: Pt[][] = [];
   const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, rings: rings.map((ring) => region(ring)) }));
@@ -1042,7 +1028,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return quarters[q].tone;
     return Math.min(ROOF_TONES - 1, Math.floor(Math.max(0, Math.min(0.999, (fbm(p[0] / 120, p[1] / 120, S + 31) - 0.25) / 0.5)) * ROOF_TONES));
   };
-  (globalThis as any).__M?.('lots');
   // the plots along every street, and what is left of each block is its yard
   const forecourts: Square[] = landmarks.filter((l) => l.kind === "temple").map((l) => {
     const t = (l.angle * Math.PI) / 180, dx = Math.cos(t), dy = Math.sin(t), px = -dy, py = dx, at = (u: number, v: number): Pt => round1([l.x + dx * u * l.r + px * v * l.r, l.y + dy * u * l.r + py * v * l.r]);
@@ -1054,9 +1039,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const boxOfRegion = (r: ReturnType<typeof region>) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of r.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { r, x0, y0, x1, y1 }; };
   const zoneBoxes = [...squareZones, ...landBoxes].map(boxOfRegion);
   const openGround = (p: Pt) => !water[nearDry(p[0], p[1])] && !shore?.wet(p, 1) && !nearRiver(p, 1.4);
-  const _t3 = performance.now(); (globalThis as any).__T.net = _t3 - _t2;
   const lots = buildLots(net.faces, {
-    seed: S, tone: roofAt, density: built, fade: design.wall === "none" ? 0.6 : 0.15,
+    seed: S, tone: roofAt, density: built, fade: design.wall === "none" ? 0.3 : 0.12,
     free: (poly) => {
       for (const p of poly) if (!openGround(p) || !wallRegion.has(...p)) return false;
       const cx = poly.reduce((s_, p) => s_ + p[0], 0) / poly.length, cy = poly.reduce((s_, p) => s_ + p[1], 0) / poly.length;
@@ -1070,7 +1054,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       }
       return true;
     },
-  }); (globalThis as any).__T.lots = performance.now() - _t3;
+  });
   buildings.push(...lots.buildings);
   courtyards.push(...lots.courtyards);
   const gardens = lots.gardens;

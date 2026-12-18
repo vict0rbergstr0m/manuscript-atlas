@@ -137,44 +137,64 @@ export function routeMain(inp: MainIn): MainOut {
   const elev = new Float32Array(N).fill(NaN), used = new Uint8Array(N);
   const heightAt = (k: number) => (Number.isNaN(elev[k]) ? (elev[k] = inp.elev(centre(k))) : elev[k]);
   const flats = [new Float32Array(N).fill(-1), new Float32Array(N).fill(-1)];
+  const wetCell = new Int8Array(N).fill(-1);
+  const hardAt = (k: number) => (wetCell[k] >= 0 ? wetCell[k] === 1 : (wetCell[k] = inp.hard(centre(k)) ? 1 : 0) === 1);
   const baseCost = (k: number, pass: number) => {
     const flat = flats[pass];
     if (flat[k] >= 0) return flat[k];
     const p = centre(k);
     let c = 1;
-    if (!inp.inGround(p) || inp.hard(p)) c = Infinity;
+    if (!inp.inGround(p) || hardAt(k)) c = Infinity;
     else {
       if (inp.soft(p)) c += 7;
       for (const z of zones) if (z.zone.has(p[0], p[1])) { if (pass === 0) { c = Infinity; break; } c *= 6; }
-      if (c < Infinity && (inp.hard([p[0] + 8, p[1]]) || inp.hard([p[0] - 8, p[1]]) || inp.hard([p[0], p[1] + 8]) || inp.hard([p[0], p[1] - 8]))) c += 1.2;
+      // next to water: the cells on either side and above and below are looked at once each, not once per cell that asks
+      if (c < Infinity) {
+        const kx = k % cols, ky = Math.floor(k / cols);
+        if ((kx + 1 < cols && hardAt(k + 1)) || (kx > 0 && hardAt(k - 1)) || (ky + 1 < rows && hardAt(k + cols)) || (ky > 0 && hardAt(k - cols))) c += 1.2;
+      }
     }
     return (flat[k] = c);
   };
   const dxs = [1, -1, 0, 0, 1, 1, -1, -1], dys = [0, 0, 1, -1, 1, -1, 1, -1];
-  const search = (start: number, pass: number): number[] | null => {
+  // the ground's cost is worked out row by row (the mesh finds a point fastest when the last one was beside it), not in the order a search happens to reach cells
+  for (let k = 0; k < N; k++) { baseCost(k, 1); if (flats[1][k] < Infinity) { baseCost(k, 0); heightAt(k); } }
+  // One search outward from the square over the whole ground (cheapest ways to every cell): each gate's street is the way back down that tree, so streets that meet near the square share their trunk.
+  const sources: number[] = [];
+  for (let k = 0; k < N; k++) { const p = centre(k); if (marketHas(p) && baseCost(k, 1) < Infinity) sources.push(k); }
+  if (!sources.length) sources.push(cellOf(inp.market));
+  const starts = gates.map((gt) => cellOf([gt.x + (ctr[0] - gt.x) * 0.06, gt.y + (ctr[1] - gt.y) * 0.06]));
+  const trees: (Int32Array | null)[] = [null, null];
+  const treeFor = (pass: number): Int32Array => {
+    const cached = trees[pass];
+    if (cached) return cached;
     const g = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), q = new Heap();
-    g[start] = 0; q.push(0, start);
-    let goal = -1;
-    for (let it = 0; it < 14000 && q.size; it++) {
-      const u = q.pop(), pu = centre(u);
-      if (marketHas(pu)) { goal = u; break; }
+    for (const s0 of sources) { g[s0] = 0; q.push(0, s0); }
+    const want = new Set(starts);
+    for (let it = 0; it < 30000 && q.size && want.size; it++) {
+      const u = q.pop(), gu = g[u];
+      if (want.has(u)) want.delete(u);
       const ux = u % cols, uy = Math.floor(u / cols), cu = baseCost(u, pass);
       for (let m = 0; m < 8; m++) {
         const vx = ux + dxs[m], vy = uy + dys[m];
         if (vx < 0 || vy < 0 || vx >= cols || vy >= rows) continue;
         const v = vy * cols + vx, cv = baseCost(v, pass);
         if (cv === Infinity) continue;
-        const len = m < 4 ? CELL_PX : CELL_PX * 1.4142, nd = g[u] + len * ((cu + cv) / 2) * (1 + 12 * Math.abs(heightAt(v) - heightAt(u))) * (used[v] ? 0.55 : 1);
-        if (nd < g[v]) {
-          g[v] = nd; prev[v] = u;
-          q.push(nd + Math.max(0, dist(centre(v), inp.market) - 24) * 1.05, v);
-        }
+        const len = m < 4 ? CELL_PX : CELL_PX * 1.4142, nd = gu + len * ((cu + cv) / 2) * (1 + 12 * Math.abs(heightAt(v) - heightAt(u)));
+        if (nd < g[v]) { g[v] = nd; prev[v] = u; q.push(nd, v); }
       }
     }
-    if (goal < 0) return null;
+    // a cell reached holds its way back; the rest keep -1, and a source points at itself
+    for (const s0 of sources) prev[s0] = s0;
+    trees[pass] = prev;
+    return prev;
+  };
+  const search = (start: number, pass: number): number[] | null => {
+    const prev = treeFor(pass);
+    if (prev[start] === -1) return null;
     const path: number[] = [];
-    for (let k = goal, guard = 0; k !== -1 && guard < N; k = prev[k], guard++) path.push(k);
-    return path.reverse();
+    for (let k = start, guard = 0; guard < N; guard++) { path.push(k); if (prev[k] === k) break; k = prev[k]; }
+    return path;
   };
   const full: (Pt[] | null)[] = gates.map(() => null);
   gates.forEach((gt, gi) => {
@@ -245,7 +265,7 @@ export type NetOut = { streets: Street[]; faces: Face[]; squares: Square[] };
 const SIDE_CAP = 700;
 
 export function buildNet(inp: NetIn): NetOut {
-  const _p0 = performance.now(); const { seed: S, ground } = inp, net = new Net(), streets: Street[] = [];
+  const { seed: S, ground } = inp, net = new Net(), streets: Street[] = [];
   const squares: Pt[][] = [...(inp.plaza ? [inp.plaza] : []), ...inp.gateSquares];
   const squareRegions = squares.map((s) => ({ s, has: (p: Pt) => inPoly(s, p[0], p[1]) }));
   const spacing = 1.5 - 0.7 * ((inp.density - 0.3) / 0.68);
@@ -268,7 +288,6 @@ export function buildNet(inp: NetIn): NetOut {
   }
   for (const line of inp.water) net.commit(line, 4, 1.5);
   if (inp.plaza) net.commit(inp.plaza, 4, 1.4, true);
-  ((globalThis as any).__T ??= {}).bound = performance.now() - _p0; const _p1 = performance.now();
   // main streets
   inp.mains.forEach((line) => { if (line.length > 1) { net.commit(line, 0, WIDTH[0]); record(line, 0); } });
   // the wall lane: inside the wall, broken where a landmark or water stands
@@ -277,7 +296,7 @@ export function buildNet(inp: NetIn): NetOut {
     for (const run of inward) { if (pathLength(run) >= 30) { net.commit(run, 2, WIDTH[2]); record(run, 2); } }
   }
 
-  (globalThis as any).__T.mainwall = performance.now() - _p1; const _a = performance.now(); const sides: { pts: Pt[]; gen: number }[] = [];
+  const sides: { pts: Pt[]; gen: number }[] = [];
   const laid = (pts: Pt[], gen: number) => { net.commit(pts, 1, WIDTH[1]); record(pts, 1); sides.push({ pts, gen }); };
 
   if (inp.pattern === "grid" || inp.pattern === "mixed" || inp.pattern === "radial") {
@@ -326,7 +345,6 @@ export function buildNet(inp: NetIn): NetOut {
     seconds.forEach((s, i) => { if (sides.length < SIDE_CAP) sprout(s.pts, 2, 1600 + i); });
   }
 
-  ((globalThis as any).__T ??= {}).grow = performance.now() - _a; const _b = performance.now();
   // A ring that touches nothing (an inner wall that does not reach the wall, a landmark's ground) is joined to the rest by a short lane, so that the blocks round it are whole.
   for (let round = 0; round < 10; round++) {
     const root = Array.from({ length: net.nodes.length }, (_, i) => i), find = (i: number): number => { while (root[i] !== i) { root[i] = root[root[i]]; i = root[i]; } return i; };
@@ -338,7 +356,12 @@ export function buildNet(inp: NetIn): NetOut {
     for (let i = 0; i < net.nodes.length; i += 1) {
       if (find(i) !== comp || !net.incident[i].length) continue;
       const hit = net.nearestEdge(net.nodes[i], 240, (e) => find(net.edges[e].a) !== main);
-      if (hit && (!best || hit.d < best.d)) best = { from: net.nodes[i], to: hit.at, d: hit.d };
+      if (!hit || (best && hit.d >= best.d)) continue;
+      // a joining lane never runs over water
+      const A = net.nodes[i], B = hit.at, steps = Math.max(1, Math.ceil(hit.d / 3));
+      let dryWay = true;
+      for (let t = 1; t < steps && dryWay; t++) { const q: Pt = [A[0] + (B[0] - A[0]) * t / steps, A[1] + (B[1] - A[1]) * t / steps]; if (inp.wet(q) || !inp.inGround(q)) dryWay = false; }
+      if (dryWay) best = { from: A, to: B, d: hit.d };
     }
     if (!best) { for (const e of net.edges) if (!e.dead && find(e.a) === comp) e.dead = true; continue; }
     net.commit([best.from, best.to], 2, WIDTH[2]); record([best.from, best.to], 2);
@@ -390,28 +413,31 @@ export function buildNet(inp: NetIn): NetOut {
     if (area < 22) return null;
     return { poly: poly.map(round1), kinds: simple.kinds, area, key: Math.round(c[0] / 5) * 1031 + Math.round(c[1] / 5), outline: simple.kinds.includes(3) };
   };
-  (globalThis as any).__T.join = performance.now() - _b; const _c = performance.now();
   // lanes split blocks that are too big, or that cannot be read as one block (a ring of wall round another)
   for (let round = 0; round < 5; round++) {
     let added = 0;
-    const _f0 = performance.now(); const _fs = net.faces(); ((globalThis as any).__T ??= {}).faces = (((globalThis as any).__T.faces) ?? 0) + performance.now() - _f0;
-    for (const f of _fs) {
+    for (const f of net.faces()) {
       const a0 = signedArea(f.pts);
       if (a0 < 500) continue;
       const blk = blockOf(f);
-      if (blk === null || (blk !== "bad" && a0 < 1250)) continue;
+      if (blk === null || (blk !== "bad" && a0 < 950)) continue;
       const lane = splitLane(f.pts);
       if (!lane) continue;
+      // a lane is never laid over water
+      let dryLane = true;
+      for (let k = 1; k < lane.length && dryLane; k++) {
+        const steps = Math.max(1, Math.ceil(dist(lane[k - 1], lane[k]) / 3));
+        for (let t = 0; t <= steps && dryLane; t++) { const q = lerp(lane[k - 1], lane[k], t / steps); if (inp.wet(q)) dryLane = false; }
+      }
+      if (!dryLane) continue;
       net.commit(lane, 2, WIDTH[2]); record(lane, 2);
       added++;
       if (streets.length > 1600) break;
     }
     if (!added) break;
   }
-  (globalThis as any).__T.lanes = performance.now() - _c;
-  const faces: Face[] = []; const _f1 = performance.now();
-  for (const raw of net.faces()) { const f = blockOf(raw); if (f && f !== "bad") faces.push(f); else if (process.env.DBGF && signedArea(raw.pts) > 300) console.log("DROP", f, Math.round(signedArea(raw.pts)), JSON.stringify(raw.pts[0].map(Math.round)), new Set(raw.es).size === raw.es.length); }
-  (globalThis as any).__T.final = performance.now() - _f1;
+  const faces: Face[] = [];
+  for (const raw of net.faces()) { const f = blockOf(raw); if (f && f !== "bad") faces.push(f); }
   const outSquares: Square[] = [...(inp.plaza ? [{ kind: "market" as const, points: inp.plaza }] : []), ...inp.gateSquares.map((points) => ({ kind: "gate" as const, points }))];
   return { streets, faces, squares: outSquares };
 }
@@ -515,7 +541,7 @@ function splitLane(poly: Pt[]): Pt[] | null {
     ts.sort((x, y) => x - y);
     let best: [number, number] | null = null;
     for (let i = 0; i + 1 < ts.length; i += 2) if (!best || ts[i + 1] - ts[i] > best[1] - best[0]) best = [ts[i], ts[i + 1]];
-    if (!best || best[1] - best[0] < 17) continue;
+    if (!best || best[1] - best[0] < 15) continue;
     const a: Pt = [base[0] + short[0] * best[0], base[1] + short[1] * best[0]], b: Pt = [base[0] + short[0] * best[1], base[1] + short[1] * best[1]];
     // a slight bend, so the lane is not ruled
     const mp: Pt = [(a[0] + b[0]) / 2 + long[0] * 2.4, (a[1] + b[1]) / 2 + long[1] * 2.4];

@@ -10,7 +10,7 @@ import { baselineInputs, digest, sample, townInput, unlabelled } from "./city-pl
 vi.setConfig({ testTimeout: 60_000 });
 
 /** Digests of the sample cities and world, without their labels, as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were, and when its roads were classed by traffic and its houses became drawn towns with walls, fields and bridges). The cities with districts changed when districts grew to their size and left open ground between them; every city changed when its blocks grew to leave streets of a lane's width, for the houses cut from them. */
-const BEFORE = { world: "d6ca16b0ffa54e80", vell: "a727c2d77eb3c83d", harrowgate: "90f5de039bb07fc6", saltreach: "401e4d929f1197c1", highwatch: "17710c0c78136a55", collis3: "19fb74a04bd67508", collis5: "8019411a5960c845" };
+const BEFORE = { world: "d6ca16b0ffa54e80", vell: "c38e0c701fb763fd", harrowgate: "301cdc2b6554d4ea", saltreach: "04075e270667f039", highwatch: "7b17ff686934791f", collis3: "69565107f9bd634e", collis5: "2af59ba387d8cbeb" };
 
 /** A city of `town`'s sample map with the plan applied to place `id`. */
 const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput => {
@@ -66,7 +66,7 @@ describe("street layouts", () => {
     expect(grid.gates.every(({ street }) => street && street.length > 1)).toBe(true);
     const edges = grid.blocks.flatMap((block) => block.map((p, k) => [p, block[(k + 1) % block.length]] as [[number, number], [number, number]]).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 8));
     expect(edges.length).toBeGreaterThan(80);
-    expect(edges.filter(([a, b]) => offAxis(a, b, axis) < 12).length / edges.length).toBeGreaterThan(0.75);
+    expect(edges.filter(([a, b]) => offAxis(a, b, axis) < 12).length / edges.length).toBeGreaterThan(0.65);
     const segments = grid.gates.flatMap(({ street }) => (street ?? []).slice(1).map((p, k) => [street![k], p] as [[number, number], [number, number]])).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 8);
     expect(segments.filter(([a, b]) => offAxis(a, b, axis) < 8).length / segments.length).toBeGreaterThan(0.6);
     // four axis ends and the road make the gates

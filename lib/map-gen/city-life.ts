@@ -402,8 +402,8 @@ export function cityLife(city: CityMap, seed = 0): Life {
     city.gates.slice(0, 6).forEach((g, k) => {
       const r = stream(1100 + k), a = (g.angle * Math.PI) / 180, u: Pt = [Math.cos(a), Math.sin(a)], v: Pt = [-u[1], u[0]];
       for (const d of [13, 17, 22]) {
-        const base: Pt = [g.x - u[0] * d, g.y - u[1] * d], beats = [[3, 9], [-9, -3]].map(([s0, s1]): [Pt, Pt] => [[base[0] + v[0] * s0, base[1] + v[1] * s0], [base[0] + v[0] * s1, base[1] + v[1] * s1]]);
-        if (!beats.every(([p, q]) => [p, q, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt].every(([x, y]) => free(x, y) && !houses.near(x, y, 0.8)))) continue;
+        const base: Pt = [g.x - u[0] * d, g.y - u[1] * d], beats = [[1.2, 3.8], [-3.8, -1.2]].map(([s0, s1]): [Pt, Pt] => [[base[0] + v[0] * s0, base[1] + v[1] * s0], [base[0] + v[0] * s1, base[1] + v[1] * s1]]);
+        if (!beats.every(([p, q]) => [p, q, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt].every(([x, y]) => free(x, y) && !houses.near(x, y, 0.4)))) continue;
         for (const [p, q] of beats) { const path = b.path([p, q]); if (path >= 0) b.pacer(K.GUARD, path, 1.3, r() * 40, 4 + r() * 5); }
         break;
       }

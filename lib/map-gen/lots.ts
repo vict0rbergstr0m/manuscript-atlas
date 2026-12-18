@@ -25,8 +25,8 @@ export type LotsIn = {
 export type LotsOut = { buildings: House[]; courtyards: Pt[][]; gardens: Pt[][]; glyphs: Glyph[]; stats: { fronts: number[][] } };
 
 /** The frontage of a plot by the rank of its street, and its depth. */
-const FRONT = [[3.8, 5.4], [4, 5.8], [4.3, 6.5]] as const;
-const DEPTH = [[10, 14], [8.5, 12], [8, 11.5]] as const;
+const FRONT = [[3.5, 5.2], [3.7, 5.6], [4, 6.2]] as const;
+const DEPTH = [[9.5, 13.5], [7.8, 11.5], [7.2, 10.8]] as const;
 
 const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
 const len = (a: Pt) => Math.hypot(a[0], a[1]);
@@ -161,7 +161,7 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
       });
       let depthSum = 0, depthN = 0;
       for (let k = 0; k < count; k++) {
-        if (count > 2 && k > 0 && k < count - 1 && r(20 + ri, k) < 0.06) continue;
+        if (count > 2 && k > 0 && k < count - 1 && r(20 + ri, k) < 0.035) continue;
         if (garden && r(30 + ri, k) < 0.4) continue;
         const A = pointAt(run.pts, cuts[k]), B = pointAt(run.pts, cuts[k + 1]), chord = sub(B, A), width = len(chord);
         if (width < 3.2) continue;

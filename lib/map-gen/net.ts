@@ -190,9 +190,11 @@ export class Net {
     const ang = (h: number) => { const e = E[h >> 1], from = h & 1 ? e.b : e.a, to = h & 1 ? e.a : e.b; return Math.atan2(this.nodes[to][1] - this.nodes[from][1], this.nodes[to][0] - this.nodes[from][0]); };
     const from = (h: number) => (h & 1 ? E[h >> 1].b : E[h >> 1].a), to = (h: number) => (h & 1 ? E[h >> 1].a : E[h >> 1].b);
     for (let e = 0; e < E.length; e++) if (!dead[e]) { out[E[e].a].push(2 * e); out[E[e].b].push(2 * e + 1); }
+    const A = new Float64Array(E.length * 2);
     for (let v = 0; v < N; v++) {
-      if (out[v].length > 1) { const key = new Map(out[v].map((h) => [h, ang(h)])); out[v].sort((x, y) => key.get(x)! - key.get(y)!); }
-      out[v].forEach((h, i) => { pos[h] = i; });
+      const list = out[v];
+      if (list.length > 1) { for (const h of list) A[h] = ang(h); list.sort((x, y) => A[x] - A[y]); }
+      for (let i = 0; i < list.length; i++) pos[list[i]] = i;
     }
     const seen = new Uint8Array(E.length * 2), faces: { pts: Pt[]; es: number[] }[] = [];
     const cap = E.length * 2 + 8;
