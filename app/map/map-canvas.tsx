@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
+import { tiltedBox } from "../../lib/map-gen/label-axis";
 import { boxOf, CITY_SLOTS, loadLabelSize, placeLabels, SHRINK, type LabelSpec, type Rect } from "./label-layout";
 import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click";
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
@@ -609,8 +610,14 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       if (!showing(name!, rank)) continue;
       let size = measured.current.get(element);
       if (size?.text !== element.textContent) {
-        const box = element.getBoundingClientRect(), unit = lz * now;
-        size = { text: element.textContent ?? "", w: box.width / unit, h: box.height / unit, ascent: (frame.top + Number(element.getAttribute("y")) * now - box.top) / unit, font: parseFloat(getComputedStyle(element).fontSize) * now / unit };
+        const box = element.getBoundingClientRect(), unit = lz * now, font = parseFloat(getComputedStyle(element).fontSize) * now / unit;
+        size = { text: element.textContent ?? "", w: box.width / unit, h: box.height / unit, ascent: (frame.top + Number(element.getAttribute("y")) * now - box.top) / unit, font };
+        // A name set along an axis is turned about the middle of its text: measure the text itself, then take the box that bounds it turned. The baseline then sits `ascent` below the top of that box, as it does in the middle of the text.
+        const tilt = Number(element.dataset.tilt);
+        if (tilt && element instanceof SVGGraphicsElement) {
+          const text = element.getBBox(), turned = tiltedBox(text.width / lz, text.height / lz, tilt);
+          size = { ...size, w: turned.w, h: turned.h, ascent: turned.h / 2 + (Number(element.getAttribute("y")) - text.y) / lz - text.height / lz / 2 };
+        }
         if (fontsReady) measured.current.set(element, size);
       }
       const spec: LabelSpec = { id, ...boxOf(size, lz * now), rank, weight: weights[kind!], force: keep.has(name!) };

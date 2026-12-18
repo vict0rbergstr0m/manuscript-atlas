@@ -2,6 +2,7 @@ import { curveBasis, curveCatmullRom, curveCatmullRomClosed, line } from "d3-sha
 import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
+import { typeset } from "../../lib/map-gen/label-axis";
 import { palette } from "../../lib/map-style";
 import { usePaperImage } from "./grain";
 
@@ -107,11 +108,12 @@ const classSized = new Set<Label["kind"]>(["city", "settlement", "inner", "gate"
 
 /** Gate labels are about the place a road leads to, so they key apart from that place's own. */
 export function Labels({ labels, ranks }: { labels: Label[]; ranks: Record<string, number> }) {
-  return labels.map(({ id, text, x, y, kind, size, warn, at, around, alt, room, mid }, index) => (
+  return labels.map(({ id, text, x, y, kind, size, warn, at, around, alt, room, mid, tilt, sub }, index) => (
     <text key={`${id}:${index}`} className={`lbl ${labelClass[kind]}${warn ? " warn" : ""}`} x={x} y={y}
-      style={size && !classSized.has(kind) ? { "--fs": size } as CSSProperties : undefined}
+      style={size && !classSized.has(kind) || tilt ? { ...(size && !classSized.has(kind) ? { "--fs": size } : {}), ...(tilt ? { "--tilt": `${tilt}deg` } : {}) } as CSSProperties : undefined}
+      data-sub={sub} data-tilt={tilt}
       data-id={kind === "gate" ? `gate:${id}` : id} data-rank={kind === "gate" ? 1 : ranks[id] ?? 0}
       // Where the canvas sets the label from: its first spot, the icon it sits beside, the area it stays out of, other spots.
-      data-kind={kind} data-x={x} data-y={y} data-room={room} data-mid={mid ? "" : undefined} data-pick={kind === "gate" ? undefined : ""} data-at={at?.join(",")} data-around={around?.join(",")} data-alt={alt?.map((p) => p.join(",")).join(" ")}>{text}</text>
+      data-kind={kind} data-x={x} data-y={y} data-room={room} data-mid={mid ? "" : undefined} data-pick={kind === "gate" ? undefined : ""} data-at={at?.join(",")} data-around={around?.join(",")} data-alt={alt?.map((p) => p.join(",")).join(" ")}>{typeset(text)}</text>
   ));
 }

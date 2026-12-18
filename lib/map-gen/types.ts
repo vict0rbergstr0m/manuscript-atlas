@@ -53,7 +53,11 @@ export type Label = { id: string; text: string; x: number; y: number; kind: "sea
   /** The name of an area, or of a place drawn without an icon (a landmark): `x` and `y` are the spot centred on it, `alt` others inside it, and `room` the distance from the spot to its edge, so that the bigger ones are placed first. */
   room?: number;
   /** `x`, `y` and `alt` are the middle of the text, not its baseline: the name sits centred on the point at any zoom. */
-  mid?: boolean; };
+  mid?: boolean;
+  /** An area's name is set along its long axis: degrees from the x axis (y down), within a quarter turn either way, so the text never reads upside down. Absent: straight. */
+  tilt?: number;
+  /** What the place is (a forest, a village), for the stylesheet's ink and size. */
+  sub?: string; };
 
 /** The land a realm or region claims: `d` is the cells' path for the tint, `area` is in sheet px squared. */
 export type Territory = { id: string; kind: "realm" | "region"; d: string; color: string; area: number; members: number };

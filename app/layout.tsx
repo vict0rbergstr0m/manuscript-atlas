@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { IM_Fell_English, IM_Fell_English_SC } from "next/font/google";
 import Link from "next/link";
 import { loginConfig } from "../lib/auth";
 import { activeManuscript } from "../lib/manuscript";
@@ -13,6 +14,10 @@ export const metadata: Metadata = {
   description: "A local notebook for manuscript analysis.",
 };
 
+/** The map's lettering: IM Fell English (upright and italic) and its small capitals, self-hosted at build. Not preloaded: only the map uses them, and they load when its labels first draw. */
+const fell = IM_Fell_English({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], display: "swap", preload: false, variable: "--map-serif" });
+const fellSmallCaps = IM_Fell_English_SC({ weight: "400", subsets: ["latin"], display: "swap", preload: false, variable: "--map-serif-sc" });
+
 /** Reading the book, looking things up, and running the project. */
 const navigation: [string, [href: string, label: string][]][] = [
   ["Book", [["/", "Manuscript"], ["/story", "Story"], ["/prose", "Prose"], ["/map", "Map"]]],
@@ -26,7 +31,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const manuscript = inside ? await activeManuscript() : { error: "" };
 
   return (
-    <html lang="en">
+    <html lang="en" className={`${fell.variable} ${fellSmallCaps.variable}`}>
       <body>
         {"data" in manuscript && manuscript.sourcePath && <RememberProject id={manuscript.filename} title={manuscript.data.title} />}
         <a className="skip-link" href="#content">Skip to content</a>

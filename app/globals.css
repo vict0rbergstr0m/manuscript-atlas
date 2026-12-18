@@ -648,15 +648,22 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .sl { fill: var(--map-paper-light); opacity: .22; }
 /* --fs is the size at the sheet's own scale; --lz (set by the canvas) shrinks it as the map zooms, so labels keep their size on screen. */
 /* --lf is the reader's label size, --ks what the layout shrank this label by to make it fit. */
-.atlas-sheet .lbl { font-family: var(--serif); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: var(--map-label); paint-order: stroke; stroke: var(--map-paper); stroke-width: calc(3.5px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
-.atlas-sheet .city { --fs: 21; }
-.atlas-sheet .set { --fs: 15; text-anchor: start; }
-.atlas-sheet .small { --fs: 12; font-style: italic; }
-.atlas-sheet .dist { font-style: italic; font-variant: small-caps; letter-spacing: .04em; fill: var(--map-label-district); }
-.atlas-sheet .terr { font-style: italic; letter-spacing: .04em; fill: var(--map-label-terrain); }
+/* Lettering, by rank: realms in wide small capitals, regions in smaller ones, seas and land in tracked italic, cities in small capitals, towns upright, what is inside a town in small italic. IM Fell is the map's own face (layout.tsx). The halo is paper at partial opacity, so the ink reads over canopy without a hard cut-out; cities and settlements also get a faint wide glow. */
+.atlas-sheet .lbl { font-family: var(--map-serif, var(--serif)); font-size: calc(var(--fs, 16) * var(--lz, 1) * var(--lf, 1) * var(--ks, 1) * 1px); fill: var(--map-label); paint-order: stroke; stroke: var(--map-paper); stroke-opacity: .9; stroke-width: calc(3.6px * var(--lz, 1)); stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+/* A name set along its area's long axis turns about its own centre, so the layout can place the turned box. */
+.atlas-sheet .lbl[data-tilt] { transform-box: fill-box; transform-origin: center; rotate: var(--tilt); }
+.atlas-sheet .city { --fs: 24; font-family: var(--map-serif-sc, var(--map-serif, var(--serif))); letter-spacing: .03em; stroke-width: calc(4.2px * var(--lz, 1)); }
+.atlas-sheet .set { --fs: 18; text-anchor: start; stroke-width: calc(4px * var(--lz, 1)); }
+.atlas-sheet .set[data-sub="village"] { --fs: 16; }
+.atlas-sheet .small { --fs: 14; font-style: italic; letter-spacing: .02em; }
+.atlas-sheet .dist { font-style: italic; font-variant: small-caps; letter-spacing: .12em; fill: var(--map-label-district); }
+.atlas-sheet .terr { font-style: italic; letter-spacing: .14em; fill: var(--map-label-terrain); }
+.atlas-sheet .terr[data-sub="forest"] { fill: var(--map-label-forest); stroke-width: calc(4.4px * var(--lz, 1)); }
+.atlas-sheet .terr[data-sub="mountains"], .atlas-sheet .terr[data-sub="hills"] { fill: var(--map-label-mountains); }
+.atlas-sheet .terr[data-sub="lake"] { fill: var(--map-label-lake); stroke: var(--map-sea-water); }
 .atlas-sheet .sea { fill: var(--map-label-sea); stroke: var(--map-sea-water); letter-spacing: .32em; font-style: italic; }
-.atlas-sheet .lbl.realm { font-style: italic; font-weight: 600; letter-spacing: .3em; fill: var(--map-label-realm); fill-opacity: .8; stroke-width: calc(4px * var(--lz, 1)); }
-.atlas-sheet .lbl.region { font-style: italic; letter-spacing: .04em; fill: var(--map-label-realm); fill-opacity: .7; }
+.atlas-sheet .lbl.realm { font-family: var(--map-serif-sc, var(--map-serif, var(--serif))); letter-spacing: .35em; fill: var(--map-label-realm); fill-opacity: .74; stroke-opacity: .6; stroke-width: calc(4px * var(--lz, 1)); }
+.atlas-sheet .lbl.region { font-family: var(--map-serif-sc, var(--map-serif, var(--serif))); letter-spacing: .2em; fill: var(--map-label-region); fill-opacity: .8; }
 .atlas-sheet .lbl.warn { fill: var(--map-accent); }
 .atlas-sheet .tint { fill-opacity: .2; stroke: none; }
 .atlas-sheet .tint[data-kind="region"] { fill-opacity: .16; }

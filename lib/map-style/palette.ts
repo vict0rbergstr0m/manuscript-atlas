@@ -65,7 +65,8 @@ export const palette = {
     wall: { lit: "#e1d5b8", shade: "#9d8e72", top: "#efe5cc", inner: "#d8cdb0" },
   },
   border: { base: "#5b3f2a" },
-  label: { base: "#2a2119", district: "#5b2b21", terrain: "#4b3d2e", sea: "#2f555c", realm: "#5b3f2a" },
+  /** Lettering inks: the sea in the ripple's blue-grey, `realm` a dark red-brown, `region` sepia, and each kind of terrain in its own (forest sepia-green, mountains brown, lakes blue). */
+  label: { base: "#2a2119", district: "#5b2b21", terrain: "#4b3d2e", sea: "#365f68", realm: "#5a2d22", region: "#6b4c2f", forest: "#44532f", mountains: "#5e4429", lake: "#2f5a70" },
   /** Selection, handles and warnings: the one red of the sheet, and what goes with it. */
   accent: { base: "#b3261e", hot: "#8a2118", halo: "#f6e8c4", handle: "#fbf3df", zone: "#2f7d4f" },
 } as const;

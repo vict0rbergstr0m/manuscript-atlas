@@ -1,6 +1,10 @@
 import { polygonArea } from "d3-polygon";
 import { W, chain, f1, mean, type Pt } from "./geometry";
 import { Heap } from "./heap";
+import { labelTilt } from "./label-axis";
+
+/** The most a realm or region name leans, in degrees. */
+const REALM_TILT = 18;
 import { isSettlement, isTerritory, type Layout } from "./layout";
 import { cellsPath, edgeSegs, type Mesh } from "./mesh";
 import { idNum } from "./noise";
@@ -114,7 +118,9 @@ export function claimLand({ lay, mesh, e, mw, river, water, step }: Ground) {
       if (spots.length < 5 && spots.every((j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= far * 0.9)) spots.push(i);
     }
     const alt = spots.slice(1).map((i): [number, number] => [f1(pts[i][0]), f1(pts[i][1] + size * 0.3)]);
-    labels.push({ id: t.id, text: nameOf(t.id), x: f1(pts[best][0]), y: f1(pts[best][1] + size * 0.3), kind: t.kind, size: f1(size), ...(alt.length ? { alt } : {}) });
+    // A realm's name leans with its land, but only a little: wide-tracked capitals read badly on a slope.
+    const lean = labelTilt(cells.map((i): [number, number] => [pts[i][0], pts[i][1]])), tilt = lean && Math.max(-REALM_TILT, Math.min(REALM_TILT, lean));
+    labels.push({ id: t.id, text: nameOf(t.id), x: f1(pts[best][0]), y: f1(pts[best][1] + size * 0.3), kind: t.kind, size: f1(size), ...(tilt ? { tilt } : {}), ...(alt.length ? { alt } : {}) });
   });
 
   // Borders: where two owners meet on land, as joined Voronoi edges. The first level at which two cells' owners differ says whether it is a realm or a region border.

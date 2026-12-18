@@ -4,6 +4,7 @@ import { Heap } from "./heap";
 import { ranksOf } from "./detail";
 import { DISTRICT_MIN, keepOnSheet, SPACING } from "./labels";
 import { poles } from "./polylabel";
+import { labelTilt } from "./label-axis";
 import { connect, unionOutline } from "./union";
 import { isInner, isSettlement, isTerrain, layout, nearness, type Layout, type Placed } from "./layout";
 import { cellsPath, cellsWhere, coastSegs, finder, makeMesh, meshRows, type Mesh } from "./mesh";
@@ -537,7 +538,8 @@ function solve(input: MapInput): Solved {
     const at = (q: { x: number; y: number }): Pt => [f1(q.x), f1(q.y + size * 0.3)];
     const alt: Pt[] = pole ? spots.slice(1).map(at) : [...p.blobs.filter((b) => b !== big).sort((a, b) => b.r - a.r).map((b): Pt => [f1(b.x), f1(b.y)]), [f1(big.x - big.r * 0.5), f1(big.y)], [f1(big.x + big.r * 0.5), f1(big.y)]];
     const [x, y] = pole ? at(pole) : [f1(big.x), f1(big.y)];
-    labels.push({ id: p.id, text: p.name, x, y, alt, kind: sea ? "sea" : "terrain", size, ...(pole ? { room: f1(pole.room) } : {}) });
+    const axis: Pt[] = outline ?? round.flatMap((b) => Array.from({ length: 12 }, (_, i): Pt => [b.x + Math.cos(i * Math.PI / 6) * b.r, b.y + Math.sin(i * Math.PI / 6) * b.r])), tilt = labelTilt(axis);
+    labels.push({ id: p.id, text: p.name, x, y, alt, kind: sea ? "sea" : "terrain", size, sub: p.type, ...(tilt ? { tilt } : {}), ...(pole ? { room: f1(pole.room) } : {}) });
   }
   for (const s of sets.filter((s) => !s.unnamed)) {
     const h = lay.hulls.get(s.id);
@@ -546,7 +548,7 @@ function solve(input: MapInput): Solved {
     const near = shown && s.blobs.length > 1 ? shown.filter((p) => Math.abs(p[0] - s.x) <= 40) : shown;
     const hh = near?.length ? near : shown ?? [];
     if (s.type === "city" && h) labels.push({ id: s.id, text: s.name, x: f1(s.x), y: f1(Math.min(...hh.map((p) => p[1])) - 9), kind: "city", at: [f1(s.x), f1(s.y)], around: [f1(Math.min(...hh.map((p) => p[0]))), f1(Math.min(...hh.map((p) => p[1]))), f1(Math.max(...hh.map((p) => p[0]))), f1(Math.max(...hh.map((p) => p[1])))] });
-    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", at: [f1(s.x), f1(s.y)] });
+    else labels.push({ id: s.id, text: s.name, x: f1(s.x + 13), y: f1(s.y + 5), kind: "settlement", sub: s.type, at: [f1(s.x), f1(s.y)] });
   }
   for (const p of inner.filter((p) => !p.unnamed)) {
     const orphan = p.type === "district" && !settle.has(p.id);
