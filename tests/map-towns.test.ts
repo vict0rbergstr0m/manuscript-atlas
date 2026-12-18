@@ -4,7 +4,7 @@ import { buildWorld, type MapInput, type Pt } from "../lib/map-gen";
 import { buildFields } from "../lib/map-gen/fields";
 import { ashore, circleRing, houseCount, kindOf, minRadius, ringOf, vignette } from "../lib/map-gen/vignette";
 import { gatesOf, wallRuns, wallTowers } from "../lib/map-gen/walls";
-import { HOUSE_VARIANTS, LANDMARKS, buildingOf, house, houseIcon, landmark, landmarkIcon, type LandmarkKind } from "../lib/map-style/houses";
+import { HOUSE_VARIANTS, HOVELS, LANDMARKS, PROPS, hovel, hovelIcon, prop, buildingOf, house, houseIcon, landmark, landmarkIcon, type LandmarkKind } from "../lib/map-style/houses";
 import { furrows } from "../lib/map-style/fields";
 import { roadLines } from "../lib/map-style/roads";
 
@@ -20,6 +20,19 @@ describe("building shapes", () => {
       for (const { points } of pieces) for (const [x, y] of points) expect(Math.hypot(x, y)).toBeLessThanOrEqual(reach);
       expect(pieces.length).toBeGreaterThan(2);
     }
+  });
+
+  it("has hovels and props that are small, stand on y = 0 and differ from one another", () => {
+    expect(new Set(Array.from({ length: HOVELS }, (_, n) => JSON.stringify(hovel(n)))).size).toBe(HOVELS);
+    expect(new Set(Array.from({ length: PROPS }, (_, n) => JSON.stringify(prop(n)))).size).toBe(PROPS);
+    for (let n = 0; n < HOVELS; n++) {
+      expect(hovel(n)).toEqual(hovel(n));
+      const { pieces, foot } = hovel(n), ys = pieces.flatMap(({ points }) => points.map((p) => p[1]));
+      expect(Math.max(...ys)).toBeLessThanOrEqual(2);
+      expect(Math.min(...ys)).toBeGreaterThan(-6);
+      expect(foot[0]).toBeLessThan(5);
+    }
+    expect(buildingOf(hovelIcon(3))).toEqual({ kind: "hovel", n: 3 });
   });
 
   it("name their icons", () => {
@@ -59,6 +72,31 @@ describe("a settlement drawn as a town", () => {
     expect(minRadius("town", 5000)).toBeLessThan(minRadius("city", 30000));
     expect(make({ kind: "hamlet", population: 100 }).some(({ icon }) => icon?.startsWith("g-well"))).toBe(true);
     expect(make({ kind: "village", population: 500 }).some(({ icon }) => icon?.startsWith("g-chapel"))).toBe(true);
+  });
+
+  it("draws hamlets and villages with hovels only, a few props and a small chapel", () => {
+    for (const [kind, population] of [["hamlet", 100], ["village", 500]] as const) {
+      const spots = make({ kind, population, id: `h-${kind}`, ring: circleRing([100, 100], 14, 24), rMin: 14 });
+      const homes = spots.filter(({ icon }) => icon?.match(/^g-(hut|hovel)/));
+      expect(homes.length).toBeGreaterThanOrEqual(3);
+      for (const { icon } of homes) expect(icon).toMatch(/^g-hovel-v\d$/);
+      expect(spots.filter(({ icon }) => icon?.startsWith("g-prop")).length).toBeGreaterThan(0);
+    }
+    const chapel = make({ kind: "village", population: 500 }).find(({ icon }) => icon?.startsWith("g-chapel"));
+    expect(Number(chapel?.icon?.slice(-1))).toBeGreaterThanOrEqual(2);
+  });
+
+  it("mixes hovels into the outskirts of a town and a city, and none into their middle", () => {
+    for (const [kind, population, from] of [["town", 5000, 0.75], ["city", 30000, 0.85]] as const) {
+      let hovels = 0, middle = 0;
+      for (let k = 0; k < 12; k++) for (const { x, y, icon } of make({ kind, population, id: `o${k}` })) {
+        if (!icon?.startsWith("g-hovel")) continue;
+        hovels++;
+        if (Math.hypot(x - 100, y - 100) / 20 < from * 0.8) middle++;
+      }
+      expect(hovels).toBeGreaterThan(0);
+      expect(middle).toBe(0);
+    }
   });
 
   it("draws a castle as one building, and a port with a quay and a boat in the water", () => {

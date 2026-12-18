@@ -13,7 +13,8 @@ const seeded = (kind: number, n: number) => { const R = rng(Math.floor(hash2(n, 
 /** What a piece is painted as: a colour of the palette, which the roofs take from the set a house was built with. */
 export type Role =
   | "wall" | "wallShade" | "roofLit" | "roofShade" | "stoneLit" | "stoneShade" | "door" | "wood" | "woodShade" | "sail" | "hull" | "flag"
-  | "moundLit" | "moundShade" | "water" | "ink";
+  | "moundLit" | "moundShade" | "water" | "ink"
+  | "plank" | "plankShade" | "thatchLit" | "thatchShade" | "turfLit" | "turfShade" | "hay" | "hayShade" | "soil" | "leaf";
 /** A filled shape, or with `line` an open stroke of that width (in ink or its own colour). `alpha` fades it. */
 export type Piece = { points: Pt[]; role: Role; line?: number; alpha?: number };
 export type Shadow = { x: number; y: number; rx: number; ry: number };
@@ -22,14 +23,23 @@ export type Building = { pieces: Piece[]; shadow?: Shadow; reach: number; /** Ha
 export const HOUSE_SHAPES = 6, ROOF_SETS = 3, HOUSE_VARIANTS = HOUSE_SHAPES * ROOF_SETS;
 export const ROOF_NAMES = ["thatch", "clay", "slate"] as const;
 /** The landmarks, how many of each there are, and the name each is registered under (`g-chapel-v0`). */
-export const LANDMARKS = { chapel: 2, spire: 2, minster: 2, castle: 3, well: 1, pier: 1, boat: 2 } as const;
+export const LANDMARKS = { chapel: 4, spire: 2, minster: 2, castle: 3, well: 1, pier: 1, boat: 2 } as const;
 export type LandmarkKind = keyof typeof LANDMARKS;
 export const houseIcon = (n: number) => `g-hut-v${n}`;
+/** The hovels (low wooden huts of a hamlet or village, drawn at their own sprites `g-hovel-v{n}`) and the small props that stand by them (`g-prop-v{n}`). */
+export const HOVELS = 8, PROPS = 4;
+export const PROP_NAMES = ["woodpile", "fence", "haystack", "plot"] as const;
+export const hovelIcon = (n: number) => `g-hovel-v${n}`;
+export const propIcon = (n: number) => `g-prop-v${n}`;
+/** The village chapels `chapel(n)` is drawn for: 0 and 1 are the stone church of a town, 2 a small wooden chapel and 3 a tiny stone one. */
+export const VILLAGE_CHAPELS = [2, 3] as const;
 export const landmarkIcon = (kind: LandmarkKind, n: number) => `g-${kind}-v${n}`;
 /** The variant of a house or landmark icon, or null if it is not one of these. */
-export function buildingOf(icon: string): { kind: "house"; n: number } | { kind: LandmarkKind; n: number } | null {
+export function buildingOf(icon: string): { kind: "house" | "hovel" | "prop"; n: number } | { kind: LandmarkKind; n: number } | null {
   const house = /^g-hut-v(\d+)$/.exec(icon);
   if (house) return { kind: "house", n: Number(house[1]) };
+  const own1 = /^g-(hovel|prop)-v(\d+)$/.exec(icon);
+  if (own1) return { kind: own1[1] as "hovel" | "prop", n: Number(own1[2]) };
   const own = /^g-(chapel|spire|minster|castle|well|pier|boat)-v(\d+)$/.exec(icon);
   return own ? { kind: own[1] as LandmarkKind, n: Number(own[2]) } : null;
 }
@@ -123,6 +133,7 @@ export const houseWidth = (n: number) => SHAPES[((n % HOUSE_SHAPES) + HOUSE_SHAP
 
 /** A village church: a nave with a roof and a square tower with a steeple, on the left (variant 0) or the right. */
 function chapel(n: number): Building {
+  if (n >= 2) return n === 2 ? woodChapel() : stoneChapel();
   const side = n % 2 ? 1 : -1, pieces = [
     ...gable(-side * 1.1, 4.4, 2.5, 2.5, null, false),
     ...tower(side * 2.3, 2.1, 6.2, 2.9, "roof"),
@@ -241,4 +252,154 @@ export function landmark(kind: LandmarkKind, n: number): Building {
     case "pier": return pier();
     case "boat": return boat(n);
   }
+}
+
+// ---- Hovels: low, small, irregular wooden huts for hamlets and villages (and the edges of towns), 0.6 to 0.8 the size of a house. ----
+
+/** An eave line that is not straight: the points from `x0` to `x1` along height `y`, each lifted or dropped a little by `R`. */
+function ragged(x0: number, x1: number, y: number, R: () => number, amount = 0.28): Pt[] {
+  const n = Math.max(2, Math.round(Math.abs(x1 - x0) / 0.9)), out: Pt[] = [];
+  for (let i = 0; i <= n; i++) out.push([r1(x0 + ((x1 - x0) * i) / n), r1(y + (i % 2 ? 1 : -0.3) * amount * (0.4 + R()))]);
+  return out;
+}
+/** Walls of planks or wattle: a plank face with its east part in shade, and upright plank lines. */
+function planks(l: number, r: number, top: number, door = true, doorAt = 0): Piece[] {
+  const pieces: Piece[] = [{ points: box(l, top, r, 0), role: "plank" }, { points: box(l + (r - l) * 0.62, top, r, 0), role: "plankShade" }];
+  for (let x = l + 0.8; x < r - 0.3; x += 0.8) pieces.push({ points: [[x, top], [x, 0]], role: "ink", line: 0.2, alpha: 0.22 });
+  pieces.push({ points: [[l, 0], [r, 0]], role: "ink", line: 0.4, alpha: 0.6 });
+  if (door) pieces.push({ points: box(doorAt - 0.35, -Math.min(1.1, -top * 0.75), doorAt + 0.35, 0), role: "door" });
+  return pieces;
+}
+type Cover = "thatch" | "turf";
+const lit = (c: Cover): Role => (c === "thatch" ? "thatchLit" : "turfLit"), shade = (c: Cover): Role => (c === "thatch" ? "thatchShade" : "turfShade");
+/** A steep pitched roof seen end-on with a ragged eave (west slope lit, east in shade). */
+function steep(x: number, w: number, top: number, roof: number, cover: Cover, R: () => number, tilt = 0): Piece[] {
+  const l = x - w / 2 - 0.45, r = x + w / 2 + 0.45, apex: Pt = [x + tilt, top - roof], west = ragged(l, x, top, R), east = ragged(x, r, top, R);
+  return [
+    { points: [...west, apex], role: lit(cover) }, { points: [apex, ...east], role: shade(cover) },
+    { points: [west[0], apex, east[east.length - 1]], role: "ink", line: 0.45, alpha: 0.75 },
+  ];
+}
+/** A hipped roof: the long front slope in shade with the lit hip at its west end. */
+function hipped(x: number, w: number, top: number, roof: number, cover: Cover, R: () => number): Piece[] {
+  const l = x - w / 2 - 0.5, r = x + w / 2 + 0.5, a = w * 0.2, eave = ragged(l, r, top, R);
+  return [
+    { points: [...eave, [x + a, top - roof], [x - a, top - roof]], role: shade(cover) },
+    { points: [eave[0], [x - a, top - roof], [l + w * 0.34, top + 0.1]], role: lit(cover) },
+    { points: [eave[0], [x - a, top - roof], [x + a, top - roof], eave[eave.length - 1]], role: "ink", line: 0.45, alpha: 0.75 },
+  ];
+}
+/** A low sod roof, humped like a loaf, grown over with tufts. */
+function sod(x: number, w: number, top: number, hump: number, R: () => number): Piece[] {
+  const l = x - w / 2 - 0.5, r = x + w / 2 + 0.5, arc: Pt[] = [];
+  for (let i = 0; i <= 8; i++) { const t = i / 8; arc.push([r1(l + (r - l) * t), r1(top - Math.sin(t * Math.PI) * hump)]); }
+  const pieces: Piece[] = [
+    { points: [...arc, [r, top + 0.2], [l, top + 0.2]], role: "turfShade" },
+    { points: [...arc.slice(0, 5), [x, top + 0.1], [l, top + 0.1]], role: "turfLit" },
+    { points: arc, role: "ink", line: 0.45, alpha: 0.7 },
+  ];
+  for (let i = 0; i < 3; i++) { const t = 0.2 + 0.6 * R(), px = l + (r - l) * t, py = top - Math.sin(t * Math.PI) * hump; pieces.push({ points: [[px, py], [px + 0.2, py - 0.55]], role: "leaf", line: 0.3 }); }
+  return pieces;
+}
+/** A smoke-hole: a crooked little stack of sticks and daub through the roof, with a wisp. */
+const smoke = (x: number, y: number, lean: number): Piece[] => [
+  { points: [[x - 0.4, y + 0.5], [x - 0.3 + lean, y - 1], [x + 0.4 + lean, y - 1], [x + 0.5, y + 0.5]], role: "stoneShade" },
+  { points: [[x - 0.4, y + 0.5], [x - 0.3 + lean, y - 1], [x + 0.4 + lean, y - 1], [x + 0.5, y + 0.5]], role: "ink", line: 0.3, alpha: 0.6 },
+  { points: [[x + lean, y - 1.3], [x + lean + 0.5, y - 2.1], [x + lean - 0.2, y - 2.9]], role: "ink", line: 0.25, alpha: 0.22 },
+];
+/** A shed roof against a side wall (`side` -1 west, 1 east), falling to the ground. */
+function leanTo(x: number, side: -1 | 1, height: number, reach: number): Piece[] {
+  const far = x + side * reach, top = -height;
+  return [
+    { points: box(Math.min(x, far), top, Math.max(x, far), 0), role: "plankShade" },
+    { points: [[x, top - 0.5], [far, top + 0.6], [far + side * 0.5, top + 1.1], [x, top + 0.2]], role: side < 0 ? "thatchLit" : "thatchShade" },
+    { points: [[x, top - 0.5], [far, top + 0.6], [far + side * 0.5, top + 1.1]], role: "ink", line: 0.4, alpha: 0.7 },
+  ];
+}
+/** The shapes of a hovel: `[width, wall, roof]`. */
+const HOVEL_SHAPES: [number, number, number][] = [[2.6, 1.2, 2.0], [3.4, 1.3, 1.6], [3.8, 1.0, 1.1], [3.0, 1.0, 2.2], [2.8, 1.3, 1.9], [3.2, 1.2, 1.5], [3.6, 1.1, 1.5], [2.4, 0.5, 2.6]];
+/** Half the width plus a little, to space hovels by. */
+export const hovelWidth = (n: number) => HOVEL_SHAPES[((n % HOVELS) + HOVELS) % HOVELS][0] + 0.6;
+/** Hovel `n` (0 to 7): steep thatch, hipped, a turf loaf, a round hut, with lean-tos and smoke-holes in the mix. Deterministic. */
+export function hovel(n: number): Building {
+  const k = ((n % HOVELS) + HOVELS) % HOVELS, [w, wall, roof] = HOVEL_SHAPES[k], R = seeded(11, k), top = -wall;
+  let pieces: Piece[];
+  switch (k) {
+    case 0: pieces = [...planks(-w / 2, w / 2, top, true, -0.4), ...steep(0, w, top, roof, "thatch", R, 0.15), ...smoke(0.5, top - roof * 0.75, 0.5)]; break;
+    case 1: pieces = [...planks(-w / 2, w / 2, top, true, 0.3), ...hipped(0, w, top, roof, "thatch", R), ...smoke(-0.6, top - roof * 0.9, -0.3)]; break;
+    case 2: pieces = [...planks(-w / 2, w / 2, top, true, 0), ...sod(0, w, top, roof, R)]; break;
+    case 3: {
+      const rx = w / 2, apex: Pt = [0, top - roof], rim = ragged(-rx - 0.5, rx + 0.5, top, R);
+      pieces = [
+        { points: [[-rx, top + 0.2], ...Array.from({ length: 9 }, (_, i): Pt => [r1(-rx + (2 * rx * i) / 8), r1(0.3 + Math.sin((i / 8) * Math.PI) * 0.35)]), [rx, top + 0.2]], role: "plank" },
+        { points: box(rx * 0.25, top, rx, 0.3), role: "plankShade" },
+        { points: [rim[0], apex, ...rim.slice(1, 3).map((p): Pt => [p[0], p[1]]), [0.1, top + 0.1]], role: "thatchLit" },
+        { points: [apex, ...rim.slice(Math.floor(rim.length / 2))], role: "thatchShade" },
+        { points: [rim[0], apex, rim[rim.length - 1]], role: "ink", line: 0.45, alpha: 0.75 },
+        { points: box(-0.35, -0.9, 0.35, 0.3), role: "door" },
+        ...smoke(0.2, top - roof * 0.92, 0.3),
+      ]; break;
+    }
+    case 4: pieces = [...leanTo(w / 2, 1, wall * 0.9, 1.5), ...planks(-w / 2, w / 2, top, true, -0.5), ...steep(0, w, top, roof, "thatch", R, -0.1)]; break;
+    case 5: pieces = [...planks(-w / 2, w / 2, top, true, 0.5), ...steep(0, w, top, roof, "turf", R), ...smoke(-0.7, top - roof * 0.65, -0.5)]; break;
+    case 6: pieces = [...leanTo(-w / 2, -1, wall * 0.85, 1.3), ...planks(-w / 2, w / 2, top, true, 0.2), ...hipped(0, w, top, roof, "turf", R), ...smoke(0.9, top - roof * 0.9, 0.4)]; break;
+    default: pieces = [...planks(-w / 2 + 0.3, w / 2 - 0.3, top, true, 0), ...steep(0, w, top, roof, "thatch", R, 0.2)]; break;
+  }
+  const fw = w / 2 + (k === 4 ? 1.5 : k === 6 ? 1.3 : 0.5);
+  return make(pieces, [fw, 1], cast(w, 0.7));
+}
+
+/** A small prop that stands by a hovel: a woodpile, a fence stub, a haystack or a plot of vegetables. */
+export function prop(n: number): Building {
+  const k = ((n % PROPS) + PROPS) % PROPS, R = seeded(13, k);
+  let pieces: Piece[];
+  if (k === 0) {
+    pieces = [{ points: box(-1.6, -1.5, 1.6, 0), role: "woodShade" }, { points: box(-1.6, -1.5, 0.4, 0), role: "wood" }, ...[-1.1, -0.3, 0.5, 1.2].map((x): Piece => ({ points: [[x, -1.5], [x, 0]], role: "ink", line: 0.25, alpha: 0.4 })), { points: [[-1.6, -0.75], [1.6, -0.75]], role: "ink", line: 0.25, alpha: 0.4 }, { points: [[-1.6, -1.5], [1.6, -1.5], [1.6, 0], [-1.6, 0], [-1.6, -1.5]], role: "ink", line: 0.4, alpha: 0.65 }];
+  } else if (k === 1) {
+    pieces = [];
+    for (const x of [-2.2, -0.7, 0.9, 2.4]) pieces.push({ points: box(x - 0.2, -1.5 - R() * 0.4, x + 0.2, 0), role: "wood" });
+    pieces.push({ points: [[-2.2, -1.1], [2.4, -0.9]], role: "ink", line: 0.35, alpha: 0.7 }, { points: [[-2.2, -0.5], [2.4, -0.4]], role: "ink", line: 0.35, alpha: 0.7 });
+  } else if (k === 2) {
+    pieces = [
+      { points: [[-1.8, 0], [-1.5, -1.6], [-0.5, -2.7], [0, -3.1], [0.5, -2.7], [1.5, -1.6], [1.8, 0]], role: "hayShade" },
+      { points: [[-1.8, 0], [-1.5, -1.6], [-0.5, -2.7], [0, -3.1], [-0.2, -1.4], [-0.5, 0]], role: "hay" },
+      { points: [[-1.8, 0], [-1.5, -1.6], [-0.5, -2.7], [0, -3.1], [0.5, -2.7], [1.5, -1.6], [1.8, 0]], role: "ink", line: 0.4, alpha: 0.65 },
+      { points: [[-0.9, -0.9], [-0.1, -2], [0.8, -1.1]], role: "ink", line: 0.2, alpha: 0.3 },
+    ];
+  } else {
+    pieces = [{ points: [[-2.4, -0.2], [2.4, -0.2], [2.8, 1.7], [-2.8, 1.7]], role: "soil" }];
+    for (let i = 0; i < 3; i++) {
+      const y = 0.2 + i * 0.5;
+      for (let x = -2; x <= 2; x += 0.8) pieces.push({ points: [[x - 0.3, y + 0.1], [x, y - 0.5], [x + 0.3, y + 0.1]], role: "leaf" });
+    }
+    pieces.push({ points: [[-2.4, -0.2], [2.4, -0.2], [2.8, 1.7], [-2.8, 1.7], [-2.4, -0.2]], role: "ink", line: 0.35, alpha: 0.6 });
+  }
+  return make(pieces, [3, 1.2], k === 3 ? undefined : cast(3, 0.5));
+}
+
+/** A small wooden chapel: a plank nave with a steep shingled roof and a bellcote on the ridge. */
+function woodChapel(): Building {
+  const R = seeded(17, 2), top = -2.2;
+  return make([
+    ...planks(-2.5, 2.5, top, false), { points: box(-0.45, -1.5, 0.45, 0), role: "door" },
+    ...steep(0, 5, top, 3.0, "thatch", R),
+    { points: box(-0.6, top - 4.2, 0.6, top - 2.4), role: "plank" }, { points: box(0.1, top - 4.2, 0.6, top - 2.4), role: "plankShade" },
+    { points: [[-0.9, top - 4.2], [0, top - 5.8], [0.9, top - 4.2]], role: "thatchShade" }, { points: [[-0.9, top - 4.2], [0, top - 5.8], [0.9, top - 4.2]], role: "ink", line: 0.4, alpha: 0.7 },
+    { points: box(-0.2, top - 3.7, 0.2, top - 2.9), role: "door" },
+  ], [3.2, 1.1], cast(5.4, 0.8));
+}
+/** A tiny stone chapel: rubble walls, a clay roof and a little bellcote. */
+function stoneChapel(): Building {
+  const l = -2.1, r = 2.1, top = -2.6, apex = top - 2.3, over = 0.5;
+  return make([
+    { points: box(l, top, r, 0), role: "stoneLit" }, { points: box(0.8, top, r, 0), role: "stoneShade" },
+    ...[-1.6, -0.6, 0.4, 1.4].map((x): Piece => ({ points: [[x, top], [x + 0.3, 0]], role: "ink", line: 0.2, alpha: 0.2 })),
+    { points: [[l - over, top], [0, apex], [0, top + 0.2]], role: "roofLit" }, { points: [[0, apex], [r + over, top], [0, top + 0.2]], role: "roofShade" },
+    { points: [[l - over, top], [0, apex], [r + over, top]], role: "ink", line: 0.5, alpha: 0.75 },
+    { points: [[l, 0], [r, 0]], role: "ink", line: 0.45, alpha: 0.6 },
+    arch(0, 1.5, 0.9),
+    { points: box(-0.45, -6.4, 0.45, -4.9), role: "stoneLit" }, { points: box(0.1, -6.4, 0.45, -4.9), role: "stoneShade" },
+    { points: [[-0.7, -6.4], [0, -7.6], [0.7, -6.4]], role: "roofShade" },
+    { points: box(-0.15, -6, 0.15, -5.3), role: "door" },
+  ], [2.9, 1.1], cast(4.6, 0.8));
 }

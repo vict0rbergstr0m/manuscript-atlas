@@ -9,6 +9,9 @@ import { drawGlyphs } from "../glyph-canvas";
 import { HILL_VARIANTS, hillIcon, PEAK_VARIANTS, peakIcon, SNOW_FROM } from "../../../lib/map-style/peaks";
 import { MapDefs } from "../map-defs";
 import { useGrain } from "../grain";
+import { HOVELS, PROPS, hovelIcon, landmarkIcon, propIcon } from "../../../lib/map-style/houses";
+import "../town-sprites";
+import { circleRing, vignette, type Kind } from "../../../lib/map-gen/vignette";
 import { buildCoast, buildCountry, buildWalledCity } from "./scenes";
 
 /** Width of every scene on screen, so screenshots of two versions line up. */
@@ -39,7 +42,7 @@ function useGlyphIds() {
 }
 
 /** The glyphs through the sprite path of the canvas, at a resolution of `scale` device px per unit. */
-function GlyphRow({ ids, scale, cell = 44, base = 0.5 }: { ids: string[]; scale: number; cell?: number; base?: number }) {
+function GlyphRow({ ids, scale, cell = 44, base = 0.5, size = 1 }: { ids: string[]; scale: number; cell?: number; base?: number; size?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const width = ids.length * cell, height = cell;
   useEffect(() => {
@@ -47,9 +50,9 @@ function GlyphRow({ ids, scale, cell = 44, base = 0.5 }: { ids: string[]; scale:
     if (!element || !defs || !ids.length) return;
     element.width = width * scale;
     element.height = height * scale;
-    const glyphs: Glyph[] = ids.map((icon, index) => ({ icon, x: index * cell + cell / 2, y: cell * base, scale: 1 }));
+    const glyphs: Glyph[] = ids.map((icon, index) => ({ icon, x: index * cell + cell / 2, y: cell * base, scale: size }));
     drawGlyphs(element, [glyphs], defs, { x0: 0, y0: 0, x1: width, y1: height }, scale);
-  }, [ids, scale, width, height, cell, base]);
+  }, [ids, scale, width, height, cell, base, size]);
   return <canvas ref={canvas} style={{ width, height, display: "block", background: palette.paper.base }} />;
 }
 
@@ -85,6 +88,33 @@ function Relief() {
   return <div style={{ overflowX: "auto" }}>{rows.map((ids, i) => <GlyphRow key={i} ids={ids} scale={3} cell={50} base={0.78} />)}</div>;
 }
 
+/** The hovels, their props and the village chapels, through the sprite path at 4x. */
+function Hovels() {
+  const ids = useMemo(() => [...Array.from({ length: HOVELS }, (_, n) => hovelIcon(n)), ...Array.from({ length: PROPS }, (_, n) => propIcon(n)), ...[0, 1, 2, 3].map((n) => landmarkIcon("chapel", n))], []);
+  return <div style={{ overflowX: "auto" }}><GlyphRow ids={ids} scale={3} cell={60} base={0.7} size={6} /></div>;
+}
+
+/** Settlements as the world draws them (hamlet, village, town, city), several seeds each, zoomed in: shows the hovel layout and the outskirts mix. */
+function Settlements() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const cell = 70, rows: [Kind, number, number][] = [["hamlet", 100, 7], ["village", 500, 10.5], ["village", 900, 11], ["town", 5000, 16], ["city", 30000, 25]];
+  useEffect(() => {
+    const element = canvas.current, defs = document.querySelector(".map-defs");
+    if (!element || !defs) return;
+    const scale = 8, count = 4, width = cell * count, height = cell * rows.length;
+    element.width = width * scale; element.height = height * scale;
+    const glyphs: Glyph[] = [];
+    rows.forEach(([kind, population, rMin], row) => {
+      for (let k = 0; k < count; k++) {
+        const ox = k * cell + cell / 2, oy = row * cell + cell / 2, ring = circleRing([ox, oy], rMin * 1.3, 28);
+        for (const spot of vignette({ id: `lab-${kind}-${k}`, kind, population, seed: 5, ring, rMin: rMin * 1.3, at: [ox, oy], ok: () => true })) glyphs.push({ x: spot.x, y: spot.y, icon: spot.icon ?? "g-hut-v0", scale: spot.scale ?? 1, angle: spot.angle });
+      }
+    });
+    drawGlyphs(element, [glyphs.sort((a, b) => a.y - b.y)], defs, { x0: 0, y0: 0, x1: width, y1: height }, scale);
+  }, []);
+  return <canvas ref={canvas} style={{ width: cell * 4 * 3.5, height: cell * rows.length * 3.5, display: "block", background: palette.paper.base }} />;
+}
+
 /** A scene at the lab's fixed width, laid out the way the workspace lays out a terrain. */
 function Scene({ title, width, height, children }: { title: string; width: number; height: number; children: ReactNode }) {
   const grain = useGrain();
@@ -107,6 +137,8 @@ export function MapLab() {
       <Section title="Palette"><Swatches /></Section>
       <Section title="Glyphs, at 1x and 3x"><Glyphs /></Section>
       <Section title="Peaks (small, medium, big), the same with snow, and hills"><Relief /></Section>
+      <Section title="Hovels, props and chapels"><Hovels /></Section>
+      <Section title="Settlements zoomed: hamlet, two villages, town, city"><Settlements /></Section>
       <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} painted={painted} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
       <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} painted={painted} pixelScale={SCENE_WIDTH / country.width} /></Scene>
       <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} painted={painted} pixelScale={SCENE_WIDTH / city.width} alive /></Scene>

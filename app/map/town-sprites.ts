@@ -1,6 +1,6 @@
 import { palette } from "../../lib/map-style";
 import {
-  HOUSE_VARIANTS, LANDMARKS, ROOF_NAMES, house, houseIcon, houseRoof, landmark, landmarkIcon,
+  HOUSE_VARIANTS, HOVELS, LANDMARKS, PROPS, ROOF_NAMES, house, houseIcon, houseRoof, hovel, hovelIcon, landmark, landmarkIcon, prop, propIcon,
   type Building, type LandmarkKind, type Piece, type Role,
 } from "../../lib/map-style/houses";
 import { registerSprite, type Context } from "./glyph-canvas";
@@ -8,7 +8,7 @@ import { registerSprite, type Context } from "./glyph-canvas";
 /**
  * The houses, churches, castles, quays and boats of the settlements, drawn by code from the pieces of `lib/map-style/houses`: each a few flat shapes
  * in plaster, tile and stone, the sunlit side towards the north-west and the other in shade, with an ink line, and a faint cast shadow to the south-east.
- * Registered as `g-hut-v{n}` (a house, its roof from the set `n` falls in) and `g-{kind}-v{n}` for the landmarks.
+ * Registered as `g-hovel-v{n}` (a wooden hut), `g-prop-v{n}` (a woodpile, fence stub, haystack or plot), `g-hut-v{n}` (a house, its roof from the set `n` falls in) and `g-{kind}-v{n}` for the landmarks.
  */
 
 const { homes } = palette, ink = palette.ink.base;
@@ -31,6 +31,16 @@ function colour(role: Role, roof: number): string {
     case "moundLit": return homes.mound.lit;
     case "moundShade": return homes.mound.shade;
     case "water": return homes.water;
+    case "plank": return homes.plank.lit;
+    case "plankShade": return homes.plank.shade;
+    case "thatchLit": return homes.thatch.lit;
+    case "thatchShade": return homes.thatch.shade;
+    case "turfLit": return homes.turf.lit;
+    case "turfShade": return homes.turf.shade;
+    case "hay": return homes.hay.lit;
+    case "hayShade": return homes.hay.shade;
+    case "soil": return homes.soil;
+    case "leaf": return homes.leaf;
     case "ink": return ink;
   }
 }
@@ -40,7 +50,7 @@ function paint(context: Context, piece: Piece, roof: number) {
   piece.points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
   context.globalAlpha = piece.alpha ?? 1;
   if (piece.line) {
-    context.strokeStyle = piece.role === "water" ? palette.sea.wave : ink; context.lineWidth = piece.line; context.lineCap = "round"; context.lineJoin = "round";
+    context.strokeStyle = piece.role === "water" ? palette.sea.wave : piece.role === "leaf" ? homes.leaf : ink; context.lineWidth = piece.line; context.lineCap = "round"; context.lineJoin = "round";
     context.stroke();
   } else {
     context.closePath();
@@ -62,6 +72,8 @@ for (let n = 0; n < HOUSE_VARIANTS; n++) {
   const building = house(n), roof = houseRoof(n);
   registerSprite(houseIcon(n), (context) => drawBuilding(context, building, roof), building.reach);
 }
+for (let n = 0; n < HOVELS; n++) { const building = hovel(n); registerSprite(hovelIcon(n), (context) => drawBuilding(context, building, 0), building.reach); }
+for (let n = 0; n < PROPS; n++) { const building = prop(n); registerSprite(propIcon(n), (context) => drawBuilding(context, building, 0), building.reach); }
 for (const kind of Object.keys(LANDMARKS) as LandmarkKind[]) {
   for (let n = 0; n < LANDMARKS[kind]; n++) {
     const building = landmark(kind, n), roof = kind === "castle" || kind === "chapel" ? 1 : kind === "minster" || kind === "spire" ? 2 : 0;

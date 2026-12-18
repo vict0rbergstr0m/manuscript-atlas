@@ -506,13 +506,13 @@ function solve(input: MapInput): Solved {
     const info = settlements[s.id], outline = footprints.get(s.id)?.outline ?? lay.hulls.get(s.id) ?? [], kind = wallKind(s);
     if (info) info.ring = r.ring.map(round1);
     const inCity = s.type === "castle" && sets.some((c) => c.type === "city" && rings.get(c.id)?.has(s.x, s.y));
+    const incident = roads.filter((road) => road.fromId === s.id || road.toId === s.id).map((road) => (road.fromId === s.id ? road.points : [...road.points].reverse()));
     const placed = vignette({
-      id: s.id, kind: r.kind, population: r.population, seed: S, ring: r.ring, rMin: r.rMin, at: [s.x, s.y], port: s.type === "port",
+      roads: incident, id: s.id, kind: r.kind, population: r.population, seed: S, ring: r.ring, rMin: r.rMin, at: [s.x, s.y], port: s.type === "port",
       ok: (x, y) => !water[nearest(x, y)], water: (x, y) => water[nearest(x, y)] === 1, keep: !castleIn(s),
     });
     for (const spot of placed) houses.push(inCity ? { ...spot, scale: 0.72 } : spot);
     if (lay.hulls.has(s.id) && kind && outline.length) {
-      const incident = roads.filter((road) => road.fromId === s.id || road.toId === s.id).map((road) => (road.fromId === s.id ? road.points : [...road.points].reverse()));
       const gates = gatesOf(r.ring, incident), scale = Math.round(Math.max(0.55, Math.min(1, r.radius / 20)) * 100) / 100;
       walls.push({ placeId: s.id, kind, points: footprints.has(s.id) ? outline : outline.map(round1), scale, gates, towers: kind === "wall" ? wallTowers(r.ring, gates, 4.4 * scale) : [] });
     }

@@ -2,7 +2,7 @@ import { polygonArea, polygonCentroid } from "d3-polygon";
 import { region, type Pt } from "./geometry";
 import { hash2, idNum, rng } from "./noise";
 import type { Spot } from "./types";
-import { HOUSE_SHAPES, LANDMARKS, ROOF_SETS, houseIcon, houseWidth, landmark, landmarkIcon, type LandmarkKind } from "../map-style/houses";
+import { HOUSE_SHAPES, HOVELS, LANDMARKS, PROPS, ROOF_SETS, VILLAGE_CHAPELS, houseIcon, houseWidth, hovelIcon, hovelWidth, landmark, landmarkIcon, propIcon, type LandmarkKind } from "../map-style/houses";
 
 /**
  * A settlement as drawn on the world map: a little town of roofs, a church or a castle, laid out inside a ring that follows the settlement's own
@@ -76,7 +76,14 @@ export type VignetteIn = {
   port?: boolean;
   /** Whether the city has a keep of its own to draw (it has none when a castle stands in it, which is drawn as its own place). */
   keep?: boolean;
+  /** The roads that end in the settlement, each from its middle outward: a hamlet's or village's hovels stand along the first of them. */
+  roads?: Pt[][];
 };
+
+/** Hamlets and villages are only hovels, looser and more organic than a town. */
+export const isHovelKind = (kind: Kind) => kind === "hamlet" || kind === "village";
+/** Where a town's or city's ring is hovels instead of houses: beyond this share of its radius, with this chance. */
+export const OUTSKIRTS: Partial<Record<Kind, [number, number]>> = { town: [0.75, 0.4], city: [0.85, 0.25] };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -106,7 +113,7 @@ export function vignette(v: VignetteIn): Spot[] {
   };
   const pick = (kindName: LandmarkKind, k: number) => Math.floor(key(k, 3, 31) * LANDMARKS[kindName]);
   if (kind === "hamlet") place("well", 0, 0, 0.05);
-  else if (kind === "village") place("chapel", pick("chapel", 1), -0.12, -0.18);
+  else if (kind === "village") place("chapel", VILLAGE_CHAPELS[Math.floor(key(1, 3, 31) * VILLAGE_CHAPELS.length)], -0.12, -0.18);
   else if (kind === "town") { place("spire", pick("spire", 2), -0.1, -0.2); place("well", 0, 0.22, 0.12); }
   else {
     place("minster", 0, -0.1, -0.12);
@@ -114,22 +121,73 @@ export function vignette(v: VignetteIn): Spot[] {
     place("well", 0, 0.18, 0.26);
   }
 
-  // Houses: dense in the middle, thinning out to the edge, none on the landmarks or each other.
-  const dominant = Math.floor(key(7, 7, 41) * ROOF_SETS);
-  const shapes = kind === "hamlet" || kind === "village" ? [0, 0, 1, 1, 2, 3] : kind === "town" ? [1, 1, 3, 3, 5, 2, 4, 0] : [1, 3, 3, 5, 5, 2, 4, 1];
-  const depth = kind === "city" ? 2.3 : kind === "town" ? 2.8 : 3.4;
   const box = ring.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
-  let made = 0;
-  for (let tries = 0; made < count && tries < count * 40; tries++) {
-    const x = lerp(box[0], box[2], R()), y = lerp(box[1], box[3], R()), d = Math.hypot(x - centre[0], y - centre[1]) / rMax;
-    if (R() > 1.15 - d ** 1.6) continue;
-    const shape = shapes[Math.floor(R() * shapes.length)] % HOUSE_SHAPES, roof = R() < 0.7 ? dominant : Math.floor(R() * ROOF_SETS), n = roof * HOUSE_SHAPES + shape;
-    const w = houseWidth(n) * scale * 0.5;
-    if (!inside(x, y, w) || !free(x, y, w, depth * scale / 2 + 0.4, 0.98)) continue;
-    const s = Math.round(scale * (0.94 + 0.12 * R()) * 100) / 100;
-    out.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, angle: 0, scale: s, icon: houseIcon(n) });
-    taken.push({ x, y, rx: w, ry: depth * scale / 2 + 0.4 });
-    made++;
+  const sx = (x: number) => Math.round(x * 10) / 10;
+  if (isHovelKind(kind)) {
+    // Hovels cluster along the road or track through the ring, at uneven spacing and a little askew, with a few round the back.
+    let track: Pt[] = [];
+    const road = (v.roads ?? []).find((line) => line.length > 1 && line.some(([x, y]) => has(x, y)));
+    if (road) {
+      const near = road.filter(([x, y]) => Math.hypot(x - centre[0], y - centre[1]) <= rMax * 1.2);
+      if (near.length > 1) { const a = near[0], b = near[Math.min(3, near.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; track = [[a[0] - ((b[0] - a[0]) / l) * rMax * 0.8, a[1] - ((b[1] - a[1]) / l) * rMax * 0.8], ...near]; }
+    }
+    if (track.length < 2) {
+      const a = key(3, 3, 61) * Math.PI, u: Pt = [Math.cos(a), Math.sin(a)], nrm: Pt = [-u[1], u[0]], phase = key(4, 4, 62) * 6;
+      track = Array.from({ length: 13 }, (_, i): Pt => { const t = (i / 12 - 0.5) * 2 * rMax * 0.9, bend = Math.sin(t / rMax * 2.2 + phase) * rMax * 0.16; return [centre[0] + u[0] * t + nrm[0] * bend, centre[1] + u[1] * t + nrm[1] * bend]; });
+    }
+    const lengths = track.slice(1).map((p, i) => Math.hypot(p[0] - track[i][0], p[1] - track[i][1])), total = lengths.reduce((a, b) => a + b, 0) || 1;
+    const along = (s: number): { at: Pt; dir: Pt } => {
+      let rest = Math.max(0, Math.min(total, s));
+      for (let i = 0; i < lengths.length; i++) {
+        if (rest <= lengths[i] || i === lengths.length - 1) { const t = lengths[i] ? Math.min(1, rest / lengths[i]) : 0, a = track[i], b = track[i + 1]; return { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: [(b[0] - a[0]) / (lengths[i] || 1), (b[1] - a[1]) / (lengths[i] || 1)] }; }
+        rest -= lengths[i];
+      }
+      return { at: track[0], dir: [1, 0] };
+    };
+    const hw = (n: number) => hovelWidth(n) * scale * 0.5, hd = 1.6 * scale + 0.3;
+    const put = (x: number, y: number, n: number, angle: number) => {
+      const w = hw(n), s = Math.round(scale * (0.92 + 0.16 * R()) * 100) / 100;
+      if (!inside(x, y, w) || !free(x, y, w, hd, 0.98)) return false;
+      out.push({ x: sx(x), y: sx(y), angle: Math.round(angle), scale: s, icon: hovelIcon(n) });
+      taken.push({ x, y, rx: w, ry: hd });
+      return true;
+    };
+    const placed: { x: number; y: number; w: number }[] = [];
+    let s = total * 0.05 + R() * 3, made = 0;
+    for (let tries = 0; made < count && tries < count * 30; tries++) {
+      s += 3.5 + R() * 5.5 * scale;
+      if (s > total) s = R() * total * 0.3;
+      const { at, dir } = along(s), side = R() < 0.5 ? -1 : 1, off = (2.6 + R() * 5.2) * scale * (R() < 0.15 ? 1.8 : 1);
+      const x = at[0] - dir[1] * off * side, y = at[1] + dir[0] * off * side * 0.8, n = Math.floor(R() * HOVELS);
+      if (put(x, y, n, (R() - 0.5) * 14 + dir[1] * 6 * side)) { placed.push({ x, y, w: hw(n) }); made++; }
+    }
+    // small things by the huts: a woodpile, a fence stub, a haystack, a vegetable plot
+    const props = placed.length ? 1 + Math.floor(R() * 3) : 0;
+    for (let k = 0, got = 0; got < props && k < 24; k++) {
+      const h = placed[Math.floor(R() * placed.length)], side = R() < 0.5 ? -1 : 1, n = Math.floor(R() * PROPS);
+      const x = h.x + side * (h.w + 1.8 * scale + R() * 1.6), y = h.y + 0.6 + R() * 2.2, w = 1.7 * scale;
+      if (!inside(x, y, w) || !free(x, y, w, 0.9 * scale, 0.98)) continue;
+      out.push({ x: sx(x), y: sx(y), angle: Math.round((R() - 0.5) * 10), scale: Math.round(scale * 0.95 * 100) / 100, icon: propIcon(n) });
+      taken.push({ x, y, rx: w, ry: 0.9 * scale });
+      got++;
+    }
+  } else {
+    // Houses: dense in the middle, thinning out to the edge, none on the landmarks or each other. The outskirts of a town or city mix in hovels.
+    const dominant = Math.floor(key(7, 7, 41) * ROOF_SETS), shapes = kind === "town" ? [1, 1, 3, 3, 5, 2, 4, 0] : [1, 3, 3, 5, 5, 2, 4, 1];
+    const depth = kind === "city" ? 2.3 : 2.8, outskirts = OUTSKIRTS[kind];
+    let made = 0;
+    for (let tries = 0; made < count && tries < count * 40; tries++) {
+      const x = lerp(box[0], box[2], R()), y = lerp(box[1], box[3], R()), d = Math.hypot(x - centre[0], y - centre[1]) / rMax;
+      if (R() > 1.15 - d ** 1.6) continue;
+      const hut = !!outskirts && d >= outskirts[0] && R() < outskirts[1];
+      const shape = shapes[Math.floor(R() * shapes.length)] % HOUSE_SHAPES, roof = R() < 0.7 ? dominant : Math.floor(R() * ROOF_SETS), n = roof * HOUSE_SHAPES + shape, hn = Math.floor(R() * HOVELS);
+      const w = (hut ? hovelWidth(hn) : houseWidth(n)) * scale * 0.5;
+      if (!inside(x, y, w) || !free(x, y, w, (hut ? 1.7 : depth / 2) * scale + 0.4, 0.98)) continue;
+      const s = Math.round(scale * (0.94 + 0.12 * R()) * 100) / 100;
+      out.push({ x: sx(x), y: sx(y), angle: hut ? Math.round((R() - 0.5) * 12) : 0, scale: s, icon: hut ? hovelIcon(hn) : houseIcon(n) });
+      taken.push({ x, y, rx: w, ry: (hut ? 1.7 : depth / 2) * scale + 0.4 });
+      made++;
+    }
   }
 
   // A port: the quay goes out from the shore nearest the middle, into the water, with a boat beyond its end.

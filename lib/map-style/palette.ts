@@ -42,6 +42,8 @@ export const palette = {
     wall: { lit: "#e6d9b9", shade: "#c4ae86" }, door: "#5a4532",
     thatch: { lit: "#d3b872", shade: "#a98b4b" }, clay: { lit: "#c4785c", shade: "#964f3b" }, slate: { lit: "#8d98a2", shade: "#626d79" },
     weathered: { lit: "#b8a889", shade: "#86755d" },
+    /** The hovels: grey-umber planks and wattle, turf, old hay, a plot's soil and its greens. */
+    plank: { lit: "#a69985", shade: "#7e715f" }, turf: { lit: "#a5ab74", shade: "#7a8556" }, hay: { lit: "#dbc27c", shade: "#b29b57" }, soil: "#8b6c4b", leaf: "#7f9b58",
     stone: { lit: "#d3c9b0", shade: "#a0957e" }, wood: { lit: "#a98660", shade: "#7a5c3c" },
     mound: { lit: "#b3bd80", shade: "#7f9058" }, sail: "#f6eed6", hull: "#7a5a3c", flag: "#b3261e", water: "#8fb3b0",
   },
