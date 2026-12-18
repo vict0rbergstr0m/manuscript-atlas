@@ -20,7 +20,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
     <div className="map-page">
       <h1 className="visually-hidden">Map</h1>
       <MapWorkspace key={JSON.stringify([filename, chapter, place, city])} model={buildMap(data, filename, catalog)}
-        places={buildMapPlaces(data, catalog)} seed={data.map?.seed} widthKm={data.map?.widthKm} heightKm={data.map?.heightKm} features={data.map?.features}
+        places={buildMapPlaces(data, catalog)} bookTitle={data.title} seed={data.map?.seed} widthKm={data.map?.widthKm} heightKm={data.map?.heightKm} features={data.map?.features}
         editor={editor} initialChapter={chapter} highlightedPlace={place} cityId={city} />
     </div>
   );

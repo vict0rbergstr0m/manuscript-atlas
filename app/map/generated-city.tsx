@@ -6,6 +6,7 @@ import { peakIcon } from "../../lib/map-style/peaks";
 import { crownIcon, firIcon } from "../../lib/map-style/trees";
 import { tintColors } from "../../lib/schema/tints";
 import { CityRivers, CityWater, LandmarkShape, Merged, Roofs, Towers, WallBand, group, landmarkGlyphs, polys } from "./city-ink";
+import { CityFrame } from "./frame";
 import { GlyphCanvas, type View } from "./glyph-canvas";
 import { curve, Labels, Markers, shapes, Sheet } from "./sheet";
 import { Fields } from "./town-ink";
@@ -139,6 +140,7 @@ export function GeneratedCity({ city, borders = true, painted = true, view, pixe
       <GlyphCanvas layers={layers} width={city.width} height={city.height} view={view} pixelScale={pixelScale} />
       <Sheet width={city.width} height={city.height} paper={false} aria-hidden="true">
         <CityTop city={city} />
+        <CityFrame width={city.width} height={city.height} />
         {children}
       </Sheet>
     </>

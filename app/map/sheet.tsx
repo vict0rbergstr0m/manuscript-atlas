@@ -3,7 +3,7 @@ import type { CSSProperties, SVGProps } from "react";
 import type { Glyph, Label, Marker, Pt, Spot } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import { typeset } from "../../lib/map-gen/label-axis";
-import { palette } from "../../lib/map-style";
+import { LIGHT, palette } from "../../lib/map-style";
 import { usePaperImage } from "./grain";
 
 /** The pieces of a drawn sheet, shared by the world map and, later, city maps. */
@@ -46,14 +46,54 @@ export function Sheet({ width, height, children, paper = true, plain = false, ..
   );
 }
 
-/** The compass, drawn on its own so it can stay in a corner of the view while the sheet zooms. */
+const f2 = (v: number) => Math.round(v * 100) / 100;
+/** One point of the rose: its tip `length` out at `degrees` clockwise from north, `half` wide at the middle; the half toward the light (`LIGHT`) is the lit one. */
+function rosePoint(degrees: number, length: number, half: number) {
+  const a = (degrees * Math.PI) / 180, tx = Math.sin(a), ty = -Math.cos(a), px = Math.cos(a), py = Math.sin(a);
+  // The side whose normal is more toward the light is lit.
+  const sign = -px * LIGHT[0] - py * LIGHT[1] >= px * LIGHT[0] + py * LIGHT[1] ? -1 : 1;
+  const tip = `${f2(tx * length)} ${f2(ty * length)}`, lit = `${f2(sign * px * half)} ${f2(sign * py * half)}`, shade = `${f2(-sign * px * half)} ${f2(-sign * py * half)}`;
+  return { lit: `M0 0L${lit}L${tip}Z`, shade: `M0 0L${shade}L${tip}Z`, outline: `M${lit}L${tip}L${shade}L0 0Z` };
+}
+const winds = Array.from({ length: 16 }, (_, k) => k * 22.5);
+const cardinals = winds.filter((_, k) => k % 4 === 0).map((d) => rosePoint(d, 27, 4.8));
+const northPoint = cardinals[0], otherCardinals = cardinals.slice(1);
+const quarters = winds.filter((_, k) => k % 4 === 2).map((d) => rosePoint(d, 18.5, 3.2));
+/** The eight minor winds: thin lines between the points. */
+const minors = winds.filter((_, k) => k % 2 === 1).map((d) => { const a = (d * Math.PI) / 180; return `M${f2(Math.sin(a) * 5)} ${f2(-Math.cos(a) * 5)}L${f2(Math.sin(a) * 17)} ${f2(-Math.cos(a) * 17)}`; }).join("");
+/** The ring's ticks: every 5.6 degrees, longer at each wind. */
+const ticks = Array.from({ length: 64 }, (_, k) => { const a = (k * 2 * Math.PI) / 64, out = k % 4 === 0 ? 33 : 31.4; return `M${f2(Math.sin(a) * 29.2)} ${f2(-Math.cos(a) * 29.2)}L${f2(Math.sin(a) * out)} ${f2(-Math.cos(a) * out)}`; }).join("");
+/** A fleur-de-lis standing on the ring at north: a tall petal, two curled ones, and the band that ties them. */
+const fleur = "M0 -48.5C-3.2 -44.6-3 -40.6 0 -37.2C3 -40.6 3.2 -44.6 0 -48.5Z"
+  + "M-1.1 -38.2C-3.6 -42.4-9 -42.6-9.6 -38.6C-9.9 -35.8-7 -34.4-5 -35.6C-6.6 -36.6-6.4 -38.4-4.8 -38.4C-3.8 -38.4-2.6 -37.4-1.6 -35.4Z"
+  + "M1.1 -38.2C3.6 -42.4 9 -42.6 9.6 -38.6C9.9 -35.8 7 -34.4 5 -35.6C6.6 -36.6 6.4 -38.4 4.8 -38.4C3.8 -38.4 2.6 -37.4 1.6 -35.4Z"
+  + "M-3.4 -35.6H3.4V-34H-3.4Z";
+
+/** The compass rose, drawn on its own so it can stay in a corner of the view while the sheet zooms: sixteen winds, the four cardinal points and the four between them each split into a lit and a shaded half, a ring marked in degrees, and a fleur-de-lis at north with its point in red. */
 export function Compass() {
+  const ink = palette.ink.base, line = (width: number) => ({ stroke: ink, strokeWidth: width, strokeLinejoin: "round" as const });
   return (
-    <svg className="atlas-sheet map-compass" viewBox="-30 -38 60 68" aria-hidden="true">
-      <circle r="24" fill={palette.paper.base} stroke={palette.ink.base} strokeWidth="1" />
-      <path d="M0-21L5 0L0 21L-5 0Z" fill={palette.paper.base} stroke={palette.ink.base} strokeWidth="1" />
-      <path d="M0-21L5 0H-5Z" fill={palette.accent.base} />
-      <text className="lbl" y="-28" style={{ fontSize: 14 }}>N</text>
+    <svg className="atlas-sheet map-compass" viewBox="-37 -52 74 88" aria-hidden="true">
+      <circle r="33.6" fill={palette.paper.base} opacity=".82" />
+      <circle r="29.2" fill={palette.paper.light} opacity=".7" {...line(1)} />
+      <circle r="26.6" fill="none" {...line(0.45)} />
+      <path d={ticks} fill="none" {...line(0.5)} />
+      <path d={minors} fill="none" {...line(0.5)} strokeLinecap="round" />
+      {quarters.map((point, index) => <g key={index}>
+        <path d={point.lit} fill={palette.paper.light} />
+        <path d={point.shade} fill={palette.ink.umber} />
+        <path d={point.outline} fill="none" {...line(0.6)} />
+      </g>)}
+      {otherCardinals.map((point, index) => <g key={index}>
+        <path d={point.lit} fill={palette.paper.light} />
+        <path d={point.shade} fill={palette.ink.umber} />
+        <path d={point.outline} fill="none" {...line(0.8)} />
+      </g>)}
+      <path d={northPoint.lit} fill={palette.accent.base} />
+      <path d={northPoint.shade} fill={palette.accent.hot} />
+      <path d={northPoint.outline} fill="none" {...line(0.8)} />
+      <circle r="1.7" fill={palette.paper.light} {...line(0.6)} />
+      <path d={fleur} fill={ink} />
     </svg>
   );
 }

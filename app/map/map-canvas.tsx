@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
-import { defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, type CityMap, type World } from "../../lib/map-gen";
+import { cartouchePlace, defaultReach, iconScale, labelScale, opacityAt, rankOf, scaleBar, thresholds, titleLines, type CityMap, type World } from "../../lib/map-gen";
 import type { PlaceType } from "../../lib/schema/place-types";
 import type { CharacterPosition } from "../map-data";
 import { tiltedBox } from "../../lib/map-gen/label-axis";
@@ -167,11 +167,14 @@ const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharac
   </>;
 });
 
-export function MapCanvas({ world, city, widthKm, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
+export function MapCanvas({ world, city, widthKm, title, caption, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
   widthKm: number;
+  /** The title for the cartouche on the world map (the book's), and the line under it. */
+  title?: string;
+  caption?: string;
   spots: Spot[];
   standing: Standing[];
   selectedCharacter?: string;
@@ -223,6 +226,11 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const [people, setPeople] = useState(true);
   useEffect(() => { if (localStorage.getItem("atlas-map-characters") === "off") setPeople(false); }, []);
   const showPeople = (on: boolean) => { setPeople(on); if (!on) onOpenCluster?.(undefined); localStorage.setItem("atlas-map-characters", on ? "on" : "off"); };
+  // Ships and sea creatures show while reading and stay out of the way while editing, until the choice is made; it is then remembered on this computer.
+  const [seaChoice, setSeaChoice] = useState<boolean>();
+  useEffect(() => { const stored = localStorage.getItem("atlas-map-sea-life"); if (stored) setSeaChoice(stored === "on"); }, []);
+  const seaLife = seaChoice ?? !editable;
+  const showSeaLife = (on: boolean) => { setSeaChoice(on); localStorage.setItem("atlas-map-sea-life", on ? "on" : "off"); };
   const [iconSize, setIconSize] = useState(100);
   useEffect(() => { setIconSize(loadIconSize(localStorage)); }, []);
   function sizeIcons(value: number) {
@@ -248,6 +256,11 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   const boxGrab = useRef<{ pointer: number; start: Point } | null>(null);
 
   const sheet = city ?? world, ratio = sheet.width / sheet.height;
+  // The title panel stands in the corner with least under it; names keep out of it (see `settle`).
+  const lineCount = title ? titleLines(title).length : 0;
+  const place = useMemo(() => title && !city ? cartouchePlace(world, lineCount).box : undefined, [world, city, title, lineCount]);
+  // The same box while an edit rebuilds the world but leaves it where it was, so what hangs on it is not worked out again.
+  const cartouche = useMemo(() => place, [place?.x0, place?.y0, place?.x1, place?.y1]); // eslint-disable-line react-hooks/exhaustive-deps -- by its values
   const baseWidth = Math.max(0, Math.min(size.width - 56, (size.height - 64) * ratio));
   const width = baseWidth * camera.zoom;
   const height = width / ratio;
@@ -555,8 +568,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
   }, [spots, always, mins, scale, sheet, view]);
   // Labels sit beside their icon, in the first free spot (label-layout.ts). This reads the drawn labels and icons, so it waits for the view to settle; what always shows is marked at once.
   const crowd = people ? [openCluster, standing.length, camera.zoom >= OPEN_ZOOM].join() : "";
-  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize });
-  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize };
+  const latest = useRef({ scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche });
+  latest.current = { scale, mins, always, sheet, borders, camera, symbolScale, crowd, labelSize, cartouche };
   const settled = useRef<{ sheet: unknown; key: string }>(undefined);
   /** The place under the pointer, by its handle, icon or label: they light up together (data-hot). */
   const hot = useRef<string>(undefined);
@@ -575,9 +588,9 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
     if (gesture.current !== undefined) return;
     const root = terrain.current;
     if (!root) return;
-    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots, labelSize: factor } = latest.current;
+    const { scale: now, mins: floors, always: keep, sheet: drawn, borders: tinted, camera: seen, symbolScale: icons, crowd: dots, labelSize: factor, cartouche: panel } = latest.current;
     // Nothing that changes the labels or where they are on the sheet: the last placing still holds. Panning does not.
-    const key = [now, tinted, icons, dots, factor, [...keep].sort().join("\n")].join("|");
+    const key = [now, tinted, icons, dots, factor, panel?.x0, panel?.y0, [...keep].sort().join("\n")].join("|");
     if (settled.current?.sheet === drawn && settled.current.key === key) return;
     settled.current = { sheet: drawn, key };
     const elements = [...root.querySelectorAll<SVGElement>("[data-id]")];
@@ -601,6 +614,8 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       obstacles.push(box);
     }
     for (const dot of root.querySelectorAll<HTMLElement>(".map-marker:not([data-hidden], [data-exiting]), .map-cluster")) obstacles.push(rel(dot.getBoundingClientRect()));
+    // The title panel is an obstacle too: no name is set over it.
+    if (panel) obstacles.push({ x0: panel.x0 * now, y0: panel.y0 * now, x1: panel.x1 * now, y1: panel.y1 * now });
     const specs: LabelSpec[] = [], entries: { element: SVGElement; id: string; ok: boolean }[] = [];
     for (const element of elements) {
       if (!element.classList.contains("lbl")) continue;
@@ -652,7 +667,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
       if (element.hasAttribute("data-cull") === show) element.toggleAttribute("data-cull", !show);
     }
   };
-  useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
+  useEffect(settle, [sheet, borders, alwaysKey, crowd, labelSize, cartouche]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the latest from refs
   useEffect(() => {
     const timer = setTimeout(settle, 200);
     return () => clearTimeout(timer);
@@ -732,7 +747,7 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
             </>;
             return city
               ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
-              : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
+              : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} cartouche={cartouche} title={title} caption={caption} kmPerPx={widthKm / world.width} life={seaLife} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers key={city ? "city" : "world"} layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
         </div>
@@ -741,10 +756,12 @@ export function MapCanvas({ world, city, widthKm, spots, standing, selectedChara
         <ViewControls canZoomOut={camera.zoom > MIN_ZOOM} canZoomIn={camera.zoom < MAX_ZOOM} onZoomOut={() => zoomBy(1 / 1.5)} onZoomIn={() => zoomBy(1.5)}
           onReset={resetView}
           borders={(city ? city.districts.length : world.territories.length) > 0 ? borders : undefined} onBorders={setBorders}
-          people={standing.length > 0 ? people : undefined} onPeople={showPeople} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
+          people={standing.length > 0 ? people : undefined} onPeople={showPeople} seaLife={city ? undefined : seaLife} onSeaLife={showSeaLife} iconSize={iconSize} onIconSize={sizeIcons} labelSize={labelSize} onLabelSize={sizeLabels} />
         {bar && (
           <div className="map-scale" aria-label={`Scale: ${bar.label}`} style={{ width: bar.px }}>
-            <span>{bar.label}</span>
+            <i className="map-scale-bar" />
+            <span className="map-scale-zero">0</span>
+            <span className="map-scale-end">{bar.label}</span>
           </div>
         )}
       </div>

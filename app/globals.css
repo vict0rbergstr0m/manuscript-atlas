@@ -467,14 +467,20 @@ body:has(.map-page) .site-footer { display: none; }
 /* The compass and scale bar stay in the corners of the view while the sheet zooms under them. */
 .map-compass { position: absolute; right: .6rem; bottom: .5rem; width: 3.6rem; height: auto; pointer-events: none; opacity: .92; }
 .map-scale {
-  position: absolute; left: .8rem; bottom: .9rem; height: .5rem; box-sizing: border-box; pointer-events: none;
-  border: 1.4px solid #3b2f23; border-top: 0; transition: width .12s ease-out;
-  background: linear-gradient(#3b2f23, #3b2f23) center / 1.4px 60% no-repeat;
+  position: absolute; left: .6rem; bottom: .6rem; box-sizing: content-box; pointer-events: none; transition: width .12s ease-out;
+  padding: 1.15rem 1.2rem .55rem; background: rgb(251 243 220 / .8); border-radius: 3px;
 }
-.map-scale span {
-  position: absolute; left: 50%; bottom: .45rem; translate: -50% 0; white-space: nowrap; font: italic .78rem/1 var(--serif); color: #2a2119;
-  text-shadow: 0 0 3px #efe6d2, 0 0 3px #efe6d2, 0 0 3px var(--map-paper);
+/* The bar: four lengths, alternately ink and paper, ruled round with a second thin rule outside; the lengths are the label's distance. */
+.map-scale-bar {
+  display: block; position: relative; height: .42rem; box-sizing: border-box; border: 1.2px solid #3b2f23; outline: 1px solid #3b2f23; outline-offset: 2px;
+  background: linear-gradient(90deg, #3b2f23 0 25%, #fbf3dc 25% 50%, #3b2f23 50% 75%, #fbf3dc 75%);
 }
+.map-scale span { position: absolute; top: .5rem; translate: -50% 0; white-space: nowrap; font: italic .78rem/1 var(--map-serif, var(--serif)); color: #2a2119; }
+.map-scale .map-scale-zero { left: 1.2rem; }
+.map-scale .map-scale-end { right: 1.2rem; translate: 50% 0; }
+.map-compass { filter: drop-shadow(0 0 1.5px rgb(251 243 220 / .9)); }
+.atlas-sheet .cartouche-title { font-family: var(--map-serif-sc, var(--map-serif, var(--serif))); fill: var(--map-label); text-anchor: middle; letter-spacing: .05em; }
+.atlas-sheet .cartouche-caption { font-family: var(--map-serif, var(--serif)); font-style: italic; font-size: 10.5px; fill: var(--map-label-region); text-anchor: middle; }
 .map-terrain {
   position: absolute;
   transform-origin: 0 0; /* a gesture moves it with a transform from the corner that left and top place */

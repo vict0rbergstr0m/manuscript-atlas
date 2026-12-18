@@ -84,9 +84,11 @@ function CharacterDetail({ character, placeName }: { character: CharacterPositio
   );
 }
 
-export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defaultWidthKm, heightKm, features = noFeatures, editor, initialChapter, highlightedPlace, cityId }: {
+export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, widthKm = defaultWidthKm, heightKm, features = noFeatures, editor, initialChapter, highlightedPlace, cityId }: {
   model: MapModel;
   places: MapListPlace[];
+  /** The book's title, for the map's cartouche. */
+  bookTitle?: string;
   seed?: number;
   widthKm?: number;
   /** 70% of the width when missing. */
@@ -942,7 +944,7 @@ export function MapWorkspace({ model, places, seed = defaultSeed, widthKm = defa
   // On the world map, the city the selection lies in (or is) has a button in the top bar; it opens with the selection kept.
   const cityOfSelection = !city && selectedPlace ? cityOf(byId, selectedPlace.id, (place) => Boolean(place.type && openable.includes(place.type) && position(place))) : undefined;
   const openHref = cityOfSelection && selectedPlace ? cityHref(cityOfSelection.id, selectedPlace.id) : undefined;
-  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
+  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} title={bookTitle} caption={frame ? `Chapter ${frame.number} · ${frame.title}` : undefined} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}
     reachDraft={reachDraft && reachDraft.id === placeId ? (inDistrict ? reachDraft.value / metresPerReach : reachDraft.value) : undefined} zone={city ? holderZone : zone?.d} onCarry={(id) => setCarrying(id && byId.has(id) ? id : undefined)}

@@ -11,4 +11,5 @@ export { sheetHeight } from "./geometry";
 export { defaultReach, terrainTypes, settlementTypes, type Area } from "./layout";
 export type * from "./types";
 export { sampleRelief, type ReliefGrid } from "./relief-grid";
-export { RIPPLE_LEVELS, SHORE_RANGE, inkCoast, inkRivers, lakeMask, ripplesOf, shoreAt, shoreField, type InkCoast, type InkRiver, type Ripple, type Shore, type ShoreGrid } from "./shore";
+export { RIPPLE_LEVELS, SHORE_RANGE, inkCoast, inkRivers, lakeMask, ripplesOf, lakeAt, shoreAt, shoreField, type InkCoast, type InkRiver, type Ripple, type Shore, type ShoreGrid } from "./shore";
+export { cartouchePlace, cartoucheSize, FRAME_INSET, labelBox, OPEN_SEA, rhumbLines, rhumbOrigin, seaLife, titleLines, type Box, type Corner } from "./sea-life";

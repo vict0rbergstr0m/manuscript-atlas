@@ -5,11 +5,13 @@ import { LayersIcon } from "./icons";
 import { LABEL_SIZES } from "./label-layout";
 
 /** Zoom, reset and the layers popover, floating at the bottom right of the map. */
-export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, borders, onBorders, people, onPeople, iconSize, onIconSize, labelSize, onLabelSize }: {
+export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onReset, borders, onBorders, people, onPeople, seaLife, onSeaLife, iconSize, onIconSize, labelSize, onLabelSize }: {
   canZoomOut: boolean; canZoomIn: boolean; onZoomOut: () => void; onZoomIn: () => void; onReset: () => void;
   /** Left out when the map has no borders (or, for people, nobody standing on it). */
   borders?: boolean; onBorders: (on: boolean) => void;
   people?: boolean; onPeople: (on: boolean) => void;
+  /** The ships and sea creatures (left out on a city's map). */
+  seaLife?: boolean; onSeaLife: (on: boolean) => void;
   iconSize: number; onIconSize: (value: number) => void;
   labelSize: number; onLabelSize: (value: number) => void;
 }) {
@@ -30,6 +32,7 @@ export function ViewControls({ canZoomOut, canZoomIn, onZoomOut, onZoomIn, onRes
         <div className="map-layers" role="group" aria-label="Layers">
           {borders !== undefined && <button type="button" className="map-control" aria-pressed={borders} onClick={() => onBorders(!borders)}>Borders</button>}
           {people !== undefined && <button type="button" className="map-control" aria-pressed={people} onClick={() => onPeople(!people)}>Characters</button>}
+          {seaLife !== undefined && <button type="button" className="map-control" aria-pressed={seaLife} onClick={() => onSeaLife(!seaLife)}>Ships and sea creatures</button>}
           <label className="map-icon-size">Icon size
             <input type="range" aria-label="Icon size" min="25" max="200" step="5" value={iconSize}
               aria-valuetext={`${iconSize}% of default size`} onChange={(event) => onIconSize(Number(event.currentTarget.value))} />
