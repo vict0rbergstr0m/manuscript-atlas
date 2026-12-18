@@ -246,6 +246,16 @@ export function registerSprite(name: string, draw: (context: Context) => void, r
   registry.set(name, { paint: (context, base) => { context.setTransform(...base); draw(context); context.globalAlpha = 1; }, reach });
   for (const key of [...registered.keys()]) if (key.startsWith(`${name}@`)) registered.delete(key);
 }
+/**
+ * The picture of a registered glyph for drawing at `resolution` device px per unit (`side` units across, its centre at `reach` from the corner), the same
+ * cached picture the glyph canvas draws from; null if `name` is not registered. For a moving thing to draw by `drawImage` without painting shapes each frame.
+ */
+export function spriteImage(name: string, resolution: number): { image: CanvasImageSource; side: number; reach: number } | null {
+  const source = registry.get(name);
+  if (!source) return null;
+  const sprite = spriteOf(registered, name, source, bucketIndex(resolution));
+  return sprite ? { image: sprite.image, side: sprite.pixels / sprite.resolution, reach: source.reach } : null;
+}
 /** The reach of a registered glyph, if `name` is one. */
 export const registeredSprite = (name: string) => registry.get(name)?.reach;
 
