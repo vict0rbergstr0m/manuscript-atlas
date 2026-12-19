@@ -2,7 +2,7 @@ import type { Condition } from "../schema/conditions";
 import type { MapBlob } from "../schema/map";
 import type { Tint } from "../schema/tints";
 import type { LandmarkType, PlaceType } from "../schema/place-types";
-import type { SettlementValues } from "../schema/settlement";
+import type { QuarterKind, SettlementValues } from "../schema/settlement";
 import type { Pt } from "./geometry";
 import type { ReliefGrid } from "./relief-grid";
 import type { CityShore } from "./city-shore";
@@ -141,7 +141,12 @@ export type CityMap = {
   /** What the author chose, set only when the city is not drawn as today: street layout, the turn of a grid, ring streets, a palisade or a second wall outside the first. */
   plan?: { streets?: "grid" | "radial" | "mixed"; angle?: number; rings?: Pt[][]; wall?: "palisade" | "double"; outer?: { points: Pt[]; towers: Pt[]; gates: Spot[] } };
   /** The ground of each district, for its tint and border, parents before the districts inside them: closed rings (to be filled even-odd), the same rings moved inward for the border, and the colour, `auto` unless the author chose it. */
-  districts: { id: string; rings: Pt[][]; inner: Pt[][]; tint: Tint; auto?: true; walled?: true }[];
+  districts: { id: string; rings: Pt[][]; inner: Pt[][]; tint: Tint; auto?: true; walled?: true; /** What the quarter is like, resolved from the district, the districts round it and the city. */ quarter?: QuarterKind; ruined?: true }[];
+  /** What the city as a whole is like: districts that say nothing of their own follow it. */
+  character?: { quarter: QuarterKind; ruined: boolean };
+  /** Specks of grey rubble and green weed on the lots and walls of ruined ground, and the hedge lines round rich gardens and yards. */
+  rubble?: { stones: Pt[]; weeds: Pt[] };
+  hedges?: Pt[][];
   /** Open ground left as garden. */
   gardens: Pt[][];
   /** The ground between the streets: each block's outline, drawn back from the middle of the streets round it. */

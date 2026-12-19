@@ -252,6 +252,8 @@ export type NetIn = {
   core: (p: Pt) => boolean;
   /** How built-up the town is, 0.3 to 0.98: the denser, the closer its streets. */
   density: number;
+  /** How much of the usual size a block may be before a lane splits it, at a point (1 where nothing is said). */
+  split?: (p: Pt) => number;
 };
 /** A face too small to build on: a tiny garden with a tree, or a well in a paved nook. */
 export type Pocket = { poly: Pt[]; at: Pt; kind: "tree" | "well" };
@@ -457,9 +459,10 @@ export function buildNet(inp: NetIn): NetOut {
     let added = 0;
     for (const f of net.faces()) {
       const a0 = signedArea(f.pts);
-      if (a0 < 500) continue;
+      const scale = inp.split ? inp.split(centreOf(f.pts)) : 1;
+      if (a0 < 500 * scale) continue;
       const blk = blockOf(f);
-      if (blk === null || (blk !== "bad" && a0 < 950)) continue;
+      if (blk === null || (blk !== "bad" && a0 < 950 * scale)) continue;
       const lane = splitLane(f.pts);
       if (!lane) continue;
       // a lane is never laid over water
@@ -575,6 +578,7 @@ function distSeg(p: Pt, a: Pt, b: Pt) {
   return Math.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy);
 }
 
+const centreOf = (pts: Pt[]): Pt => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 /** A lane across a long block: through the middle of its long axis, along its short one, between two of its sides. Null where it would be short. */
 function splitLane(poly: Pt[]): Pt[] | null {
   const n = poly.length;

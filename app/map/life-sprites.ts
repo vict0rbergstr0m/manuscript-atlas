@@ -321,6 +321,27 @@ const pigeonFly = (frame: number) => (context: Context) => {
   context.globalAlpha = 1;
 };
 
+/** A crow on the ground: black, hunched, its head up or pecking. */
+const crow = (frame: number) => (context: Context) => {
+  stroke(context, "#2a2624", 0.3); context.beginPath(); context.moveTo(-0.2, -0.9); context.lineTo(-0.2, 0); context.moveTo(0.4, -0.9); context.lineTo(0.5, 0); context.stroke();
+  fill(context, "#2f2b2a"); oval(context, 0, -1.5, 1.4, 0.9, -0.15); context.fill();
+  fill(context, "#1b1817", 0.7); oval(context, -0.3, -1.4, 0.9, 0.45); context.fill();
+  stroke(context, INK, 0.28, 0.75); oval(context, 0, -1.5, 1.4, 0.9, -0.15); context.stroke();
+  fill(context, "#1f1c1b"); context.beginPath(); context.moveTo(-1.2, -1.6); context.lineTo(-2.3, -1.2); context.lineTo(-1.2, -1); context.closePath(); context.fill();
+  const hx = 1.2, hy = frame ? -0.7 : -2.5;
+  fill(context, "#25211f"); oval(context, hx, hy, 0.55, 0.5); context.fill(); stroke(context, INK, 0.22, 0.8); context.stroke();
+  stroke(context, "#4a4540", 0.34); context.beginPath(); context.moveTo(hx + 0.5, hy); context.lineTo(hx + 1.05, hy + 0.15); context.stroke();
+  context.globalAlpha = 1;
+};
+/** A crow in flight, seen from below with its wings up (frame 1) or down. */
+const crowFly = (frame: number) => (context: Context) => {
+  fill(context, "#2a2624"); oval(context, 0, 0, 1.3, 0.6); context.fill();
+  stroke(context, "#3a3532", 1.2, 0.95); context.beginPath(); context.moveTo(-0.2, 0); context.lineTo(frame ? -0.5 : -1, frame ? -2.5 : 1.9); context.moveTo(0.2, 0); context.lineTo(frame ? 0.3 : 0.6, frame ? -2.6 : 2); context.stroke();
+  stroke(context, INK, 0.3, 0.8); context.beginPath(); context.moveTo(-0.2, 0); context.lineTo(frame ? -0.5 : -1, frame ? -2.5 : 1.9); context.moveTo(0.2, 0); context.lineTo(frame ? 0.3 : 0.6, frame ? -2.6 : 2); context.stroke();
+  fill(context, "#1f1c1b"); oval(context, 1.4, -0.1, 0.45, 0.4); context.fill();
+  context.globalAlpha = 1;
+};
+
 /** A small boat for a man with oars, sitting low: the oars forward and in (frame 1) or back and out. */
 const rowboat = (frame: number) => (context: Context) => {
   stroke(context, palette.sea.ripple, 0.45, 0.7); context.beginPath(); context.moveTo(-6, 1.1); context.quadraticCurveTo(-1, 1.9, 5, 1); context.moveTo(-4.8, 2); context.quadraticCurveTo(0, 2.5, 3.6, 1.9); context.stroke();
@@ -351,7 +372,7 @@ export const LIFE_SPRITES: readonly (readonly [string, string])[] = KINDS.map(({
 const REACH: Partial<Record<number, number>> = {
   [K.CART]: 15, [K.RIDER]: 10, [K.WALKER]: 8, [K.WAGON]: 19, [K.SHEPHERD]: 9, [K.SHEEP]: 5, [K.FISHER]: 9, [K.BARGE]: 10,
   [K.FLOCK5]: 12, [K.FLOCK7]: 14, [K.FLOCK9]: 16, [K.GULL]: 5, [K.DEER]: 11, [K.WOLF]: 8, [K.GOAT]: 8, [K.DUCK]: 5, [K.COW]: 9,
-  [K.TOWN1]: 7, [K.TOWN2]: 7, [K.TOWN3]: 7, [K.GUARD]: 11, [K.DOG]: 6, [K.CAT]: 4, [K.CATSIT]: 6, [K.CHICKEN]: 4, [K.PIGEON]: 4, [K.PIGEONFLY]: 4, [K.ROWBOAT]: 8, [K.MOORED]: 9,
+  [K.TOWN1]: 7, [K.TOWN2]: 7, [K.TOWN3]: 7, [K.GUARD]: 11, [K.DOG]: 6, [K.CAT]: 4, [K.CATSIT]: 6, [K.CHICKEN]: 4, [K.PIGEON]: 4, [K.PIGEONFLY]: 4, [K.ROWBOAT]: 8, [K.MOORED]: 9, [K.CROW]: 4, [K.CROWFLY]: 4,
 };
 
 const DRAW: Partial<Record<number, (frame: number) => (context: Context) => void>> = {
@@ -359,7 +380,7 @@ const DRAW: Partial<Record<number, (frame: number) => (context: Context) => void
   [K.FISHER]: fisher, [K.BARGE]: barge, [K.FLOCK5]: (f) => flock(5, f), [K.FLOCK7]: (f) => flock(7, f), [K.FLOCK9]: (f) => flock(9, f), [K.GULL]: gull,
   [K.DEER]: deer, [K.WOLF]: wolf, [K.GOAT]: goat, [K.DUCK]: duck, [K.COW]: cow,
   [K.TOWN1]: townsman(0), [K.TOWN2]: townsman(1), [K.TOWN3]: townsman(2), [K.GUARD]: guard, [K.DOG]: dog, [K.CAT]: cat, [K.CATSIT]: catSit, [K.CHICKEN]: chicken,
-  [K.PIGEON]: pigeon, [K.PIGEONFLY]: pigeonFly, [K.ROWBOAT]: rowboat, [K.MOORED]: moored,
+  [K.PIGEON]: pigeon, [K.PIGEONFLY]: pigeonFly, [K.ROWBOAT]: rowboat, [K.MOORED]: moored, [K.CROW]: crow, [K.CROWFLY]: crowFly,
 };
 
 KINDS.forEach((_, kind) => {

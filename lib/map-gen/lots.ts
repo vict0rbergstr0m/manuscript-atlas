@@ -24,7 +24,7 @@ export type LotsIn = {
   /** The chance that a block on the edge of the ground is left as garden. */
   fade: number;
 };
-export type LotsOut = { buildings: House[]; courtyards: Pt[][]; gardens: Pt[][]; glyphs: Glyph[]; stats: { fronts: number[][] } };
+export type LotsOut = { buildings: House[]; courtyards: Pt[][]; gardens: Pt[][]; glyphs: Glyph[]; /** Grey stones and green weeds on the lots of ruined ground. */ rubble: { stones: Pt[]; weeds: Pt[] }; /** The hedge lines round the gardens and yards of rich quarters. */ hedges: Pt[][]; stats: { fronts: number[][] } };
 
 /** The frontage of a plot by the rank of its street, and its depth. */
 const FRONT = [[3.5, 5.2], [3.7, 5.6], [4, 6.2]] as const;
@@ -103,6 +103,7 @@ const pointAt = (pts: Pt[], s: number): Pt => {
 
 export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
   const S = inp.seed, buildings: House[] = [], courtyards: Pt[][] = [], gardens: Pt[][] = [], glyphs: Glyph[] = [], fronts: number[][] = [[], [], []];
+  const rubble = { stones: [] as Pt[], weeds: [] as Pt[] }, hedges: Pt[][] = [];
   for (const face of faces) {
     const { poly, kinds, key } = face, r = (a: number, b: number) => hash2(key, a * 131 + b, S);
     const here = inp.character?.(polyMid(poly)) ?? { wealth: 1 as const, ruined: false }, rich = here.wealth === 2, poor = here.wealth === 0, ruin = here.ruined;
@@ -110,6 +111,20 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     const wide = rich ? 1.75 : poor ? 0.68 : 1, deep = rich ? 1.3 : poor ? 0.85 : 1;
     const garden = r(1, 1) > 1 - (1 - inp.density) * 0.5 - (rich ? 0.14 : 0) - (ruin ? 0.16 : 0) || (face.outline && r(2, 2) < inp.fade);
     if (garden) gardens.push(poly);
+    // grey stones and green weeds scattered on a lot of ruined ground
+    let speck = 0;
+    const speckle = (area: Pt[], stones: number, weeds: number) => {
+      if (rubble.stones.length > 2400) return;
+      const [x0, y0, x1, y1] = box(area);
+      for (let t = 0, got = 0; t < (stones + weeds) * 4 && got < stones + weeds; t++) {
+        const p: Pt = [x0 + (x1 - x0) * hash2(key, 600 + speck++, S), y0 + (y1 - y0) * hash2(key, 601 + speck++, S)];
+        if (!polyHas(area, p[0], p[1])) continue;
+        (got < stones ? rubble.stones : rubble.weeds).push([f1(p[0]), f1(p[1])]);
+        got++;
+      }
+    };
+    if (garden && ruin) speckle(poly, Math.min(14, Math.ceil(face.area / 60)), Math.min(7, Math.ceil(face.area / 120)));
+    if (garden && rich) { const hedge = insetPoly(poly, poly.map(() => 1.3)); if (hedge && hedge.length > 2) hedges.push(hedge.map(([x, y]): Pt => [f1(x), f1(y)])); }
     let quarter = -1;
     const mix = (p: Pt, k: number) => {
       if (quarter < 0) quarter = inp.tone(p);
@@ -131,16 +146,18 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     const crook = (quad: Pt[], k: number): Pt[] => poor ? quad.map((p, i): Pt => [p[0] + (r(70 + i, k) - 0.5) * 1.1, p[1] + (r(75 + i, k) - 0.5) * 1.1]) : quad;
     const emit = (quad: Pt[], rank: number, ridge: Pt | undefined, shift: number, k: number) => {
       quad = crook(quad, k);
-      if (ruin && r(11, k) < 0.14) return false;
+      if (ruin && r(11, k) < 0.14) { speckle(quad, 5, 2); return false; }
       if (!place(quad)) return false;
-      buildings.push(roofOf(quad, mix(quad.reduce((s, p): Pt => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]), k), ridge, shift));
+      const house = roofOf(quad, mix(quad.reduce((s, p): Pt => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]), k), ridge, shift);
+      buildings.push(house);
+      if (house.tone === SHELL) speckle(quad, 2, 1);
       return true;
     };
     // a small block holds one building, or two or three
     if (face.area < 500) {
       for (const piece of isConvex(poly) ? [poly] : convexPieces(poly)) {
         if (areaOf(piece) < 8) continue;
-        for (const h of whole(piece, key, S, (p) => mix(p, 1))) { if (garden && r(5, 1) < 0.5) continue; if (rich && r(5, 2) < 0.4) continue; if (ruin && r(5, 3) < 0.25) continue; if (inp.free(h.points)) buildings.push(h); }
+        for (const h of whole(piece, key, S, (p) => mix(p, 1))) { if (garden && r(5, 1) < 0.5) continue; if (rich && r(5, 2) < 0.4) continue; if (ruin && r(5, 3) < 0.25) { speckle(h.points, 4, 2); continue; } if (inp.free(h.points)) buildings.push(h); }
       }
       if (garden || rich) glyphs.push(...treesIn(poly, key, S, rich ? 60 : 110));
       continue;
@@ -178,6 +195,12 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
         const a = pointAt(run.pts, Math.max(0, c - 1.6)), b = pointAt(run.pts, Math.min(total, c + 1.6)), l = len(sub(b, a)) || 1;
         return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
       });
+      // in a rich quarter about two houses in five join into an L or a U round a courtyard: side wings the full depth, gable-on, and a shallower wing along the street
+      const roles: number[] = new Array(count).fill(0), groups: { from: number; len: number }[] = [];
+      if (rich && !garden) for (let k = 0; k < count;) {
+        if (r(95 + ri, k) < 0.3 && k + 1 < count) { const len = r(96 + ri, k) < 0.5 && k + 2 < count ? 3 : 2; roles[k] = 1; roles[k + 1] = 2; if (len === 3) roles[k + 2] = 1; groups.push({ from: k, len }); k += len; } else k++;
+      }
+      const wings = new Map<number, { quad: Pt[]; depth: number }>();
       let depthSum = 0, depthN = 0;
       for (let k = 0; k < count; k++) {
         if (count > 2 && k > 0 && k < count - 1 && r(20 + ri, k) < (rich ? 0.25 : 0.035)) continue;
@@ -186,7 +209,7 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
         if (width < 3.2) continue;
         const u: Pt = [chord[0] / width, chord[1] / width], nA = normals[k], nB = normals[k + 1];
         const nm: Pt = [nA[0] + nB[0], nA[1] + nB[1]], nl = len(nm) || 1, nrm: Pt = [nm[0] / nl, nm[1] / nl], M: Pt = [(A[0] + B[0]) / 2 + nrm[0] * 0.05, (A[1] + B[1]) / 2 + nrm[1] * 0.05];
-        const hit = ray(poly, kinds, M, nrm), base = (DEPTH[rank][0] + (DEPTH[rank][1] - DEPTH[rank][0]) * r(40 + ri, k)) * deep;
+        const hit = ray(poly, kinds, M, nrm), base = (DEPTH[rank][0] + (DEPTH[rank][1] - DEPTH[rank][0]) * r(40 + ri, k)) * deep * (roles[k] === 2 ? 0.5 : roles[k] === 1 ? 1.1 : 1);
         let depth = Math.min(base, hit.t * (hit.kind <= 2 ? 0.47 : 0.88)), quad: Pt[] | null = null;
         // a plot that runs out of the block is made shallower until it fits
         for (let t = 0; t < 4 && depth >= 3.8; t++, depth *= 0.82) {
@@ -194,10 +217,24 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
           if (q.slice(2).every((p) => polyHas(poly, p[0], p[1]))) { quad = q; break; }
         }
         if (!quad) continue;
-        const gable = depth / width > 1.25 && r(50 + ri, k) < 0.2;
-        if (emit(quad, rank, gable ? nrm : u, (r(60 + ri, k) - 0.5) * 0.3 * depth, ri * 17 + k)) { depthSum += depth; depthN++; fronts[rank].push(width); }
+        const gable = roles[k] === 1 || (!roles[k] && depth / width > 1.25 && r(50 + ri, k) < 0.2);
+        if (emit(quad, rank, gable ? nrm : u, (r(60 + ri, k) - 0.5) * 0.3 * depth, ri * 17 + k)) { depthSum += depth; depthN++; fronts[rank].push(width); if (roles[k]) wings.set(k, { quad, depth }); }
       }
       depthOfRun[ri] = depthN ? depthSum / depthN : 0;
+      // the courtyard of each mansion whose wings all stood, and now and then a little round tower or dovecote in it
+      for (const { from, len: n3 } of groups) {
+        const front = wings.get(from + 1), side = wings.get(from);
+        if (!front || !side || (n3 === 3 && !wings.get(from + 2))) continue;
+        const q = front.quad, dA = sub(q[3], q[0]), dB = sub(q[2], q[1]), la = len(dA) || 1, extra = Math.max(0, side.depth - front.depth) * 0.9;
+        const yard: Pt[] = [q[3], q[2], [q[2][0] + (dB[0] / la) * extra, q[2][1] + (dB[1] / la) * extra], [q[3][0] + (dA[0] / la) * extra, q[3][1] + (dA[1] / la) * extra]];
+        if (extra < 2 || !yard.every((p) => polyHas(poly, p[0], p[1])) || !inp.free(yard)) continue;
+        courtyards.push(yard.map(([x, y]): Pt => [f1(x), f1(y)]));
+        if (r(97 + ri, from) < 0.35) {
+          const c: Pt = [(yard[0][0] + yard[1][0] + yard[2][0] + yard[3][0]) / 4, (yard[0][1] + yard[1][1] + yard[2][1] + yard[3][1]) / 4];
+          const tower = Array.from({ length: 8 }, (_, i): Pt => [c[0] + Math.cos((i / 8) * Math.PI * 2) * 1.5, c[1] + Math.sin((i / 8) * Math.PI * 2) * 1.5]);
+          if (place(tower)) buildings.push(roofOf(tower, 1, undefined, 0));
+        }
+      }
     });
     if (garden) { glyphs.push(...treesIn(poly, key, S, 90)); continue; }
     // the yard: what is left behind the fronts
@@ -205,7 +242,7 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     runs.forEach((run, ri) => { for (const e of run.edges) pull[e] = run.kind <= 2 ? (depthOfRun[ri] || 0) + 0.5 : 0.6; });
     const yard = insetPoly(poly, pull) ?? insetPoly(poly, pull.map((d) => d * 0.7));
     if (!yard || areaOf(yard) < 24) continue;
-    if (inp.free(yard)) courtyards.push(yard.map(([x, y]): Pt => [f1(x), f1(y)]));
+    if (inp.free(yard)) { courtyards.push(yard.map(([x, y]): Pt => [f1(x), f1(y)])); if (rich) hedges.push(yard.map(([x, y]): Pt => [f1(x), f1(y)])); }
     glyphs.push(...treesIn(yard, key, S, rich ? 70 : poor ? 260 : 150));
     // a back row of sheds, workshops and small houses along the yard's edges, facing into it
     // (and again further in, while the yard is big enough)
@@ -225,14 +262,15 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
           if (r(83 + e + pass * 40, k) < (rich ? 0.5 : poor ? 0.05 : 0.12)) { t += w + 1; continue; }
           const quad: Pt[] = [[P[0] + u[0] * t + nrm[0] * 0.3, P[1] + u[1] * t + nrm[1] * 0.3], [P[0] + u[0] * (t + w) + nrm[0] * 0.3, P[1] + u[1] * (t + w) + nrm[1] * 0.3], [P[0] + u[0] * (t + w) + nrm[0] * d, P[1] + u[1] * (t + w) + nrm[1] * d], [P[0] + u[0] * t + nrm[0] * d, P[1] + u[1] * t + nrm[1] * d]];
           const sq = crook(quad, 500 + e * 13 + k);
-          if (!(ruin && r(12, e * 13 + k) < 0.3) && sq.every((p) => polyHas(yd, p[0], p[1])) && place(sq)) buildings.push(roofOf(sq, mix(sq[0], 500 + e * 13 + k), u, 0));
+          if (ruin && r(12, e * 13 + k) < 0.3) speckle(sq, 3, 1);
+          else if ( sq.every((p) => polyHas(yd, p[0], p[1])) && place(sq)) buildings.push(roofOf(sq, mix(sq[0], 500 + e * 13 + k), u, 0));
           t += w + 0.4 + r(84 + e + pass * 40, k) * 0.9;
         }
       }
       ring = insetPoly(yd, yd.map(() => 7.2));
     }
   }
-  return { buildings, courtyards, gardens, glyphs, stats: { fronts } };
+  return { buildings, courtyards, gardens, glyphs, rubble, hedges, stats: { fronts } };
 }
 
 /** Trees scattered in a yard: one to every `per` px² or so, kept off its edges. */

@@ -20,6 +20,8 @@ export const K = {
   FLOCK5: 11, FLOCK7: 12, FLOCK9: 13, GULL: 14, DEER: 15, WOLF: 16, GOAT: 17, DUCK: 18, COW: 19,
   // The city sheet's own: townsfolk in three cloaks, a guard, a dog, a cat (walking and sitting), a hen, a pigeon (on the ground and in the air), a rowing boat and a moored one.
   TOWN1: 20, TOWN2: 21, TOWN3: 22, GUARD: 23, DOG: 24, CAT: 25, CATSIT: 26, CHICKEN: 27, PIGEON: 28, PIGEONFLY: 29, ROWBOAT: 30, MOORED: 31,
+  // A crow (on the ground and in the air): what lives in ruins.
+  CROW: 32, CROWFLY: 33,
 } as const;
 export type Kind = (typeof K)[keyof typeof K];
 
@@ -51,6 +53,7 @@ export const KINDS: readonly KindInfo[] = [
   { name: "dog", full: 1.2, gait: 3.2 }, { name: "cat", full: 1.3, gait: 2 }, { name: "catsit", full: 1.3, gait: 0.3 }, { name: "chicken", full: 1.4, gait: 2.4 },
   { name: "pigeon", full: 1.3, gait: 1.3, flies: K.PIGEONFLY }, { name: "pigeonfly", full: 1.3, gait: 5, air: true, turns: true },
   { name: "rowboat", full: 0.9, gait: 1.1, tilts: true }, { name: "moored", full: 0.9, gait: 0, tilts: true },
+  { name: "crow", full: 1.3, gait: 1.5, flies: K.CROWFLY }, { name: "crowfly", full: 1.3, gait: 6, air: true, turns: true },
 ];
 
 /** How a creature moves. */

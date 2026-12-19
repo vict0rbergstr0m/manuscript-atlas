@@ -691,8 +691,16 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       }
     }
   }
+  // what each district is like, from itself, else the nearest district round it that says, else the city
+  const kindOf = (id: string) => {
+    let wealth: string | undefined, ruined: boolean | undefined;
+    for (const at of [id, ...lay.tree.ancestors(id)]) { const q = lay.tree.byId.get(at); wealth ??= q?.quarter; ruined ??= q?.ruined; }
+    wealth ??= design.quarter; ruined ??= design.ruined;
+    return { wealth: (wealth === "rich" ? 2 : wealth === "poor" ? 0 : 1) as 0 | 1 | 2, ruined: !!ruined };
+  };
   // a walled district closes a wall round its ground and the ground of the districts inside it
-  const innerWalls: CityMap["innerWalls"] = [];
+  const innerWalls: CityMap["innerWalls"] = [], wallRubble: [Pt, boolean][] = [];
+  const along = (pts: Pt[], s_: number): Pt => { for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (s_ <= l || i === pts.length - 1) { const t = l ? Math.min(1, s_ / l) : 0; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; } s_ -= l; } return pts[0]; };
   dseeds.forEach((d, k) => {
     if (!d.p?.walled) return;
     const ok = (p: Pt) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p)));
@@ -701,7 +709,24 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     const lines: WallLine[] = shaped.has(k) ? shapedWall(shaped.get(k)!, ok, wall) : districtWall(m, cellsWhere(n, (i) => family.has(region_[i])), inside, ok, wall, [...family].flatMap((j) => keep[j]));
     // a landmark on the wall breaks it where its footprint stands
     const breaks = pins.flatMap((kid) => plans.filter((q) => q.id === kid.id && q.kind !== "gate").map((q) => q.area));
-    for (const { points, closed } of breaks.length ? lines.flatMap((line) => breakWall(line, breaks)) : lines) {
+    // a ruined wall has fallen in one to three places: those stretches are dropped, and stones lie where the ends were
+    const gaps: Pt[][] = [];
+    if (kindOf(d.p.id).ruined) {
+      const total = lines.reduce((sum, line) => sum + lengthOf(line.closed ? [...line.points, line.points[0]] : line.points), 0), count = 1 + Math.floor(hash2(idNum(d.p.id), 31, S) * 3);
+      for (let g = 0; g < count && total > 40; g++) {
+        let at = ((g + 0.25 + 0.5 * hash2(idNum(d.p.id), 32 + g, S)) / count) * total;
+        for (const line of lines) {
+          const pts = line.closed ? [...line.points, line.points[0]] : line.points, len = lengthOf(pts);
+          if (at > len) { at -= len; continue; }
+          const c = along(pts, at), half = 6 + 5 * hash2(idNum(d.p.id), 36 + g, S);
+          gaps.push([[c[0] - half, c[1] - half], [c[0] + half, c[1] - half], [c[0] + half, c[1] + half], [c[0] - half, c[1] + half]]);
+          for (let k = 0; k < 7; k++) wallRubble.push([round1([c[0] + (hash2(g * 9 + k, 41, S) - 0.5) * half * 2.6, c[1] + (hash2(g * 9 + k, 42, S) - 0.5) * half * 2.6]), k % 3 === 2]);
+          break;
+        }
+      }
+    }
+    const cut = [...breaks, ...gaps];
+    for (const { points, closed } of cut.length ? lines.flatMap((line) => breakWall(line, cut)) : lines) {
       const doors = wallGates(points, closed, streets), reachesWall = (p: Pt) => nearestOnOutline(points, p[0], p[1]).d < 8;
       // every other place on the wall stands in a bastion, a tower on the line at its spot
       const bastions = pins.filter((kid) => !plans.some((q) => q.id === kid.id) && reachesWall(spotOf(kid.id))).map((kid) => round1(spotOf(kid.id)));
@@ -817,6 +842,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     mains, plaza: plazaPoly, forecourts, ...(marketGround ? { marketZone: marketGround } : {}), gateSquares,
     pattern: design.streets, lines: design.streets === "radial" ? ringLines : gridLines, core: (p) => core(p, del.find(p[0], p[1])),
     density: built,
+    // poor quarters are cut by lanes into smaller blocks
+    split: (p) => { const k = region_[del.find(p[0], p[1])], id = k >= 0 ? dseeds[k]?.p?.id : undefined, wealth = id ? kindOf(id).wealth : design.quarter === "poor" ? 0 : design.quarter === "rich" ? 2 : 1; return wealth === 0 ? 0.7 : 1; },
   });
   const blocks: Pt[][] = net.faces.map((f) => f.poly);
 
@@ -1043,17 +1070,11 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const districtAreas: CityMap["districts"] = areas.map(({ d, rings }, a) => ({
     id: d.p!.id, rings, inner: rings.map((ring) => inset(ring, d.p!.walled ? 9 : 3)), tint: tinted[a],
     ...(d.p!.tint ? {} : { auto: true as const }), ...(d.p!.walled ? { walled: true as const } : {}),
+    quarter: ((["poor", "common", "rich"] as const)[kindOf(d.p!.id).wealth]), ...(kindOf(d.p!.id).ruined ? { ruined: true as const } : {}),
   })).sort((x, y) => lay.tree.ancestors(x.id).length - lay.tree.ancestors(y.id).length);
 
   // the houses of every block; each quarter has its own roofs (the deepest district a block stands in, else the ground's own patches)
   const buildings: House[] = [], courtyards: Pt[][] = [];
-  // what each district is like, from itself, else the nearest district round it that says, else the city
-  const kindOf = (id: string) => {
-    let wealth: string | undefined, ruined: boolean | undefined;
-    for (const at of [id, ...lay.tree.ancestors(id)]) { const q = lay.tree.byId.get(at); wealth ??= q?.quarter; ruined ??= q?.ruined; }
-    wealth ??= design.quarter; ruined ??= design.ruined;
-    return { wealth: (wealth === "rich" ? 2 : wealth === "poor" ? 0 : 1) as 0 | 1 | 2, ruined: !!ruined };
-  };
   const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, ...kindOf(id), rings: rings.map((ring) => region(ring)) }));
   const characterAt = (p: Pt) => {
     for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return { wealth: quarters[q].wealth, ruined: quarters[q].ruined };
@@ -1112,6 +1133,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   courtyards.push(...lots.courtyards);
   const gardens = [...lots.gardens, ...gardens_extra];
   gl.push(...lots.glyphs);
+  const rubble = { stones: [...lots.rubble.stones, ...wallRubble.filter(([, weed]) => !weed).map(([p]) => p)], weeds: [...lots.rubble.weeds, ...wallRubble.filter(([, weed]) => weed).map(([p]) => p)] };
   gl.sort((a, b) => a.y - b.y);
 
   const nearWet = finder(m);
@@ -1142,6 +1164,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
       ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
-    gardens, blocks, streets: net.streets, squares, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, streets: net.streets, squares, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, ...(design.quarter !== "common" || design.ruined ? { character: { quarter: design.quarter, ruined: design.ruined } } : {}), ...(rubble.stones.length || rubble.weeds.length ? { rubble } : {}), ...(lots.hedges.length ? { hedges: lots.hedges } : {}), glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

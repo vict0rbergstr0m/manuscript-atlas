@@ -178,6 +178,18 @@ export function cityLife(city: CityMap, seed = 0): Life {
   /** Open water round (x, y), not only at it: no boat sits on the shore. */
   const openWater = (x: number, y: number, r = 3) => wet(x, y) && wet(x + r, y) && wet(x - r, y) && wet(x, y + r) && wet(x, y - r);
   const free = (x: number, y: number) => x > E && y > E && x < W - E && y < H - E;
+  // what the quarter at a point is like: the deepest district round it, else the city's own
+  const base = { quarter: city.character?.quarter ?? "common", ruined: !!city.character?.ruined };
+  const kinds = city.districts.filter((d) => d.quarter !== undefined);
+  const charAt = (x: number, y: number) => {
+    for (let i = kinds.length - 1; i >= 0; i--) {
+      let odd = false;
+      for (const ring of kinds[i].rings) if (inside(ring, x, y)) odd = !odd;
+      if (odd) return { quarter: kinds[i].quarter!, ruined: !!kinds[i].ruined };
+    }
+    return base;
+  };
+  const charOf = (line: readonly Pt[]) => { const p = line[Math.floor(line.length / 2)]; return charAt(p[0], p[1]); };
   /** The parts of a line that keep `pad` clear of every house, as runs of at least `min` long: a street's drawn curve is not quite its points, so where it brushes a house nobody walks. */
   const clearRuns = (line: readonly Pt[], pad: number, min: number): Pt[][] => {
     const out: Pt[][] = [];
@@ -221,12 +233,14 @@ export function cityLife(city: CityMap, seed = 0): Life {
   const WALKERS = Math.round(46 * size), CARTS = Math.round(10 * size), RIDERS = Math.round(4 * size);
   runs.forEach((run, k) => {
     const length = lengthOf(run), r = stream(100 + k, Math.round(run[0][0]));
+    const here = charOf(run), rich = here.quarter === "rich";
+    if (here.ruined) return;
     const path = b.path(run);
     if (path < 0) return;
-    const per = (length / 100) * size, people = Math.max(length >= 36 ? 1 : 0, whole(per * 2.3, r));
+    const per = (length / 100) * size, people = Math.max(length >= 36 ? 1 : 0, whole(per * (rich ? 3.2 : 2.3), r));
     for (let n = 0; n < people && walkers < WALKERS; n++, walkers++) { const speed = 2.3 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.3, size: sizeOf(r) }); }
     for (let n = whole(per * 0.5, r); n > 0 && carts < CARTS; n--, carts++) { const speed = 3.3 * (0.85 + r() * 0.3); b.walker(K.CART, path, speed, cycles(length, speed, r), { side: 1.7, size: sizeOf(r) }); }
-    for (let n = whole(per * 0.2, r); n > 0 && riders < RIDERS; n--, riders++) { const speed = 5.2 * (0.85 + r() * 0.3); b.walker(K.RIDER, path, speed, cycles(length, speed, r), { side: 1.8, size: sizeOf(r) }); }
+    for (let n = whole(per * (rich ? 0.55 : 0.2), r); n > 0 && riders < RIDERS + (rich ? 2 : 0); n--, riders++) { const speed = 5.2 * (0.85 + r() * 0.3); b.walker(K.RIDER, path, speed, cycles(length, speed, r), { side: 1.8, size: sizeOf(r) }); }
   });
   // The side streets are walked by a few each, in both directions.
   const sideRuns: Pt[][] = [], laneRuns: Pt[][] = [];
@@ -235,16 +249,18 @@ export function cityLife(city: CityMap, seed = 0): Life {
     for (const cut of clipRuns(street.points, E, E, W - E, H - E)) for (const run of clearRuns(cut, 1.5, street.rank === 1 ? 26 : 20)) (street.rank === 1 ? sideRuns : laneRuns).push(run);
   });
   sideRuns.forEach((run, k) => {
-    const r = stream(200 + k), length = lengthOf(run), path = b.path(run);
+    const r = stream(200 + k), length = lengthOf(run), here = charOf(run);
+    if (here.ruined) return;
+    const path = b.path(run);
     if (path < 0 || walkers >= WALKERS + 26 * size) return;
-    for (let n = Math.max(r() < 0.55 ? 1 : 0, whole((length / 100) * size * 0.9, r)); n > 0; n--, walkers++) { const speed = 2.1 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.2, size: sizeOf(r) }); }
+    for (let n = Math.max(r() < 0.55 ? 1 : 0, whole((length / 100) * size * (here.quarter === "rich" ? 1.5 : 0.9), r)); n > 0; n--, walkers++) { const speed = 2.1 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.2, size: sizeOf(r) }); }
   });
 
   // ---------------------------------------------------------------- the lanes between the blocks
   // A few of the narrow lanes have someone in them.
   const lanes: Pt[][] = [];
   {
-    const want = clamp(Math.round(nb / 48), 0, 38), order = laneRuns.map((_, i) => i).sort((a, c) => hash2(a, 3, seed + 5) - hash2(c, 3, seed + 5));
+    const want = clamp(Math.round(nb / 48), 0, 38), order = laneRuns.map((_, i) => i).filter((i) => !charOf(laneRuns[i]).ruined).sort((a, c) => hash2(a, 3, seed + 5) - hash2(c, 3, seed + 5));
     for (const li of order) { if (lanes.length >= want) break; lanes.push(laneRuns[li]); }
     lanes.forEach((run, k) => {
       const r = stream(400 + k), length = lengthOf(run), path = b.path(run);
@@ -255,10 +271,10 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- dogs and cats
   {
-    const stretches = [...lanes, ...runs.filter((run) => lengthOf(run) >= 40)];
-    const slice = (r: () => number, min: number, max: number) => {
-      if (!stretches.length) return { path: -1, length: 0 };
-      const line = stretches[Math.floor(r() * stretches.length)], length = lengthOf(line), span = Math.min(length, min + r() * (max - min));
+    const stretches = [...lanes, ...runs.filter((run) => lengthOf(run) >= 40)].filter((run) => !charOf(run).ruined), poorStretches = stretches.filter((run) => charOf(run).quarter === "poor");
+    const slice = (r: () => number, min: number, max: number, pool = stretches) => {
+      if (!pool.length) return { path: -1, length: 0 };
+      const line = pool[Math.floor(r() * pool.length)], length = lengthOf(line), span = Math.min(length, min + r() * (max - min));
       if (span < 10) return { path: -1, length: 0 };
       const from = r() * (length - span);
       return { path: b.path(sliceOf(line, from, from + span)), length: span };
@@ -266,6 +282,13 @@ export function cityLife(city: CityMap, seed = 0): Life {
     const dogs = nb > 120 ? Math.round(nb / 170) : 0;
     for (let k = 0; k < dogs; k++) {
       const r = stream(500 + k), { path, length } = slice(r, 28, 68);
+      if (path < 0) continue;
+      const speed = 6.4 + r() * 2.2;
+      b.pacer(K.DOG, path, speed, r() * 2 * (length + 10 * speed), 5 + r() * 9, { size: 0.95 + r() * 0.15 });
+    }
+    // a poor quarter has more dogs
+    for (let k = 0, extra = Math.min(8, Math.round(poorStretches.length / 3)); k < extra; k++) {
+      const r = stream(520 + k), { path, length } = slice(r, 24, 60, poorStretches);
       if (path < 0) continue;
       const speed = 6.4 + r() * 2.2;
       b.pacer(K.DOG, path, speed, r() * 2 * (length + 10 * speed), 5 + r() * 9, { size: 0.95 + r() * 0.15 });
@@ -295,10 +318,12 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- hens in the yards
   {
-    const yards = [...city.courtyards, ...city.gardens].map((poly, i) => ({ poly, i, area: areaOf(poly) })).filter((y) => y.area > 36 && free(...centreOf(y.poly))).sort((a, c) => hash2(a.i, 7, seed + 9) - hash2(c.i, 7, seed + 9));
-    const farms = Math.min(yards.length, clamp(Math.round((city.courtyards.length + city.gardens.length) / 14), 1, 8));
+    const tagged = [...city.courtyards, ...city.gardens].map((poly, i) => ({ poly, i, area: areaOf(poly), here: charAt(...centreOf(poly)) }));
+    const yards = tagged.filter((y) => y.area > 36 && !y.here.ruined && free(...centreOf(y.poly))).sort((a, c) => hash2(a.i, 7, seed + 9) - 0.5 * +(a.here.quarter === "poor") - (hash2(c.i, 7, seed + 9) - 0.5 * +(c.here.quarter === "poor")));
+    const poorYards = yards.filter((y) => y.here.quarter === "poor").length;
+    const farms = Math.min(yards.length, clamp(Math.round((city.courtyards.length + city.gardens.length) / 14), 1, 8) + Math.min(8, Math.round(poorYards / 4)));
     for (let f = 0; f < farms; f++) {
-      const { poly, i } = yards[f], r = stream(800 + i), c = centreOf(poly), hens = 2 + Math.floor(r() * 3);
+      const { poly, i, here } = yards[f], r = stream(800 + i), c = centreOf(poly), hens = 2 + Math.floor(r() * 3) + (here.quarter === "poor" ? 2 : 0);
       for (let k = 0; k < hens; k++) {
         let at: Pt = c;
         for (let tries = 0; tries < 12; tries++) { const x = c[0] + (r() - 0.5) * 7, y = c[1] + (r() - 0.5) * 7; if (inside(poly, x, y) && edgeDist(poly, x, y) > 1.2) { at = [x, y]; break; } }
@@ -311,6 +336,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
   const squares: { at: Pt; room: number; poly?: Pt[] }[] = [];
   city.landmarks.forEach((lm, li) => {
     const r = stream(900 + li, idNum(lm.id)), heading = (lm.angle * Math.PI) / 180, out: Pt = [Math.cos(heading), Math.sin(heading)], side: Pt = [-out[1], out[0]];
+    if (charAt(lm.x, lm.y).ruined) return;
     const ground = lm.ground[0], middle: Pt = ground && ground.length > 2 ? centreOf(ground) : [lm.x, lm.y];
     /** A spot in the ground, away from stalls and wells, near `want` if given. */
     const spot = (keep: number, tries = 40): Pt | undefined => {
@@ -368,7 +394,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- figures standing on the parvis of a temple and the forecourt of a castle
   city.squares.forEach((sq, si) => {
-    if (sq.kind !== "forecourt" || sq.points.length < 3) return;
+    if (sq.kind !== "forecourt" || sq.points.length < 3 || charAt(...centreOf(sq.points)).ruined) return;
     const r = stream(960 + si), [x0, y0, x1, y1] = boxOf(sq.points), want = 2 + Math.floor(r() * 3);
     for (let k = 0, t = 0; k < want && t < 60; t++) {
       const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
@@ -380,7 +406,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- pigeons: a flock in each square settles, rises together and settles again
   {
-    const spots = squares.slice(0, 3);
+    const spots = squares.filter((q) => !charAt(q.at[0], q.at[1]).ruined).slice(0, 3);
     if (!spots.length && city.courtyards.length) {
       const big = city.courtyards.map((poly) => ({ poly, area: areaOf(poly) })).sort((a, c) => c.area - a.area)[0];
       if (big.area > 80) spots.push({ at: centreOf(big.poly), room: 20, poly: big.poly });
@@ -395,11 +421,42 @@ export function cityLife(city: CityMap, seed = 0): Life {
     });
   }
 
+  // ---------------------------------------------------------------- ruins: crows hop in the empty yards and squares, and a cat sits among the stones
+  {
+    const spots: { at: Pt; room: number; poly: Pt[] }[] = [];
+    for (const poly of [...city.courtyards, ...city.gardens, ...city.squares.map((q) => q.points)]) {
+      if (poly.length < 3 || areaOf(poly) < 40) continue;
+      const c = centreOf(poly);
+      if (free(c[0], c[1]) && charAt(c[0], c[1]).ruined) spots.push({ at: c, room: Math.sqrt(areaOf(poly)), poly: poly as Pt[] });
+    }
+    if (!spots.length) for (const d of city.districts) if (d.ruined) for (const ring of d.rings) { const c = centreOf(ring); if (free(c[0], c[1])) spots.push({ at: c, room: 14, poly: ring }); }
+    if (!spots.length && base.ruined) spots.push({ at: [W / 2, H / 2], room: 14, poly: [[W / 2 - 8, H / 2 - 8], [W / 2 + 8, H / 2 - 8], [W / 2 + 8, H / 2 + 8], [W / 2 - 8, H / 2 + 8]] });
+    spots.sort((a, c) => hash2(a.at[0], a.at[1], seed + 17) - hash2(c.at[0], c.at[1], seed + 17));
+    spots.slice(0, clamp(Math.round(spots.length / 3), 1, 5)).forEach((sq, k) => {
+      const r = stream(1050 + k, Math.round(sq.at[0])), n = 3 + Math.floor(r() * 3), period = 30 + r() * 24, flight = 7 + r() * 3, start = r() * period;
+      for (let p = 0; p < n; p++) {
+        let at: Pt = sq.at;
+        for (let tries = 0; tries < 12; tries++) { const x = sq.at[0] + (r() - 0.5) * Math.min(12, sq.room * 0.6), y = sq.at[1] + (r() - 0.5) * Math.min(9, sq.room * 0.5); if (inside(sq.poly, x, y) && free(x, y)) { at = [x, y]; break; } }
+        b.hopper(K.CROW, at, 12 + r() * 8, 7 + r() * 5, period, flight, start + (r() - 0.5) * 1.6, r() * Math.PI * 2, 0.9 + r() * 0.2);
+      }
+      if (r() < 0.8) b.bobber(K.CATSIT, [sq.at[0] + (r() - 0.5) * 6, sq.at[1] + (r() - 0.5) * 6], 0, 0, 0.5, r() * 6.28, r() * Math.PI * 2, 0.95 + r() * 0.1);
+    });
+  }
+  // rich quarters have a few more people strolling their gardens and courtyards
+  {
+    const yards = [...city.courtyards, ...city.gardens].filter((poly) => poly.length > 2 && areaOf(poly) > 60).map((poly) => ({ poly, c: centreOf(poly) })).filter(({ c }) => free(c[0], c[1]) && charAt(c[0], c[1]).quarter === "rich" && !charAt(c[0], c[1]).ruined);
+    yards.sort((a, c) => hash2(a.c[0], a.c[1], seed + 23) - hash2(c.c[0], c.c[1], seed + 23));
+    yards.slice(0, clamp(Math.round(yards.length / 6), 0, 8)).forEach(({ poly, c }, k) => {
+      const r = stream(1070 + k, Math.round(c[0])), room = Math.min(4, Math.sqrt(areaOf(poly)) * 0.2);
+      b.wanderer(town(r), c, room, room * 0.7, 0.14 + r() * 0.08, r() * 6.28, sizeOf(r));
+    });
+  }
+
   // The town's own market square, where no market was laid by hand, has its crowd too: among the stalls, never in them or the hall.
   const openOf = (sq: CityMap["squares"][number], x: number, y: number, keep: number) =>
     !(sq.stalls ?? []).some((q) => inside(q, x, y) || edgeDist(q, x, y) < keep) && !(sq.hall && (inside(sq.hall, x, y) || edgeDist(sq.hall, x, y) < keep)) && !(sq.centre && Math.hypot(sq.centre.x - x, sq.centre.y - y) < sq.centre.r + keep);
   city.squares.forEach((sq, si) => {
-    if (sq.kind !== "market" || sq.points.length < 3 || squares.some(({ at }) => inside(sq.points, at[0], at[1]))) return;
+    if (sq.kind !== "market" || sq.points.length < 3 || squares.some(({ at }) => inside(sq.points, at[0], at[1])) || charAt(...centreOf(sq.points)).ruined) return;
     const r = stream(950 + si), middle = centreOf(sq.points), [x0, y0, x1, y1] = boxOf(sq.points);
     squares.push({ at: middle, room: Math.max(x1 - x0, y1 - y0) / 2, poly: sq.points });
     const crowd = clamp(Math.round(6 + (x1 - x0) * 0.1 + r() * 5), 8, 16);
@@ -414,6 +471,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
   // ---------------------------------------------------------------- the guards of the gates and the wall
   if (city.walled && city.plan?.wall !== "palisade") {
     city.gates.slice(0, 6).forEach((g, k) => {
+      if (charAt(g.x, g.y).ruined) return;
       const r = stream(1100 + k), a = (g.angle * Math.PI) / 180, u: Pt = [Math.cos(a), Math.sin(a)], v: Pt = [-u[1], u[0]];
       for (const d of [13, 17, 22]) {
         const base: Pt = [g.x - u[0] * d, g.y - u[1] * d], beats = [[1.2, 3.8], [-3.8, -1.2]].map(([s0, s1]): [Pt, Pt] => [[base[0] + v[0] * s0, base[1] + v[1] * s0], [base[0] + v[0] * s1, base[1] + v[1] * s1]]);
@@ -427,7 +485,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
       const sentries = clamp(Math.round(nb / 260), 2, 6), r = stream(1200);
       for (let k = 0; k < sentries; k++) {
         const from = ((k + 0.2 + r() * 0.6) / sentries) * perimeter, loop = [...ring, ...ring, ring[0]], stretch = sliceOf(loop, from, from + 24 + r() * 14);
-        if (stretch.length < 2 || !stretch.every(([x, y]) => free(x, y))) continue;
+        if (stretch.length < 2 || !stretch.every(([x, y]) => free(x, y)) || charOf(stretch).ruined) continue;
         const path = b.path(stretch);
         if (path >= 0) b.pacer(K.GUARD, path, 1.2 + r() * 0.3, r() * 80, 7 + r() * 8);
       }

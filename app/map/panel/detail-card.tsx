@@ -109,7 +109,8 @@ function RoadControls({ autoRoads, wall, wallShape, character, tint, onWall, cro
       )}
       {wallShape && <WallShapeControl value={wallShape.value} disabled={disabled} onSave={wallShape.onChange} />}
       {tint && <TintControl value={tint.value} disabled={disabled} onSave={tint.onChange} />}
-      {character && <QuarterControl value={character.quarter} ruined={character.ruined} inherited={character.inherited} disabled={disabled} onSave={character.onChange} />}
+      {character && disabled && <p className="map-road-control">{character.quarter ?? character.inherited.quarter} quarter{(character.ruined ?? character.inherited.ruined) ? ", in ruins" : ""}{character.quarter === undefined ? " (as the city)" : ""}.</p>}
+      {character && !disabled && <QuarterControl value={character.quarter} ruined={character.ruined} inherited={character.inherited} disabled={disabled} onSave={character.onChange} />}
       {onWall && (
         <div className="map-road-control">
           <label><input type="checkbox" checked={onWall.checked} disabled={disabled} onChange={(event) => onWall.onChange(event.currentTarget.checked)} />On the wall</label>

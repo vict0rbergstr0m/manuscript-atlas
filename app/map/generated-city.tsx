@@ -56,6 +56,12 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
     return { rank, width: own[0]?.width ?? 6, d: own.map(({ points }) => curve.open(points)).join("") };
   }), [city.streets]);
   const squares = useMemo(() => polys(city.squares.map(({ points }) => points)), [city.squares]);
+  const mud = useMemo(() => city.districts.filter(({ quarter }) => quarter === "poor").map(({ rings }) => polys(rings)).join(""), [city.districts]);
+  const specks = useMemo(() => ({
+    stones: (city.rubble?.stones ?? []).map(([x, y], i) => shapes.disc({ x: 0, y: 0 }, x, y, i % 3 ? 0.55 : 0.8)).join(""),
+    weeds: (city.rubble?.weeds ?? []).map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 0.5)).join(""),
+    hedges: polys(city.hedges ?? []),
+  }), [city.rubble, city.hedges]);
   const ground = [city.wall, ...city.holes].map((loop) => curve.closed(loop)).join("");
   return (
     <>
@@ -67,7 +73,9 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
       {!city.water && <CityRivers shore={city.shore} />}
       {roadD.map((d, index) => <g key={index}><path className="st-edge" strokeWidth="8.6" d={d} /><path className="st st-road" strokeWidth="7" d={d} /></g>)}
       <Merged className="pier" d={city.piers.map(({ x, y, angle, scale }) => shapes.box({ x, y, angle }, 0, -3, 30 * (scale ?? 1), 6)).join("")} />
-      <path className="ground" fillRule="evenodd" d={ground} />
+      <path className="ground" data-quarter={city.character?.quarter} fillRule="evenodd" d={ground} />
+      {/* poor quarters stand on muddy ground */}
+      <Merged className="dmud" fillRule="evenodd" d={mud} />
       {/* water the author chose runs over the ground, through the walls */}
       {city.water && <CityRivers shore={city.shore} />}
       <Merged className="wquay-band" d={city.water?.quays.map((points) => curve.open(points)).join("") ?? ""} />
@@ -81,6 +89,9 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
       <SquareFurniture squares={city.squares} />
       <path className="garden" d={polys(city.gardens)} />
       <Roofs buildings={city.buildings} courtyards={city.courtyards} />
+      <Merged className="city-hedge" d={specks.hedges} />
+      <Merged className="rubble-stone" d={specks.stones} />
+      <Merged className="rubble-weed" d={specks.weeds} />
       {borders && city.districts.map(({ id, inner, tint, walled }) => <path key={id} className="dline" data-walled={walled} stroke={tintColors[tint].line} d={polys(inner)} />)}
       <Merged className="pier" d={city.bridges.filter(({ scale }) => scale === undefined).map((bridge) => shapes.box(bridge, -12, -7, 24, 14)).join("")} />
       {/* an inked deck with a parapet along each side and a post at every corner */}
