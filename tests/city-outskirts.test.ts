@@ -94,16 +94,19 @@ describe("the fields outside the walls", () => {
     }
   });
 
-  it("run in groups of long narrow strips out from the roads, with larger fields further out", () => {
+  it("tile the land: strips along the suburb roads, striped patches, meadows and copses round them", () => {
     const [, c] = cities[1];
-    const strips = c.fields.filter(({ far }) => !far), far = c.fields.filter(({ far }) => far);
-    expect(strips.length).toBeGreaterThanOrEqual(8);
     const sides = (points: Pt[]) => [Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]), Math.hypot(points[2][0] - points[1][0], points[2][1] - points[1][1])].sort((a, b) => a - b);
-    for (const { points } of strips) { const [short, long] = sides(points); expect(short).toBeLessThan(6.5); expect(long).toBeGreaterThan(short * 4); }
-    // the strips of a group alternate in tone
-    expect(new Set(strips.map(({ tone }) => tone)).size).toBeGreaterThanOrEqual(3);
-    const mean = (list: typeof far, f: (s: number[]) => number) => list.reduce((sum, { points }) => sum + f(sides(points)), 0) / (list.length || 1);
-    if (far.length) expect(mean(far, ([a]) => a)).toBeGreaterThan(mean(strips, ([a]) => a) * 2);
+    // the long narrow strips of the road-side groups
+    const strips = c.fields.filter(({ points, far, meadow }) => !far && !meadow && points.length === 4 && sides(points)[0] < 6.5 && sides(points)[1] > sides(points)[0] * 4);
+    expect(strips.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(c.fields.map(({ tone }) => tone)).size).toBeGreaterThanOrEqual(3);
+    // patches 20 to 50 px across that tile the ground between, with meadows among them and the rim paler
+    const patches = c.fields.filter(({ points, far, meadow }) => !far && !meadow && points.length === 4 && sides(points)[0] >= 12);
+    expect(patches.length).toBeGreaterThanOrEqual(30);
+    expect(c.fields.some(({ meadow, far }) => meadow && far)).toBe(true);
+    expect(c.outskirts.copses.length).toBeGreaterThan(0);
+    expect(c.fields.some(({ fade }) => fade === 2)).toBe(true);
     // a hedgerow bounds each group, all of it in one list of lines
     expect(c.outskirts.hedges.length).toBeGreaterThan(0);
   });
@@ -171,17 +174,35 @@ describe("the outskirts maker", () => {
       }));
       expect([...quarter].sort(), `${kind} ${roads.length}`).toEqual([0, 1, 2, 3]);
       // the belt reaches out no further than it should, and far fields lie beyond it
-      for (const f of out.fields.filter((f) => !f.far)) expect(toWall(middle(f.points))).toBeLessThan(kind === "city" ? 270 : 210);
+      for (const f of out.fields.filter((f) => !f.far)) expect(toWall(middle(f.points))).toBeLessThan(kind === "city" ? 350 : 270);
       expect(out.fields.some((f) => f.far)).toBe(true);
-      // the groups are strips, and copses stand between them
       expect(out.fields.filter((f) => !f.far).length).toBeGreaterThan(40);
+    }
+  });
+
+  it("tiles the ring of land round the walls: at least 70% of the open ground out to the reach is under field", () => {
+    for (const kind of ["city", "town"] as const) {
+      const out = buildOutskirts(flat(kind, { roads: [] }));
+      const reach = kind === "city" ? 220 : 160, inside = (p: Pt, poly: Pt[]) => {
+        let c = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if ((poly[i][1] > p[1]) !== (poly[j][1] > p[1]) && p[0] < ((poly[j][0] - poly[i][0]) * (p[1] - poly[i][1])) / (poly[j][1] - poly[i][1]) + poly[i][0]) c = !c;
+        return c;
+      };
+      let open = 0, covered = 0;
+      for (let x = 20; x < 1000; x += 8) for (let y = 20; y < 700; y += 8) {
+        const w = toWall([x, y]);
+        if (w < 20 || w > reach) continue;
+        open++;
+        if (out.fields.some(({ points }) => inside([x, y], points)) || out.outskirts.orchards.some(({ plot }) => inside([x, y], plot))) covered++;
+      }
+      expect(covered / open, kind).toBeGreaterThanOrEqual(0.7);
     }
   });
 
   it("belt fields keep off the roads and the houses", () => {
     const out = buildOutskirts(flat("city"));
-    for (const { points } of out.fields) for (let k = 0; k < 4; k++) {
-      const a = points[k], b = points[(k + 1) % 4], m: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    for (const { points } of out.fields) for (let k = 0; k < points.length; k++) {
+      const a = points[k], b = points[(k + 1) % points.length], m: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       for (const road of flat("city").roads) for (let i = 1; i < road.points.length; i++) {
         const [p, q] = [road.points[i - 1], road.points[i]], l2 = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 || 1;
         const f = Math.max(0, Math.min(1, ((m[0] - p[0]) * (q[0] - p[0]) + (m[1] - p[1]) * (q[1] - p[1])) / l2));

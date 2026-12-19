@@ -459,86 +459,112 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
     }
   });
 
-  // --- a belt of fields all round the wall, then far fields fading out into the landscape
+  // --- the land round the walls, tiled: a jittered grid of cells that share their edges, each striped (or meadow, copse, orchard), fraying out at the rim
   {
-    const depth = ({ city: 220, town: 160, port: 160, castle: 100, village: 90, hamlet: 60 }[kind]) * (many ? 1.2 : some ? 1.08 : 1), reachFar = farthest * 1.1;
-    const loop = inp.wall, cum = [0];
-    for (let k = 1; k <= loop.length; k++) cum.push(cum[k - 1] + Math.hypot(loop[k % loop.length][0] - loop[k - 1][0], loop[k % loop.length][1] - loop[k - 1][1]));
-    const perimeter = cum[loop.length];
-    const wallAt = (sArc: number): { p: Pt; t: Pt; v: Pt } => {
-      sArc = ((sArc % perimeter) + perimeter) % perimeter;
-      let k = 1;
-      while (k < loop.length && cum[k] < sArc) k++;
-      const a = loop[k - 1], b = loop[k % loop.length], l = cum[k] - cum[k - 1] || 1, f = (sArc - cum[k - 1]) / l;
-      const t: Pt = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], p: Pt = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-      let v: Pt = [-t[1], t[0]];
-      if (!outside([p[0] + v[0] * 5, p[1] + v[1] * 5])) v = [t[1], -t[0]];
-      return { p, t, v };
+    const R = ({ city: 300, town: 230, port: 230, castle: 120, village: 100, hamlet: 70 }[kind]) * (many ? 1.3 : some ? 1.12 : 1);
+    const S = kind === "city" ? 44 : kind === "town" || kind === "port" ? 38 : 30;
+    const nearWall = (p: Pt): { d: number; v: Pt } => {
+      let d = Infinity, bx = 0, by = 0;
+      for (let i = 0; i < hull.length; i++) {
+        const a = hull[i], b = hull[(i + 1) % hull.length], dx = b[0] - a[0], dy = b[1] - a[1], f = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        const x = a[0] + dx * f, y = a[1] + dy * f, dd = Math.hypot(p[0] - x, p[1] - y);
+        if (dd < d) { d = dd; bx = x; by = y; }
+      }
+      return { d, v: [(p[0] - bx) / (d || 1), (p[1] - by) / (d || 1)] };
     };
-    const r = rng(Math.floor(hash2(idNum(inp.roads[0]?.key ?? "belt"), 91, seed + 9) * 2147483000) + 1);
-    const nearestRoadDir = (p: Pt): Pt | null => {
-      let best = 40, dir: Pt | null = null;
+    const roadDirAt = (p: Pt): Pt | null => {
+      let best = 70, dir: Pt | null = null;
       for (const l of lines) for (let k = 1; k < l.pts.length; k += 2) {
         const d = segDist(p[0], p[1], ...l.pts[k - 1], ...l.pts[k]);
         if (d < best) { best = d; const m = Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1]) || 1; dir = [(l.pts[k][0] - l.pts[k - 1][0]) / m, (l.pts[k][1] - l.pts[k - 1][1]) / m]; }
       }
       return dir;
     };
-    const copse = (c: Pt) => {
-      const sq = rectAt(c, [1, 0], [0, 1], -4, 4, -4, 4);
-      if (!fits(sq, -1, 7, 13)) return;
-      const n = 3 + Math.floor(r() * 6);
-      for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 3.6; out.copses.push(r1([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d])); }
-      addBlock(sq);
+    const clip = (poly: Pt[], nx: number, ny: number, c: number, sign: number): Pt[] => {
+      const res: Pt[] = [];
+      for (let k = 0; k < poly.length; k++) {
+        const a = poly[k], b = poly[(k + 1) % poly.length], da = sign * (nx * a[0] + ny * a[1] - c), db = sign * (nx * b[0] + ny * b[1] - c);
+        if (da >= 0) res.push(a);
+        if (da >= 0 !== db >= 0) { const f = da / (da - db); res.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+      }
+      return res;
     };
-    const step = 11, rows = 5;
-    let sArc = r() * 20, guard = 0;
-    while (sArc < perimeter && guard++ < 200) {
-      const n = 4 + Math.floor(r() * 7), sw = 3.4 + r() * 1.6, wg = n * sw, w0 = wallAt(sArc + wg / 2);
-      // strips run radially out from the wall, or along the road where one is near, each group turned a little
-      const road = nearestRoadDir(w0.p);
-      let t = w0.t, v = w0.v;
-      if (road) { const sgn = road[0] * v[0] + road[1] * v[1] >= 0 ? 1 : -1; v = [road[0] * sgn, road[1] * sgn]; t = [-v[1], v[0]]; }
-      const tilt = (r() - 0.5) * 0.7, ct = Math.cos(tilt), st = Math.sin(tilt);
-      t = [t[0] * ct - t[1] * st, t[0] * st + t[1] * ct]; v = [v[0] * ct - v[1] * st, v[0] * st + v[1] * ct];
-      const angle = Math.round((Math.atan2(v[1], v[0]) * 180) / Math.PI), A = [0, 1, 3][Math.floor(r() * 3)], B0 = [3, 0, 1][Math.floor(r() * 3)], B = B0 === A ? 2 : B0;
-      let o0 = glacis + 2.5, placed = 0;
-      for (let row = 0, tries = 0; row < rows + 3 && tries < 6 && o0 < depth; tries++) {
-        const L = (24 + r() * 26 + row * 10) * (o0 < glacis + 20 ? 0.75 : 1), q = rectAt(w0.p, t, v, -wg / 2, wg / 2, o0, o0 + L);
-        if (!fits(q, -1, 6, 13)) { o0 += 7; continue; }
-        for (let i = 0; i < n; i++) {
-          const x0 = -wg / 2 + i * sw, jit = (r() - 0.5) * 2.4, tone = r() < 0.18 ? 2 : i % 2 ? B : A;
-          fields.push({ points: rectAt(w0.p, t, v, x0 + 0.15, x0 + sw - 0.15, o0, o0 + L + jit).map(r1), tone, angle });
+    const ox = hash2(1, 2, seed + 9) * S, oy = hash2(3, 4, seed + 9) * S, I = Math.ceil(SW / S) + 2, J = Math.ceil(SH / S) + 2, W1 = J + 1;
+    const V: Pt[] = [], state = new Uint8Array((I + 1) * W1);
+    for (let i = 0; i <= I; i++) for (let j = 0; j <= J; j++) V.push([i * S - ox + (hash2(i, j, seed + 123) - 0.5) * 0.5 * S, j * S - oy + (hash2(i, j, seed + 124) - 0.5) * 0.5 * S]);
+    const vertexOk = (p: Pt) => clear(p) && roadGap(p[0], p[1]) >= 4.5;
+    const okAt = (k: number) => (state[k] ||= vertexOk(V[k]) ? 1 : 2) === 1;
+    const n0 = blocks.length, edges = new Set<number>();
+    const edge = (a: number, b: number) => {
+      const key = Math.min(a, b) * 100003 + Math.max(a, b);
+      if (edges.has(key)) return;
+      edges.add(key);
+      out.hedges.push([r1(V[a]), r1(V[b])]);
+    };
+    /** Lays one cell if it fits: "ok" if laid, "edge" if the wall's glacis or water stopped it (it may be cut smaller), "no" if something stands there. */
+    const place = (q0: Pt[], ids: number[] | null, salt: number): "ok" | "edge" | "no" => {
+      const c: Pt = [(q0[0][0] + q0[1][0] + q0[2][0] + q0[3][0]) / 4, (q0[0][1] + q0[1][1] + q0[2][1] + q0[3][1]) / 4];
+      if (c[0] < hx0 - R || c[0] > hx1 + R || c[1] < hy0 - R || c[1] > hy1 + R || c[0] < 0 || c[0] > SW || c[1] < 0 || c[1] > SH || !outside(c)) return "no";
+      const { d, v } = nearWall(c), tt = d / R;
+      if (tt > 1) return "no";
+      const rr = rng(Math.floor(hash2(salt, 7, seed + 300) * 2147483000) + 1), roll = rr();
+      // the rim frays: further out, more cells are left to open land
+      if (rr() < clamp((tt - 0.6) / 0.4, 0, 1) * 0.85) return "no";
+      let q = q0;
+      const bad: number[] = [];
+      for (let k = 0; k < 4; k++) if (!(ids ? okAt(ids[k]) : vertexOk(q0[k]))) bad.push(k);
+      if (bad.length > 2) return "edge";
+      const moved = bad.length > 0 || !ids;
+      if (bad.length) {
+        q = q0.slice();
+        for (const at of bad) {
+          let ok = false;
+          for (const t of [0.25, 0.45, 0.65, 0.85]) { const p: Pt = [q0[at][0] + (c[0] - q0[at][0]) * t, q0[at][1] + (c[1] - q0[at][1]) * t]; if (vertexOk(p)) { q[at] = p; ok = true; break; } }
+          if (!ok) return "edge";
         }
-        out.hedges.push([q[0], q[3], q[2], q[1], q[0]].map(r1));
-        addBlock(q);
-        placed++; row++;
-        if (r() < 0.3) copse([w0.p[0] + t[0] * (wg / 2 + 5) + v[0] * (o0 + L / 2), w0.p[1] + t[1] * (wg / 2 + 5) + v[1] * (o0 + L / 2)]);
-        o0 += L + 2.6;
+        if (!convex(q)) return "edge";
       }
-      sArc += wg + (placed ? 2.4 : step);
-    }
-    // far fields: larger, ragged patches, paler and further apart toward the edge, with a few meadows and copses
-    guard = 0;
-    for (let sArc2 = r() * 18; sArc2 < perimeter && guard++ < 120; sArc2 += 22 + r() * 10) {
-      const w0 = wallAt(sArc2);
-      for (let d = depth * 0.9; d < reachFar; d += 22 + r() * 16) {
-        const prog = clamp((d - depth * 0.9) / (reachFar - depth * 0.9), 0, 1);
-        if (r() > 0.8 * Math.pow(1 - prog, 1.1) + 0.05) continue;
-        const wp = 16 + r() * 22 + prog * 8, L = 20 + r() * 22 + prog * 14, tilt = (r() - 0.5) * 0.8, ct = Math.cos(tilt), st = Math.sin(tilt);
-        const v: Pt = [w0.v[0] * ct - w0.v[1] * st, w0.v[0] * st + w0.v[1] * ct], t: Pt = [-v[1], v[0]], jit = 2 + prog * 2.5;
-        let q = rectAt(w0.p, t, v, -wp / 2, wp / 2, d, d + L);
-        if (!outside(mid(q))) continue;
-        const rough = q.map((p): Pt => [p[0] + (r() - 0.5) * 2 * jit, p[1] + (r() - 0.5) * 2 * jit]);
-        if (convex(rough)) q = rough;
-        const kindRoll = r();
-        if (kindRoll > 0.88) { copse(mid(q)); continue; }
-        if (!fits(q, -1, 6, 13)) continue;
-        const pick = r(), meadow = kindRoll > 0.7, tone = meadow ? 3 : pick < 0.3 ? 0 : pick < 0.55 ? 3 : pick < 0.8 ? 2 : 1;
-        fields.push({ points: q.map(r1), tone, angle: Math.round((Math.atan2(v[1], v[0]) * 180) / Math.PI + (r() < 0.5 ? 0 : 90) + (r() - 0.5) * 40), far: true, fade: prog < 0.33 ? 0 : prog < 0.66 ? 1 : 2, ...(meadow ? { meadow: true as const } : {}) });
-        out.hedges.push([...q, q[0]].map(r1));
-        addBlock(q);
+      if (hitsDiscs(q, -1) || roadGap.near(q, 3.5)) return "no";
+      const [x0, y0, x1, y1] = boxOf(q);
+      for (let k = 0; k < n0; k++) { const bb = blockBoxes[k]; if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) continue; if (overlap(q, blocks[k])) return "no"; }
+      if (!clear(c)) return "edge";
+      for (let k = 0; k < 4; k++) if (!clear([(q[k][0] + q[(k + 1) % 4][0]) / 2, (q[k][1] + q[(k + 1) % 4][1]) / 2])) return "edge";
+      const fade = tt < 0.55 ? 0 : tt < 0.8 ? 1 : 2, pts = q.map(r1);
+      if (moved) out.hedges.push([...pts, pts[0]]); else for (let k = 0; k < 4; k++) edge(ids![k], ids![(k + 1) % 4]);
+      addBlock(q);
+      const at = (a: number, b: number): Pt => [q[0][0] + (q[1][0] - q[0][0]) * a + (q[3][0] - q[0][0]) * b + (q[2][0] - q[1][0] - q[3][0] + q[0][0]) * a * b, q[0][1] + (q[1][1] - q[0][1]) * a + (q[3][1] - q[0][1]) * b + (q[2][1] - q[1][1] - q[3][1] + q[0][1]) * a * b];
+      if (roll < 0.15) { fields.push({ points: pts, tone: 3, angle: 0, far: true, fade, meadow: true }); return "ok"; }
+      if (roll < 0.23) {
+        fields.push({ points: pts, tone: 3, angle: 0, far: true, fade, meadow: true });
+        for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const t = at(0.14 + a * 0.24 + (rr() - 0.5) * 0.12, 0.14 + b * 0.24 + (rr() - 0.5) * 0.12); out.copses.push(r1(t)); }
+        return "ok";
       }
+      if (roll < 0.27 && tt < 0.55) {
+        const trees: Pt[] = [];
+        for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) trees.push(r1(at(0.12 + a * 0.19 + (rr() - 0.5) * 0.05, 0.12 + b * 0.19 + (rr() - 0.5) * 0.05)));
+        out.orchards.push({ plot: pts, trees });
+        return "ok";
+      }
+      // strips: across the nearest road, or out from the wall, turned a little each cell
+      const rd = roadDirAt(c), base = rd ? Math.atan2(rd[0], -rd[1]) : Math.atan2(v[1], v[0]), th = base + (rr() - 0.5) * 1.22, deg = Math.round((th * 180) / Math.PI);
+      const nx = -Math.sin(th), ny = Math.cos(th);
+      let lo = Infinity, hi = -Infinity;
+      for (const [x, y] of q) { const pr = nx * x + ny * y; if (pr < lo) lo = pr; if (pr > hi) hi = pr; }
+      const N = clamp(Math.round((hi - lo) / 4.4), 3, 8), w = (hi - lo) / N, pick = rr(), A = pick < 0.34 ? 0 : pick < 0.67 ? 1 : 3, Bt = rr() < 0.22 ? 2 : A === 1 ? 0 : A === 0 ? 3 : 1;
+      fields.push({ points: pts, tone: A, angle: deg, fade });
+      for (let k = 1; k < N; k += 2) {
+        const strip = clip(clip(q, nx, ny, lo + k * w, 1), nx, ny, lo + (k + 1) * w, -1);
+        if (strip.length >= 3) fields.push({ points: strip.map(r1), tone: Bt, angle: deg, fade, meadow: true });
+      }
+      return "ok";
+    };
+    for (let i = 0; i < I; i++) for (let j = 0; j < J; j++) {
+      const ids = [i * W1 + j, (i + 1) * W1 + j, (i + 1) * W1 + j + 1, i * W1 + j + 1], q: Pt[] = ids.map((k) => V[k]);
+      if (place(q, ids, i * 1000 + j) !== "edge") continue;
+      // a cell cut by the glacis or the water: its four quarters, each laid if it fits
+      const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m: Pt[] = [mid(q[0], q[1]), mid(q[1], q[2]), mid(q[2], q[3]), mid(q[3], q[0])], ce = mid(m[0], m[2]);
+      const quarters = [[q[0], m[0], ce, m[3]], [m[0], q[1], m[1], ce], [ce, m[1], q[2], m[2]], [m[3], ce, m[2], q[3]]];
+      quarters.forEach((sq, k) => place(sq, null, (i * 1000 + j) * 4 + k + 500000));
     }
   }
   return result();

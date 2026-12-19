@@ -245,7 +245,7 @@ describe("outskirts", () => {
 
   it("lays strips of field out from the roads, in several tones, and larger fields beyond them", () => {
     const fields = city({ outskirts: "some" }).fields;
-    expect(fields.every(({ points }) => points.length === 4)).toBe(true);
+    expect(fields.every(({ points }) => points.length >= 3 && points.length <= 6)).toBe(true);
     expect(new Set(fields.map(({ tone }) => tone)).size).toBeGreaterThan(1);
     expect(fields.some(({ far }) => far)).toBe(true);
     expect(fields.some(({ far }) => !far)).toBe(true);
