@@ -108,13 +108,14 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
     <>
       {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
       <OutskirtsGround fields={city.fields} outskirts={city.outskirts} walls={walls} />
+      {/* the town's ground under the water, so a town without walls, whose outline is a loose oval, never tints the sea */}
+      <path className="ground" data-quarter={city.character?.quarter} data-ruined={city.character?.ruined || undefined} fillRule="evenodd" d={ground} />
       <path className="water" d={city.areas.water} />
       {city.areas.lake && <path className="water lake" d={city.areas.lake} />}
       <CityWater shore={city.shore} />
       {!city.water && <CityRivers shore={city.shore} />}
       {roadD.map((d, index) => <g key={index}><path className="st-edge" strokeWidth="8.6" d={d} /><path className="st st-road" strokeWidth="7" d={d} /></g>)}
       <Merged className="pier" d={city.piers.map(({ x, y, angle, scale }) => shapes.box({ x, y, angle }, 0, -3, 30 * (scale ?? 1), 6)).join("")} />
-      <path className="ground" data-quarter={city.character?.quarter} data-ruined={city.character?.ruined || undefined} fillRule="evenodd" d={ground} />
       {/* poor quarters stand on muddy ground */}
       <Merged className="dmud" fillRule="evenodd" d={mud} />
       {/* ruined quarters stand on grey-brown rubble */}
