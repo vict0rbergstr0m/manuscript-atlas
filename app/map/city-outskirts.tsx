@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CityField, Outskirts, Pt } from "../../lib/map-gen";
 import { furrows } from "../../lib/map-style";
 import { LIGHT } from "../../lib/map-style";
@@ -16,8 +16,57 @@ const line = (points: Pt[]) => `M${points.map(([x, y]) => `${n1(x)},${n1(y)}`).j
 /** How far apart the furrows are: close in a strip, wide in a far field. */
 const SPACING = { strip: 2.4, far: 4.8 };
 
+/** What the picture of the outskirts may cost: at most this many pixels, and at most this many per sheet unit (enough for a furrow when zoomed in). */
+const MAX_PIXELS = 9_000_000, MAX_RESOLUTION = 4;
+type Drawn = { tones: string[]; furrow: string; hedges: string; plots: string; shade: string; crowns: string; lit: string };
+type Picture = { href: string; x: number; y: number; width: number; height: number };
+
+/**
+ * The outskirts painted once into a picture, as the paths would draw them, with the colours read from the stylesheet. Thousands of furrows, hedges and
+ * crowns as live paths were redrawn at every frame of a pan (they tripled the slow frames on a big city); a picture is uploaded once and only moved.
+ * Null until it is painted, and where a canvas is missing.
+ */
+function usePicture(drawn: Drawn, box: { x: number; y: number; width: number; height: number } | null, probe: React.RefObject<SVGGElement | null>) {
+  const [picture, setPicture] = useState<Picture | null>(null);
+  useEffect(() => {
+    const element = probe.current;
+    if (!box || !element || typeof document === "undefined") return;
+    let href: string | null = null, live = true;
+    const style = getComputedStyle(element), css = (name: string) => style.getPropertyValue(name).trim() || "#000";
+    const resolution = Math.min(MAX_RESOLUTION, Math.sqrt(MAX_PIXELS / (box.width * box.height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(box.width * resolution);
+    canvas.height = Math.ceil(box.height * resolution);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.setTransform(resolution, 0, 0, resolution, -box.x * resolution, -box.y * resolution);
+    const fill = (d: string, color: string, alpha: number) => { if (!d) return; context.globalAlpha = alpha; context.fillStyle = color; context.fill(new Path2D(d)); };
+    const stroke = (d: string, color: string, alpha: number, width: number) => {
+      if (!d) return;
+      context.globalAlpha = alpha; context.strokeStyle = color; context.lineWidth = width; context.lineCap = "round"; context.lineJoin = "round";
+      context.stroke(new Path2D(d));
+    };
+    const toneColors = ["--map-farm-stubble", "--map-farm-crop", "--map-farm-plough", "--map-farm-young"].map(css), fades = [0.9, 0.66, 0.42];
+    drawn.tones.forEach((d, k) => fill(d, toneColors[Math.floor(k / 3)], fades[k % 3]));
+    fill(drawn.plots, css("--map-farm-young"), 0.75);
+    stroke(drawn.furrow, css("--map-farm-furrow"), 0.5, 0.45);
+    stroke(drawn.hedges, css("--map-farm-hedge"), 1, 0.8);
+    fill(drawn.shade, css("--map-ink-umber"), 0.18);
+    fill(drawn.crowns, css("--map-wash-forest"), 1);
+    stroke(drawn.crowns, css("--map-wash-forest-edge"), 1, 0.3);
+    fill(drawn.lit, "#a4be78", 1);
+    canvas.toBlob((blob) => {
+      if (!live || !blob) return;
+      href = URL.createObjectURL(blob);
+      setPicture({ href, ...box });
+    });
+    return () => { live = false; if (href) URL.revokeObjectURL(href); setPicture(null); };
+  }, [drawn, box, probe]);
+  return picture;
+}
+
 export const OutskirtsGround = memo(function OutskirtsGround({ fields, outskirts }: { fields: CityField[]; outskirts: Outskirts }) {
-  const drawn = useMemo(() => {
+  const drawn = useMemo((): Drawn => {
     const tones: string[][] = Array.from({ length: 12 }, () => []);
     let furrow = "";
     for (const { points, tone, angle, far, fade = 0, meadow } of fields) {
@@ -35,8 +84,20 @@ export const OutskirtsGround = memo(function OutskirtsGround({ fields, outskirts
       lit: crowns.map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x + LIGHT[0] * 0.5, y + LIGHT[1] * 0.5, 0.8)).join(""),
     };
   }, [fields, outskirts]);
+  // the box round everything drawn, with a margin for the hedges and crowns
+  const box = useMemo(() => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const take = ([x, y]: Pt) => { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; };
+    for (const { points } of fields) points.forEach(take);
+    outskirts.hedges.forEach((h) => h.forEach(take));
+    outskirts.orchards.forEach(({ plot }) => plot.forEach(take));
+    outskirts.copses.forEach(take);
+    return x1 > x0 ? { x: Math.floor(x0 - 4), y: Math.floor(y0 - 4), width: Math.ceil(x1 - x0 + 8), height: Math.ceil(y1 - y0 + 8) } : null;
+  }, [fields, outskirts]);
+  const probe = useRef<SVGGElement>(null), picture = usePicture(drawn, box, probe);
+  if (picture) return <g ref={probe} className="out-picture"><image href={picture.href} x={picture.x} y={picture.y} width={picture.width} height={picture.height} preserveAspectRatio="none" /></g>;
   return (
-    <>
+    <g ref={probe}>
       {drawn.tones.map((d, tone) => <Merged key={tone} className="out-fill" data-tone={Math.floor(tone / 3)} data-fade={tone % 3} d={d} />)}
       <Merged className="out-plot" d={drawn.plots} />
       <Merged className="out-furrow" d={drawn.furrow} />
@@ -44,7 +105,7 @@ export const OutskirtsGround = memo(function OutskirtsGround({ fields, outskirts
       <Merged className="out-tree-shade" d={drawn.shade} />
       <Merged className="out-tree" d={drawn.crowns} />
       <Merged className="out-tree-lit" d={drawn.lit} />
-    </>
+    </g>
   );
 });
 
