@@ -172,20 +172,20 @@ type Disc = { x: number; y: number; r: number; o: number };
 
 export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
   const { seed, kind, level, glacis, free } = inp, inWall = inp.inWall, [SW, SH] = inp.size;
-  const out: Outskirts = { houses: [], gardens: [], hedges: [], orchards: [], roads: [], farms: [] };
+  const out: Outskirts = { houses: [], gardens: [], hedges: [], orchards: [], copses: [], roads: [], farms: [] };
   const fields: CityField[] = [], trees: Glyph[] = [], bridges: Spot[] = [];
   const lines = inp.roads.map((r) => lineOf(r.key, r.points, inp.size)).filter((l): l is Line => !!l);
   const blocks: Pt[][] = [];
   const result = (): OutskirtsOut => {
-    const cells = new Map<number, Pt[][]>();
+    const cells = new Map<number, { q: Pt[]; b: number[] }[]>();
     for (const q of [...blocks, ...out.gardens, ...out.houses.map((h) => h.points)]) {
-      const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
-      for (let cx = Math.floor((Math.min(...xs) - 4) / 16); cx <= Math.floor((Math.max(...xs) + 4) / 16); cx++) for (let cy = Math.floor((Math.min(...ys) - 4) / 16); cy <= Math.floor((Math.max(...ys) + 4) / 16); cy++) {
-        const key = (cx + 8) * 1024 + cy + 8, list = cells.get(key);
-        if (list) list.push(q); else cells.set(key, [q]);
+      const b = [Math.min(...q.map((p) => p[0])) - 4, Math.min(...q.map((p) => p[1])) - 4, Math.max(...q.map((p) => p[0])) + 4, Math.max(...q.map((p) => p[1])) + 4];
+      for (let cx = Math.floor(b[0] / 16); cx <= Math.floor(b[2] / 16); cx++) for (let cy = Math.floor(b[1] / 16); cy <= Math.floor(b[3] / 16); cy++) {
+        const key = (cx + 8) * 1024 + cy + 8, list = cells.get(key), item = { q, b };
+        if (list) list.push(item); else cells.set(key, [item]);
       }
     }
-    const occupies = (x: number, y: number, pad: number) => !!cells.get((Math.floor(x / 16) + 8) * 1024 + Math.floor(y / 16) + 8)?.some((q) => discHits(x, y, pad, q));
+    const occupies = (x: number, y: number, pad: number) => !!cells.get((Math.floor(x / 16) + 8) * 1024 + Math.floor(y / 16) + 8)?.some(({ q, b }) => x >= b[0] - pad + 4 && x <= b[2] + pad - 4 && y >= b[1] - pad + 4 && y <= b[3] + pad - 4 && discHits(x, y, pad, q));
     return { outskirts: out, fields, trees, bridges, occupies };
   };
 
@@ -248,7 +248,7 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
     if ([...inp.bridged, ...bridges.map((b): Pt => [b.x, b.y])].some((q) => Math.hypot(q[0] - hit[0], q[1] - hit[1]) < 26)) continue;
     bridges.push({ x: Math.round(hit[0] * 10) / 10, y: Math.round(hit[1] * 10) / 10, angle: Math.round((Math.atan2(l.pts[k][1] - l.pts[k - 1][1], l.pts[k][0] - l.pts[k - 1][0]) * 1800) / Math.PI) / 10, scale: Math.round(clamp((river.width + 9) / 24, 0.9, 1.7) * 100) / 100 });
   }
-  if (level === "none" || !lines.length) return result();
+  if (level === "none") return result();
 
   const many = level === "many", some = level === "some";
   const reachK = many ? 1.9 : some ? 1.35 : 1, base = suburbReach(kind, inp.population);
@@ -274,12 +274,16 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
     return pts;
   };
   /** Whether a plot of open ground may be taken: clear, off the roads (by `gap`), and clear of what is already laid. */
-  const fits = (q: Pt[], owner: number, gap: number) => {
+  const blockBoxes: number[][] = [];
+  const boxOf = (q: Pt[]) => [Math.min(q[0][0], q[1][0], q[2][0], q[3][0]), Math.min(q[0][1], q[1][1], q[2][1], q[3][1]), Math.max(q[0][0], q[1][0], q[2][0], q[3][0]), Math.max(q[0][1], q[1][1], q[2][1], q[3][1])];
+  function addBlock(q: Pt[]) { blocks.push(q); blockBoxes.push(boxOf(q)); }
+  const fits = (q: Pt[], owner: number, gap: number, step = 9) => {
     for (const p of q) if (!clear(p) || roadGap(p[0], p[1]) < gap) return false;
     if (hitsDiscs(q, owner)) return false;
-    for (const b of blocks) if (overlap(q, b)) return false;
+    const [x0, y0, x1, y1] = boxOf(q);
+    for (let k = 0; k < blocks.length; k++) { const bb = blockBoxes[k]; if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) continue; if (overlap(q, blocks[k])) return false; }
     if (roadGap.near(q, Math.min(gap - 1, 13))) return false;
-    for (const p of lattice(q, 9)) if (!clear(p)) return false;
+    for (const p of lattice(q, step)) if (!clear(p)) return false;
     return true;
   };
 
@@ -332,7 +336,7 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
   // --- orchards: a hedged plot of trees behind the houses, or just beyond the last of them
   const wanted = (kind === "city" ? 3 : kind === "castle" ? 1 : 2) + (many ? 1 : 0);
   const orderedLines = lines.map((l, li) => ({ l, li })).sort((a, b) => counts[b.li] - counts[a.li]);
-  for (let k = 0, made = 0; k < wanted * 6 && made < wanted; k++) {
+  for (let k = 0, made = 0; lines.length && k < wanted * 6 && made < wanted; k++) {
     const { l, li } = orderedLines[k % orderedLines.length], r = stream(l, 30 + k), side = r() < 0.5 ? 1 : -1;
     const s = clamp(reaches[li] * (0.15 + 0.95 * r()), 6, l.len - 30), behind = s < reaches[li] * 0.9, off = behind ? 25 + r() * 2 : ROAD + 5;
     const w = 20 + r() * 12, depth = 15 + r() * 7, { p, t } = frame(l, s), v: Pt = [-t[1] * side, t[0] * side];
@@ -345,12 +349,12 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
     }
     out.orchards.push({ plot, trees: pts });
     out.hedges.push([...plot, plot[0]]);
-    blocks.push(q);
+    addBlock(q);
     made++;
   }
 
   // --- a mill: a watermill on a river bank outside the walls near a road, else a windmill on the highest ground near one
-  if (hasMill(kind)) {
+  if (hasMill(kind) && lines.length) {
     const r = rng(Math.floor(hash2(idNum(lines[0].key), 77, seed + 5) * 2147483000) + 1);
     type Site = { p: Pt; bank: Pt; angle: number; width: number; score: number; u: Pt; side: number };
     const sites: Site[] = [];
@@ -379,7 +383,7 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
       const wheel = rectAt([bank[0] - n[0] * (3 + 0.2), bank[1] - n[1] * (3 + 0.2)], u, n, -3, 3, -1.9, 1.1).map(r1);
       void width;
       out.mill = { kind: "water", x: Math.round(bank[0] * 10) / 10, y: Math.round(bank[1] * 10) / 10, angle: Math.round((angle * 180) / Math.PI), body, wheel };
-      blocks.push(rectAt(bank, u, n, -6, 6, -6, 6));
+      addBlock(rectAt(bank, u, n, -6, 6, -6, 6));
     } else {
       let best: { p: Pt; score: number } | null = null;
       for (let k = 0; k < 120; k++) {
@@ -392,7 +396,7 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
       }
       if (best) {
         out.mill = { kind: "wind", x: Math.round(best.p[0] * 10) / 10, y: Math.round(best.p[1] * 10) / 10, angle: Math.round(r() * 90) };
-        blocks.push(rectAt(best.p, [1, 0], [0, 1], -8, 8, -8, 8));
+        addBlock(rectAt(best.p, [1, 0], [0, 1], -8, 8, -8, 8));
       }
     }
   }
@@ -424,7 +428,7 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
               fields.push({ points: rectAt(centre.p, centre.t, cv, x0 + 0.15, x0 + sw - 0.15, o0, o0 + L + jit).map(r1), tone, angle });
             }
             out.hedges.push((o0 > ROAD + 8 ? [q[0], q[1], q[2], q[3], q[0]] : [q[0], q[3], q[2], q[1]]).map(r1));
-            blocks.push(q);
+            addBlock(q);
             return q;
           };
           for (const [o0, lk] of [[ROAD + 5.5 + r() * 2, 1], [ROAD + 5.5, 0.7], [27, 1], [27, 0.7], [27, 0.5]] as [number, number][]) {
@@ -448,11 +452,94 @@ export function buildOutskirts(inp: OutskirtsIn): OutskirtsOut {
           const pick = r(), tone = pick < 0.3 ? 0 : pick < 0.55 ? 3 : pick < 0.8 ? 2 : 1;
           fields.push({ points: q.map(r1), tone, angle: Math.round(turn + (r() < 0.5 ? 0 : 90) + (r() - 0.5) * 40), far: true });
           out.hedges.push([...q, q[0]].map(r1));
-          blocks.push(q);
+          addBlock(q);
           s += wp + 2 + r() * 3;
         }
       }
     }
   });
+
+  // --- a belt of fields all round the wall, then far fields fading out into the landscape
+  {
+    const depth = ({ city: 220, town: 160, port: 160, castle: 100, village: 90, hamlet: 60 }[kind]) * (many ? 1.2 : some ? 1.08 : 1), reachFar = farthest * 1.1;
+    const loop = inp.wall, cum = [0];
+    for (let k = 1; k <= loop.length; k++) cum.push(cum[k - 1] + Math.hypot(loop[k % loop.length][0] - loop[k - 1][0], loop[k % loop.length][1] - loop[k - 1][1]));
+    const perimeter = cum[loop.length];
+    const wallAt = (sArc: number): { p: Pt; t: Pt; v: Pt } => {
+      sArc = ((sArc % perimeter) + perimeter) % perimeter;
+      let k = 1;
+      while (k < loop.length && cum[k] < sArc) k++;
+      const a = loop[k - 1], b = loop[k % loop.length], l = cum[k] - cum[k - 1] || 1, f = (sArc - cum[k - 1]) / l;
+      const t: Pt = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], p: Pt = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      let v: Pt = [-t[1], t[0]];
+      if (!outside([p[0] + v[0] * 5, p[1] + v[1] * 5])) v = [t[1], -t[0]];
+      return { p, t, v };
+    };
+    const r = rng(Math.floor(hash2(idNum(inp.roads[0]?.key ?? "belt"), 91, seed + 9) * 2147483000) + 1);
+    const nearestRoadDir = (p: Pt): Pt | null => {
+      let best = 40, dir: Pt | null = null;
+      for (const l of lines) for (let k = 1; k < l.pts.length; k += 2) {
+        const d = segDist(p[0], p[1], ...l.pts[k - 1], ...l.pts[k]);
+        if (d < best) { best = d; const m = Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1]) || 1; dir = [(l.pts[k][0] - l.pts[k - 1][0]) / m, (l.pts[k][1] - l.pts[k - 1][1]) / m]; }
+      }
+      return dir;
+    };
+    const copse = (c: Pt) => {
+      const sq = rectAt(c, [1, 0], [0, 1], -4, 4, -4, 4);
+      if (!fits(sq, -1, 7, 13)) return;
+      const n = 3 + Math.floor(r() * 6);
+      for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 3.6; out.copses.push(r1([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d])); }
+      addBlock(sq);
+    };
+    const step = 11, rows = 5;
+    let sArc = r() * 20, guard = 0;
+    while (sArc < perimeter && guard++ < 200) {
+      const n = 4 + Math.floor(r() * 7), sw = 3.4 + r() * 1.6, wg = n * sw, w0 = wallAt(sArc + wg / 2);
+      // strips run radially out from the wall, or along the road where one is near, each group turned a little
+      const road = nearestRoadDir(w0.p);
+      let t = w0.t, v = w0.v;
+      if (road) { const sgn = road[0] * v[0] + road[1] * v[1] >= 0 ? 1 : -1; v = [road[0] * sgn, road[1] * sgn]; t = [-v[1], v[0]]; }
+      const tilt = (r() - 0.5) * 0.7, ct = Math.cos(tilt), st = Math.sin(tilt);
+      t = [t[0] * ct - t[1] * st, t[0] * st + t[1] * ct]; v = [v[0] * ct - v[1] * st, v[0] * st + v[1] * ct];
+      const angle = Math.round((Math.atan2(v[1], v[0]) * 180) / Math.PI), A = [0, 1, 3][Math.floor(r() * 3)], B0 = [3, 0, 1][Math.floor(r() * 3)], B = B0 === A ? 2 : B0;
+      let o0 = glacis + 2.5, placed = 0;
+      for (let row = 0, tries = 0; row < rows + 3 && tries < 6 && o0 < depth; tries++) {
+        const L = (24 + r() * 26 + row * 10) * (o0 < glacis + 20 ? 0.75 : 1), q = rectAt(w0.p, t, v, -wg / 2, wg / 2, o0, o0 + L);
+        if (!fits(q, -1, 6, 13)) { o0 += 7; continue; }
+        for (let i = 0; i < n; i++) {
+          const x0 = -wg / 2 + i * sw, jit = (r() - 0.5) * 2.4, tone = r() < 0.18 ? 2 : i % 2 ? B : A;
+          fields.push({ points: rectAt(w0.p, t, v, x0 + 0.15, x0 + sw - 0.15, o0, o0 + L + jit).map(r1), tone, angle });
+        }
+        out.hedges.push([q[0], q[3], q[2], q[1], q[0]].map(r1));
+        addBlock(q);
+        placed++; row++;
+        if (r() < 0.3) copse([w0.p[0] + t[0] * (wg / 2 + 5) + v[0] * (o0 + L / 2), w0.p[1] + t[1] * (wg / 2 + 5) + v[1] * (o0 + L / 2)]);
+        o0 += L + 2.6;
+      }
+      sArc += wg + (placed ? 2.4 : step);
+    }
+    // far fields: larger, ragged patches, paler and further apart toward the edge, with a few meadows and copses
+    guard = 0;
+    for (let sArc2 = r() * 18; sArc2 < perimeter && guard++ < 120; sArc2 += 22 + r() * 10) {
+      const w0 = wallAt(sArc2);
+      for (let d = depth * 0.9; d < reachFar; d += 22 + r() * 16) {
+        const prog = clamp((d - depth * 0.9) / (reachFar - depth * 0.9), 0, 1);
+        if (r() > 0.8 * Math.pow(1 - prog, 1.1) + 0.05) continue;
+        const wp = 16 + r() * 22 + prog * 8, L = 20 + r() * 22 + prog * 14, tilt = (r() - 0.5) * 0.8, ct = Math.cos(tilt), st = Math.sin(tilt);
+        const v: Pt = [w0.v[0] * ct - w0.v[1] * st, w0.v[0] * st + w0.v[1] * ct], t: Pt = [-v[1], v[0]], jit = 2 + prog * 2.5;
+        let q = rectAt(w0.p, t, v, -wp / 2, wp / 2, d, d + L);
+        if (!outside(mid(q))) continue;
+        const rough = q.map((p): Pt => [p[0] + (r() - 0.5) * 2 * jit, p[1] + (r() - 0.5) * 2 * jit]);
+        if (convex(rough)) q = rough;
+        const kindRoll = r();
+        if (kindRoll > 0.88) { copse(mid(q)); continue; }
+        if (!fits(q, -1, 6, 13)) continue;
+        const pick = r(), meadow = kindRoll > 0.7, tone = meadow ? 3 : pick < 0.3 ? 0 : pick < 0.55 ? 3 : pick < 0.8 ? 2 : 1;
+        fields.push({ points: q.map(r1), tone, angle: Math.round((Math.atan2(v[1], v[0]) * 180) / Math.PI + (r() < 0.5 ? 0 : 90) + (r() - 0.5) * 40), far: true, fade: prog < 0.33 ? 0 : prog < 0.66 ? 1 : 2, ...(meadow ? { meadow: true as const } : {}) });
+        out.hedges.push([...q, q[0]].map(r1));
+        addBlock(q);
+      }
+    }
+  }
   return result();
 }

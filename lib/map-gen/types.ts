@@ -34,7 +34,7 @@ export type Spot = { x: number; y: number; angle: number; scale?: number; icon?:
 /** A patch of farmland: four corners, a tone of the field palette (0-3) and the turn of its furrows in degrees. */
 export type Field = { points: [Pt, Pt, Pt, Pt]; tone: number; angle: number };
 /** A field of a city's open land: a quad, a tone of the field palette (0 stubble, 1 crop, 2 plough, 3 young green) and the turn of its furrows in degrees. A strip of an open field is long and narrow, running out from a road; `far` marks the larger, more ragged patches further out, where beasts graze. */
-export type CityField = { points: Pt[]; tone: number; angle: number; far?: true };
+export type CityField = { points: Pt[]; tone: number; angle: number; far?: true; /** How far out and so how pale a far field is: 0 near, 2 faint. */ fade?: 0 | 1 | 2; /** A meadow: green, with no furrows. */ meadow?: true };
 /**
  * What lies outside a city's walls beside the roads out of its gates: the houses strung along them (roofs like the city's, `tone` an index of `ROOFS`),
  * the kitchen gardens behind them, the hedgerows round groups of strips, plots and gardens (open lines, thin), orchards (a hedged plot and the discs of its trees),
@@ -45,6 +45,8 @@ export type Outskirts = {
   gardens: Pt[][];
   hedges: Pt[][];
   orchards: { plot: Pt[]; trees: Pt[] }[];
+  /** The trees of the little copses that stand between groups of fields. */
+  copses: Pt[];
   /** A windmill on a rise (`angle` turns its sails) or a watermill on a river bank (its `body` roof and the `wheel` on the water side). */
   mill?: { kind: "wind" | "water"; x: number; y: number; angle: number; body?: { points: Pt[]; ridge: [Pt, Pt]; tone: number }; wheel?: Pt[] };
   roads: Pt[][];

@@ -18,13 +18,13 @@ const SPACING = { strip: 2.4, far: 4.8 };
 
 export const OutskirtsGround = memo(function OutskirtsGround({ fields, outskirts }: { fields: CityField[]; outskirts: Outskirts }) {
   const drawn = useMemo(() => {
-    const tones: string[][] = [[], [], [], []];
+    const tones: string[][] = Array.from({ length: 12 }, () => []);
     let furrow = "";
-    for (const { points, tone, angle, far } of fields) {
-      tones[tone % 4].push(`${line(points)}Z`);
-      for (const [a, b] of furrows(points, angle, far ? SPACING.far : SPACING.strip)) furrow += `M${n1(a[0])},${n1(a[1])}L${n1(b[0])},${n1(b[1])}`;
+    for (const { points, tone, angle, far, fade = 0, meadow } of fields) {
+      tones[(tone % 4) * 3 + fade].push(`${line(points)}Z`);
+      if (!meadow) for (const [a, b] of furrows(points, angle, far ? SPACING.far : SPACING.strip)) furrow += `M${n1(a[0])},${n1(a[1])}L${n1(b[0])},${n1(b[1])}`;
     }
-    const crowns = outskirts.orchards.flatMap(({ trees }) => trees);
+    const crowns = [...outskirts.orchards.flatMap(({ trees }) => trees), ...outskirts.copses];
     return {
       tones: tones.map((list) => list.join("")),
       furrow,
@@ -37,7 +37,7 @@ export const OutskirtsGround = memo(function OutskirtsGround({ fields, outskirts
   }, [fields, outskirts]);
   return (
     <>
-      {drawn.tones.map((d, tone) => <Merged key={tone} className="out-fill" data-tone={tone} d={d} />)}
+      {drawn.tones.map((d, tone) => <Merged key={tone} className="out-fill" data-tone={Math.floor(tone / 3)} data-fade={tone % 3} d={d} />)}
       <Merged className="out-plot" d={drawn.plots} />
       <Merged className="out-furrow" d={drawn.furrow} />
       <Merged className="out-hedge" d={drawn.hedges} />

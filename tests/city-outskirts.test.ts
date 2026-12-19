@@ -153,16 +153,48 @@ describe("the outskirts maker", () => {
     expect(buildOutskirts(flat("city", { seed: 4 })).outskirts.houses).not.toEqual(buildOutskirts(flat("city")).outskirts.houses);
   });
 
+  // distance from a point to the flat test wall, the rectangle 400..600 by 250..450
+  const toWall = (p: Pt) => Math.hypot(Math.max(400 - p[0], 0, p[0] - 600), Math.max(250 - p[1], 0, p[1] - 450));
+
   it("keeps the wall's glacis clear of houses and fields", () => {
     const out = buildOutskirts(flat("city"));
-    for (const { points } of out.outskirts.houses) for (const p of points) expect(p[0]).toBeGreaterThanOrEqual(600 + 12.9);
-    for (const { points } of out.fields) for (const p of points) expect(p[0]).toBeGreaterThanOrEqual(600 + 12.9);
+    for (const { points } of out.outskirts.houses) for (const p of points) expect(toWall(p)).toBeGreaterThanOrEqual(12.9);
+    for (const { points } of out.fields) for (const p of points) expect(toWall(p)).toBeGreaterThanOrEqual(12.9);
   });
 
-  it("builds nothing outside the wall when there are no roads, and no suburb on the sheet's far side", () => {
+  it("lays a belt of strip fields all round the wall, in every quarter, with no road needed", () => {
+    for (const kind of ["city", "town"] as const) for (const roads of [flat(kind).roads, []]) {
+      const out = buildOutskirts(flat(kind, { roads }));
+      const quarter = new Set(out.fields.filter((f) => !f.far).map((f) => {
+        const c = middle(f.points), a = (Math.atan2(c[1] - 350, c[0] - 500) * 180) / Math.PI;
+        return Math.floor(((a + 360 + 45) % 360) / 90);
+      }));
+      expect([...quarter].sort(), `${kind} ${roads.length}`).toEqual([0, 1, 2, 3]);
+      // the belt reaches out no further than it should, and far fields lie beyond it
+      for (const f of out.fields.filter((f) => !f.far)) expect(toWall(middle(f.points))).toBeLessThan(kind === "city" ? 270 : 210);
+      expect(out.fields.some((f) => f.far)).toBe(true);
+      // the groups are strips, and copses stand between them
+      expect(out.fields.filter((f) => !f.far).length).toBeGreaterThan(40);
+    }
+  });
+
+  it("belt fields keep off the roads and the houses", () => {
+    const out = buildOutskirts(flat("city"));
+    for (const { points } of out.fields) for (let k = 0; k < 4; k++) {
+      const a = points[k], b = points[(k + 1) % 4], m: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      for (const road of flat("city").roads) for (let i = 1; i < road.points.length; i++) {
+        const [p, q] = [road.points[i - 1], road.points[i]], l2 = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 || 1;
+        const f = Math.max(0, Math.min(1, ((m[0] - p[0]) * (q[0] - p[0]) + (m[1] - p[1]) * (q[1] - p[1])) / l2));
+        expect(Math.hypot(m[0] - p[0] - f * (q[0] - p[0]), m[1] - p[1] - f * (q[1] - p[1]))).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it("builds no houses when there are no roads, but the walls still stand in fields", () => {
     const none = buildOutskirts(flat("city", { roads: [] }));
     expect(none.outskirts.houses).toHaveLength(0);
-    expect(none.fields).toHaveLength(0);
+    expect(none.outskirts.mill).toBeUndefined();
+    expect(none.fields.length).toBeGreaterThan(0);
   });
 
   it("puts a bridge where a road crosses a river outside the walls, and none inside", () => {
