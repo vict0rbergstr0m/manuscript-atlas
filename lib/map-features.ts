@@ -5,7 +5,7 @@ import type { RoadClass } from "./map-gen/traffic";
 import { isRoadEndpoint, type FeatureType } from "./schema/place-types";
 import { ManuscriptEditError } from "./record-edits";
 import { tints, type Tint } from "./schema/tints";
-import { applyPlan, isSizedSettlement, settlementSettingsSchema, wallShapeSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
+import { quarterKinds, applyPlan, isSizedSettlement, settlementSettingsSchema, wallShapeSchema, type SettlementSettings, type SettlementValues } from "./schema/settlement";
 
 export function setSettlementSettings(target: SettlementValues & { type?: string }, settings: SettlementSettings) {
   if (!isSizedSettlement(target.type)) throw new ManuscriptEditError("Choose a city, town, port or village to set its size and layout.");
@@ -33,6 +33,15 @@ export function setWallShape(target: { type?: string; wallShape?: number }, valu
   if (value !== null && !wallShapeSchema.safeParse(value).success) throw new ManuscriptEditError("Choose a wall shape from 0 (rugged) to 100 (smooth).");
   if (!value) delete target.wallShape;
   else target.wallShape = value;
+}
+
+/** Sets what a district is like: Rich, Common or Poor, and whether it lies in ruins. A null (or nothing) leaves it following its city; unlike a city's own plan, an explicit Common or not-ruined stays stored, since it differs from the city's. */
+export function setDistrictType(target: { type?: string; quarter?: string; ruined?: boolean }, value: { quarter?: string | null; ruined?: boolean | null }) {
+  if (target.type !== "district") throw new ManuscriptEditError("Choose a district to set what it is like.");
+  if (value.quarter != null && !(quarterKinds as readonly string[]).includes(value.quarter)) throw new ManuscriptEditError("Choose Rich, Common or Poor.");
+  if (value.ruined != null && typeof value.ruined !== "boolean") throw new ManuscriptEditError("Choose whether this district lies in ruins.");
+  if (value.quarter === null) delete target.quarter; else if (value.quarter !== undefined) target.quarter = value.quarter;
+  if (value.ruined === null) delete target.ruined; else if (value.ruined !== undefined) target.ruined = value.ruined;
 }
 
 /** Tints a district in the city view; null goes back to the automatic colour and stores nothing. */

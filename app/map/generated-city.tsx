@@ -75,10 +75,10 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
       {/* the streets: every kerb first, then the pale paving over them, so that streets meet cleanly; the squares over the streets they open out of */}
       {lanes.map(({ rank, width, d }) => <Merged key={`e${rank}`} className={`st-edge st-edge-${rank}`} strokeWidth={width + 1.2} d={d} />)}
       {lanes.map(({ rank, width, d }) => <Merged key={`s${rank}`} className={`st st-r${rank}`} strokeWidth={width} d={d} />)}
+      {borders && city.districts.map(({ id, rings, tint }) => <path key={id} className="dfill" fill={tintColors[tint].fill} fillRule="evenodd" d={polys(rings)} />)}
       <Merged className="square" d={squares} />
       <Merged className="square-stipple" d={squares} />
       <SquareFurniture squares={city.squares} />
-      {borders && city.districts.map(({ id, rings, tint }) => <path key={id} className="dfill" fill={tintColors[tint].fill} fillRule="evenodd" d={polys(rings)} />)}
       <path className="garden" d={polys(city.gardens)} />
       <Roofs buildings={city.buildings} courtyards={city.courtyards} />
       {borders && city.districts.map(({ id, inner, tint, walled }) => <path key={id} className="dline" data-walled={walled} stroke={tintColors[tint].line} d={polys(inner)} />)}

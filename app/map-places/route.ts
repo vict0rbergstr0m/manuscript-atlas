@@ -4,7 +4,7 @@ import type { ManuscriptChange } from "../../lib/manuscript-edits";
 import { MAX_BLOBS } from "../../lib/map-features";
 import { tints } from "../../lib/schema/tints";
 import { featureTypes } from "../../lib/schema/place-types";
-import { settlementSettingsSchema, wallShapeSchema } from "../../lib/schema/settlement";
+import { quarterKinds, settlementSettingsSchema, wallShapeSchema } from "../../lib/schema/settlement";
 import { blobSchema, mapFeatureSchema } from "../../lib/schema/map";
 import { requireSession } from "../../lib/require-session";
 
@@ -44,6 +44,7 @@ const item = z.union([
   z.object({ placeId: id, walled: z.boolean() }),
   z.object({ placeId: id, wallShape: wallShapeSchema.nullable() }),
   z.object({ placeId: id, tint: z.enum(tints).nullable() }),
+  z.object({ placeId: id, character: z.object({ quarter: z.enum(quarterKinds).nullable().optional(), ruined: z.boolean().nullable().optional() }) }),
   z.object({ placeId: id, onWall: z.boolean() }),
   z.object({ placeId: id, blob: blobEdit }),
   z.object({ placeId: id, blobs: blobList }),
@@ -70,6 +71,7 @@ function toChange(data: Item | { locationId: string; x: number; y: number; paren
   if ("walled" in data) return { kind: "district-wall", id: data.placeId, walled: data.walled };
   if ("wallShape" in data) return { kind: "wall-shape", id: data.placeId, shape: data.wallShape };
   if ("tint" in data) return { kind: "district-tint", id: data.placeId, tint: data.tint };
+  if ("character" in data) return { kind: "district-type", id: data.placeId, ...data.character };
   if ("onWall" in data) return { kind: "on-wall", id: data.placeId, onWall: data.onWall };
   if ("blobs" in data) return { kind: "blobs", id: data.placeId, blobs: data.blobs };
   if ("blob" in data) return { kind: "blob", id: data.placeId, edit: data.blob };

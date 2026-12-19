@@ -4,9 +4,10 @@ import path from "node:path";
 import { queueWrite, writeJsonFile, WriteConflict } from "./atomic-json";
 import { applyAuthorEdit, ManuscriptEditError } from "./author-edits";
 import type { Manuscript } from "./manuscript";
-import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictTint, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type BlobEdit, type FeatureEdit } from "./map-features";
+import { editBlobs, editFeatures, replaceBlobs, setAutomaticRoads, setDistrictTint, setDistrictType, setDistrictWall, setOnWall, setSettlementSettings, setWallShape, type BlobEdit, type FeatureEdit } from "./map-features";
 import type { MapBlob } from "./schema/map";
 import type { Tint } from "./schema/tints";
+import type { QuarterKind } from "./schema/settlement";
 import type { SettlementSettings } from "./schema/settlement";
 import { canRouteRoad, mapInput } from "./map-gen";
 import { buildMapPlaces } from "./map-list";
@@ -53,6 +54,7 @@ export type ManuscriptChange =
   | { kind: "wall-shape"; id: string; shape: number | null }
   /** The colour of a district in the city view; null goes back to automatic. */
   | { kind: "district-tint"; id: string; tint: Tint | null }
+  | { kind: "district-type"; id: string; quarter?: QuarterKind | null; ruined?: boolean | null }
   /** The wall of the place's district or city runs through its spot. */
   | { kind: "on-wall"; id: string; onWall: boolean }
   /** Extra blobs of a terrain place, realm, region or settlement. */
@@ -201,6 +203,8 @@ async function saveToMaster(sourcePath: string, files: ProjectFiles, change: Man
         setWallShape(mappedLocation(master, item.id), item.shape);
       } else if (item.kind === "district-tint") {
         setDistrictTint(mappedLocation(master, item.id), item.tint);
+      } else if (item.kind === "district-type") {
+        setDistrictType(mappedLocation(master, item.id), item);
       } else if (item.kind === "on-wall") {
         setOnWall(mappedLocation(master, item.id), item.onWall);
       } else if (item.kind === "blob") {

@@ -63,7 +63,7 @@ export const palette = {
   city: {
     street: "#eadfc3", main: "#f3ead2", plaza: "#f2e9d0", kerb: "#8a6a46", yard: "#b7c48e", yardEdge: "#7f9363",
     /** The roofs seen from above, muted toward the paper: a dusty terracotta, a grey slate, straw, and weathered wood; the lit slope and the shaded one. */
-    roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d7c696", shade: "#ab9b6b" }, weathered: { lit: "#c3b79f", shade: "#908470" } },
+    roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d7c696", shade: "#ab9b6b" }, weathered: { lit: "#c3b79f", shade: "#908470" }, wood: { lit: "#b3a07f", shade: "#7d6a4e" }, ruin: { lit: "#d3cbb8", shade: "#b9b09b" } },
     wall: { lit: "#e1d5b8", shade: "#9d8e72", top: "#efe5cc", inner: "#d8cdb0" },
   },
   border: { base: "#5b3f2a" },

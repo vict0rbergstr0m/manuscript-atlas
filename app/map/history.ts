@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { RoadClass } from "../../lib/map-gen/traffic";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import type { Tint } from "../../lib/schema/tints";
-import { planKeys, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
+import { planKeys, type QuarterKind, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 
 /** One edit as the map-places route takes it, without the project it is for. */
 export type Change = Record<string, unknown>;
@@ -123,6 +123,12 @@ export function wallShapeEntry(id: string, name: string, before: number | undefi
 
 export function tintEntry(id: string, name: string, before: Tint | undefined, after: Tint | null): Entry {
   return { label: `tint of ${name}`, undo: [{ placeId: id, tint: before ?? null }], redo: [{ placeId: id, tint: after }] };
+}
+
+/** A district's quarter and ruin go back as they were; none stored goes back to following its city (null). */
+export function characterEntry(id: string, name: string, before: { quarter?: QuarterKind; ruined?: boolean }, after: { quarter?: QuarterKind | null; ruined?: boolean | null }): Entry {
+  const undo = Object.fromEntries(Object.keys(after).map((key) => [key, before[key as "quarter" | "ruined"] ?? null]));
+  return { label: `what ${name} is like`, undo: [{ placeId: id, character: undo }], redo: [{ placeId: id, character: after }] };
 }
 
 export function onWallEntry(id: string, name: string, before: boolean | undefined, after: boolean): Entry {

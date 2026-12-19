@@ -710,6 +710,10 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .roof-shade[data-tone="2"] { fill: var(--map-city-roof-thatch-shade); }
 .atlas-sheet .roof-lit[data-tone="3"] { fill: var(--map-city-roof-weathered-lit); }
 .atlas-sheet .roof-shade[data-tone="3"] { fill: var(--map-city-roof-weathered-shade); }
+.atlas-sheet .roof-lit[data-tone="4"] { fill: var(--map-city-roof-wood-lit); }
+.atlas-sheet .roof-shade[data-tone="4"] { fill: var(--map-city-roof-wood-shade); }
+.atlas-sheet .roof-lit[data-tone="5"] { fill: var(--map-city-roof-ruin-lit); stroke-dasharray: 2 .8; }
+.atlas-sheet .roof-shade[data-tone="5"] { fill: var(--map-city-roof-ruin-shade); stroke-dasharray: 2 .8; }
 .atlas-sheet .roof-lit.lm-stall { fill: var(--map-town-stall); }
 .atlas-sheet .roof-shade.lm-stall { fill: var(--map-town-stall-shade); }
 .atlas-sheet .roof-lit.lm-stall[data-stall="lit-alt"] { fill: var(--map-town-stall-alt); }

@@ -15,6 +15,8 @@ export type LotsIn = {
   seed: number;
   /** The kind of roof the quarter round a point has. */
   tone: (p: Pt) => number;
+  /** What the quarter round a point is like: 0 poor, 1 common, 2 rich, and whether it lies in ruins. */
+  character?: (p: Pt) => { wealth: 0 | 1 | 2; ruined: boolean };
   /** Whether a house may stand on this ground (dry, clear of landmarks and squares). */
   free: (poly: Pt[]) => boolean;
   /** How built-up the town is, 0.3 to 0.98: the share of its blocks that are built. */
@@ -28,6 +30,9 @@ export type LotsOut = { buildings: House[]; courtyards: Pt[][]; gardens: Pt[][];
 const FRONT = [[3.5, 5.2], [3.7, 5.6], [4, 6.2]] as const;
 const DEPTH = [[9.5, 13.5], [7.8, 11.5], [7.2, 10.8]] as const;
 
+/** The tones of a hovel's roof and of a roofless shell: indexes of `ROOFS` in lib/map-style/roofs.ts. */
+const WOOD = 4, SHELL = 5;
+const polyMid = (p: Pt[]): Pt => { let x = 0, y = 0; for (const q of p) { x += q[0]; y += q[1]; } return [x / p.length, y / p.length]; };
 const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
 const len = (a: Pt) => Math.hypot(a[0], a[1]);
 const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -100,10 +105,20 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
   const S = inp.seed, buildings: House[] = [], courtyards: Pt[][] = [], gardens: Pt[][] = [], glyphs: Glyph[] = [], fronts: number[][] = [[], [], []];
   for (const face of faces) {
     const { poly, kinds, key } = face, r = (a: number, b: number) => hash2(key, a * 131 + b, S);
-    const garden = r(1, 1) > 1 - (1 - inp.density) * 0.5 || (face.outline && r(2, 2) < inp.fade);
+    const here = inp.character?.(polyMid(poly)) ?? { wealth: 1 as const, ruined: false }, rich = here.wealth === 2, poor = here.wealth === 0, ruin = here.ruined;
+    // rich plots are wider and deeper and not all built; poor ones are narrow, shallow and crooked
+    const wide = rich ? 1.75 : poor ? 0.68 : 1, deep = rich ? 1.3 : poor ? 0.85 : 1;
+    const garden = r(1, 1) > 1 - (1 - inp.density) * 0.5 - (rich ? 0.14 : 0) - (ruin ? 0.16 : 0) || (face.outline && r(2, 2) < inp.fade);
     if (garden) gardens.push(poly);
     let quarter = -1;
-    const mix = (p: Pt, k: number) => { if (quarter < 0) quarter = inp.tone(p); return r(3, k) < 0.15 ? Math.floor(r(4, k) * ROOF_TONES) : quarter; };
+    const mix = (p: Pt, k: number) => {
+      if (quarter < 0) quarter = inp.tone(p);
+      // rich roofs are slate and clay, poor ones thatch and weathered wood, and half the houses of a ruin are roofless shells
+      if (ruin && r(9, k) < 0.5) return SHELL;
+      if (rich) return r(3, k) < 0.2 ? 1 - (quarter % 2) : quarter % 2;
+      if (poor) return r(3, k) < 0.55 ? WOOD : r(3, k) < 0.85 ? 2 : 3;
+      return r(3, k) < 0.15 ? Math.floor(r(4, k) * ROOF_TONES) : quarter;
+    };
     const placed: Pt[][] = [], placedBox: number[][] = [];
     const place = (quad: Pt[]) => {
       const bx = box(quad);
@@ -112,7 +127,11 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
       placed.push(quad); placedBox.push(bx);
       return true;
     };
+    // a poor house stands crooked: its corners wander a little
+    const crook = (quad: Pt[], k: number): Pt[] => poor ? quad.map((p, i): Pt => [p[0] + (r(70 + i, k) - 0.5) * 1.1, p[1] + (r(75 + i, k) - 0.5) * 1.1]) : quad;
     const emit = (quad: Pt[], rank: number, ridge: Pt | undefined, shift: number, k: number) => {
+      quad = crook(quad, k);
+      if (ruin && r(11, k) < 0.14) return false;
       if (!place(quad)) return false;
       buildings.push(roofOf(quad, mix(quad.reduce((s, p): Pt => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]), k), ridge, shift));
       return true;
@@ -121,9 +140,9 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     if (face.area < 500) {
       for (const piece of isConvex(poly) ? [poly] : convexPieces(poly)) {
         if (areaOf(piece) < 8) continue;
-        for (const h of whole(piece, key, S, (p) => mix(p, 1))) { if (garden && r(5, 1) < 0.5) continue; if (inp.free(h.points)) buildings.push(h); }
+        for (const h of whole(piece, key, S, (p) => mix(p, 1))) { if (garden && r(5, 1) < 0.5) continue; if (rich && r(5, 2) < 0.4) continue; if (ruin && r(5, 3) < 0.25) continue; if (inp.free(h.points)) buildings.push(h); }
       }
-      if (garden) glyphs.push(...treesIn(poly, key, S, 110));
+      if (garden || rich) glyphs.push(...treesIn(poly, key, S, rich ? 60 : 110));
       continue;
     }
     const { runs, turns } = runsOf(poly, kinds), startOff = runs.map(() => 0), endOff = runs.map(() => 0);
@@ -135,7 +154,7 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
       const V = run.pts[0], u1 = sub(prev.pts[prev.pts.length - 1], prev.pts[prev.pts.length - 2]), u2 = sub(run.pts[1], run.pts[0]);
       const l1 = len(u1) || 1, l2 = len(u2) || 1, dot = (u1[0] * u2[0] + u1[1] * u2[1]) / (l1 * l2);
       if (dot < -0.55 || dot > 0.55) return;
-      const a = (FRONT[prev.kind][0] + FRONT[prev.kind][1]) / 2 * (0.9 + 0.2 * r(6, ri)), b = (FRONT[run.kind][0] + FRONT[run.kind][1]) / 2 * (0.9 + 0.2 * r(7, ri));
+      const a = (FRONT[prev.kind][0] + FRONT[prev.kind][1]) / 2 * wide * (0.9 + 0.2 * r(6, ri)), b = (FRONT[run.kind][0] + FRONT[run.kind][1]) / 2 * wide * (0.9 + 0.2 * r(7, ri));
       if (len(sub(prev.pts[prev.pts.length - 1], prev.pts[0])) < a + 6 || len(sub(run.pts[run.pts.length - 1], run.pts[0])) < b + 6) return;
       const e1: Pt = [u1[0] / l1, u1[1] / l1], e2: Pt = [u2[0] / l2, u2[1] / l2];
       const quad: Pt[] = [V, [V[0] - e1[0] * a, V[1] - e1[1] * a], [V[0] - e1[0] * a + e2[0] * b, V[1] - e1[1] * a + e2[1] * b], [V[0] + e2[0] * b, V[1] + e2[1] * b]];
@@ -147,7 +166,7 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     runs.forEach((run, ri) => {
       if (run.kind > 2) return;
       const rank = run.kind, total = run.pts.reduce((s_, p, i) => (i ? s_ + len(sub(p, run.pts[i - 1])) : 0), 0);
-      const s0 = startOff[ri], s1 = total - endOff[ri], span = s1 - s0, mean = (FRONT[rank][0] + FRONT[rank][1]) / 2;
+      const s0 = startOff[ri], s1 = total - endOff[ri], span = s1 - s0, mean = (FRONT[rank][0] + FRONT[rank][1]) / 2 * wide;
       if (span < 5) return;
       const count = Math.max(1, Math.round(span / mean)), w = Array.from({ length: count }, (_, k) => 0.8 + 0.45 * r(10 + ri, k)), sum = w.reduce((a, b) => a + b, 0);
       // where each plot's side line falls, and the way it runs into the block: square to the street, except beside a corner house, whose side it shares
@@ -161,13 +180,13 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
       });
       let depthSum = 0, depthN = 0;
       for (let k = 0; k < count; k++) {
-        if (count > 2 && k > 0 && k < count - 1 && r(20 + ri, k) < 0.035) continue;
+        if (count > 2 && k > 0 && k < count - 1 && r(20 + ri, k) < (rich ? 0.25 : 0.035)) continue;
         if (garden && r(30 + ri, k) < 0.4) continue;
         const A = pointAt(run.pts, cuts[k]), B = pointAt(run.pts, cuts[k + 1]), chord = sub(B, A), width = len(chord);
         if (width < 3.2) continue;
         const u: Pt = [chord[0] / width, chord[1] / width], nA = normals[k], nB = normals[k + 1];
         const nm: Pt = [nA[0] + nB[0], nA[1] + nB[1]], nl = len(nm) || 1, nrm: Pt = [nm[0] / nl, nm[1] / nl], M: Pt = [(A[0] + B[0]) / 2 + nrm[0] * 0.05, (A[1] + B[1]) / 2 + nrm[1] * 0.05];
-        const hit = ray(poly, kinds, M, nrm), base = DEPTH[rank][0] + (DEPTH[rank][1] - DEPTH[rank][0]) * r(40 + ri, k);
+        const hit = ray(poly, kinds, M, nrm), base = (DEPTH[rank][0] + (DEPTH[rank][1] - DEPTH[rank][0]) * r(40 + ri, k)) * deep;
         let depth = Math.min(base, hit.t * (hit.kind <= 2 ? 0.47 : 0.88)), quad: Pt[] | null = null;
         // a plot that runs out of the block is made shallower until it fits
         for (let t = 0; t < 4 && depth >= 3.8; t++, depth *= 0.82) {
@@ -187,11 +206,11 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
     const yard = insetPoly(poly, pull) ?? insetPoly(poly, pull.map((d) => d * 0.7));
     if (!yard || areaOf(yard) < 24) continue;
     if (inp.free(yard)) courtyards.push(yard.map(([x, y]): Pt => [f1(x), f1(y)]));
-    glyphs.push(...treesIn(yard, key, S, 150));
+    glyphs.push(...treesIn(yard, key, S, rich ? 70 : poor ? 260 : 150));
     // a back row of sheds, workshops and small houses along the yard's edges, facing into it
     // (and again further in, while the yard is big enough)
     let ring: Pt[] | null = yard;
-    for (let pass = 0; pass < 3 && ring && areaOf(ring) > 60; pass++) {
+    for (let pass = 0; pass < (rich ? 0 : poor ? 4 : 3) && ring && areaOf(ring) > 60; pass++) {
       const yd: Pt[] = ring;
       const c = yd.reduce((sum, p): Pt => [sum[0] + p[0] / yd.length, sum[1] + p[1] / yd.length], [0, 0]);
       for (let e = 0; e < yd.length; e++) {
@@ -201,11 +220,12 @@ export function buildLots(faces: Face[], inp: LotsIn): LotsOut {
         let nrm: Pt = [-u[1], u[0]];
         if ((c[0] - P[0]) * nrm[0] + (c[1] - P[1]) * nrm[1] < 0) nrm = [-nrm[0], -nrm[1]];
         for (let t = 0.8 + r(80 + e + pass * 40, 0) * 1.5, k = 0; t < L - 4 && k < 12; k++) {
-          const w = 3.8 + r(81 + e + pass * 40, k) * 2.4, d = 4 + r(82 + e + pass * 40, k) * 3.4;
+          const w = (poor ? 2.6 : 3.8) + r(81 + e + pass * 40, k) * (poor ? 1.8 : 2.4), d = (poor ? 2.8 : 4) + r(82 + e + pass * 40, k) * (poor ? 2.4 : 3.4);
           if (t + w > L - 0.8) break;
-          if (r(83 + e + pass * 40, k) < 0.12) { t += w + 1; continue; }
+          if (r(83 + e + pass * 40, k) < (rich ? 0.5 : poor ? 0.05 : 0.12)) { t += w + 1; continue; }
           const quad: Pt[] = [[P[0] + u[0] * t + nrm[0] * 0.3, P[1] + u[1] * t + nrm[1] * 0.3], [P[0] + u[0] * (t + w) + nrm[0] * 0.3, P[1] + u[1] * (t + w) + nrm[1] * 0.3], [P[0] + u[0] * (t + w) + nrm[0] * d, P[1] + u[1] * (t + w) + nrm[1] * d], [P[0] + u[0] * t + nrm[0] * d, P[1] + u[1] * t + nrm[1] * d]];
-          if (quad.every((p) => polyHas(yd, p[0], p[1])) && place(quad)) buildings.push(roofOf(quad, mix(quad[0], 500 + e * 13 + k), u, 0));
+          const sq = crook(quad, 500 + e * 13 + k);
+          if (!(ruin && r(12, e * 13 + k) < 0.3) && sq.every((p) => polyHas(yd, p[0], p[1])) && place(sq)) buildings.push(roofOf(sq, mix(sq[0], 500 + e * 13 + k), u, 0));
           t += w + 0.4 + r(84 + e + pass * 40, k) * 0.9;
         }
       }

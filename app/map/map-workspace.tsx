@@ -9,7 +9,7 @@ import { clampInto, clampIntoRings, defaultReach, landmarkSize, mapInput, settle
 import { useMapEngine } from "./use-map-engine";
 import { isInner } from "../../lib/map-gen/layout";
 import { reachOfMetres, sizeMetres } from "../../lib/map-gen/district-area";
-import { applyPlan, isSizedSettlement, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
+import { applyPlan, isSizedSettlement, type QuarterKind, planKeys, planOf, settlementSize, type SettlementSettings, type SettlementValues } from "../../lib/schema/settlement";
 import type { EditAction } from "../../lib/schema/edit-actions";
 import type { MapBlob, MapFeature } from "../../lib/schema/map";
 import { roadKey } from "../../lib/map-gen/road-key";
@@ -30,7 +30,7 @@ import { journeyOf } from "../../lib/map-gen/journey";
 import { readerHoles } from "../../lib/map-gen/reader";
 import { journeyTo } from "../../lib/map-reach";
 import { asRequest, autoRoadsEntry, blobsEntry, combine, featureAddEntry, featureRemoveEntry, moveFeatureEntry, placeEntry, reachEntry, removalEntry, removeManyEntry, roadAddEntry, roadClassEntry, roadRemoveEntry, roadSizeEntry,
-  onWallEntry, settingsEntry, settlementEntry, tintEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
+  characterEntry, onWallEntry, settingsEntry, settlementEntry, tintEntry, useMapHistory, wallEntry, wallShapeEntry, type Entry } from "./history";
 import { inTextField, selectionForDelete, shortcutFor } from "./map-keyboard";
 import { SettlementControls } from "./settlement-controls";
 import { DetailCard, type BlobProps, type ReachProps, type RoadProps } from "./panel/detail-card";
@@ -642,6 +642,22 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
     if (await optimistic({ places: { [id]: { tint: tint ?? undefined } } }, send("/map-places", { placeId: id, tint }, tint ? "District tint saved." : "District tint back to automatic."))) remember(tintEntry(id, nameOfOwner(id), before, tint));
   }
 
+  /** What the city round a district says its quarters are like, for a district that sets nothing of its own. */
+  function inheritedCharacter(owner: { parentId?: string }) {
+    let quarter: QuarterKind | undefined, ruined: boolean | undefined;
+    for (let at = owner.parentId ? byId.get(owner.parentId) : undefined, guard = 0; at && guard < 20; at = at.parentId ? byId.get(at.parentId) : undefined, guard++) {
+      quarter ??= at.quarter; ruined ??= at.ruined;
+    }
+    return { quarter: quarter ?? "common", ruined: ruined ?? false };
+  }
+
+  async function saveCharacter(id: string, change: { quarter?: QuarterKind | null; ruined?: boolean | null }) {
+    if (!editor) return;
+    const place = byId.get(id), before = { quarter: place?.quarter, ruined: place?.ruined };
+    const patch = Object.fromEntries(Object.entries(change).map(([key, value]) => [key, value ?? undefined]));
+    if (await optimistic({ places: { [id]: patch } }, send("/map-places", { placeId: id, character: change }, "District saved."))) remember(characterEntry(id, nameOfOwner(id), before, change));
+  }
+
   async function saveOnWall(id: string, onWall: boolean) {
     if (!editor) return;
     const place = byId.get(id), before = place?.onWall;
@@ -1054,6 +1070,7 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
     autoRoads: isRoadEndpoint(owner.type) ? { checked: owner.autoRoads !== false, onChange: (on) => void saveAutomaticRoads(owner.id, on) } : undefined,
     wall: owner.type === "district" && !featureById.has(owner.id) ? { checked: owner.walled === true, onChange: (on) => void saveDistrictWall(owner.id, on) } : undefined,
     wallShape: owner.type === "district" && !featureById.has(owner.id) ? { value: owner.wallShape, onChange: (value) => void saveWallShape(owner.id, value) } : undefined,
+    character: owner.type === "district" && !featureById.has(owner.id) ? { quarter: owner.quarter, ruined: owner.ruined, inherited: inheritedCharacter(owner), onChange: (change) => void saveCharacter(owner.id, change) } : undefined,
     tint: owner.type === "district" && !featureById.has(owner.id) ? { value: owner.tint, onChange: (value) => void saveTint(owner.id, value) } : undefined,
     onWall: selectedPlace && selectedPlace === owner && selectedPlace.parentId && selectedPlace.type !== "district" && selectedPlace.type !== "room" && (isInner(selectedPlace.type!) || selectedPlace.type === "castle")
       ? { checked: selectedPlace.onWall === true, onChange: (on) => void saveOnWall(selectedPlace.id, on) } : undefined,

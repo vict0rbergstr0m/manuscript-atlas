@@ -34,6 +34,14 @@ describe("map batch requests", () => {
     expect((await PATCH(request({ ...selection, placeId: "map-city", settlement: { wallShape: 120 } }))).status).toBe(400);
   });
 
+  it("accepts what a district is like, and rejects a quarter that is not one", async () => {
+    const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", character: { quarter: "poor", ruined: true } }))).status).toBe(200);
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining(selection), { kind: "district-type", id: "map-ward", quarter: "poor", ruined: true });
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", character: { quarter: null, ruined: null } }))).status).toBe(200);
+    expect((await PATCH(request({ ...selection, placeId: "map-ward", character: { quarter: "grand" } }))).status).toBe(400);
+  });
+
   it("accepts a district tint, and rejects a colour that is not one", async () => {
     const apply = vi.spyOn(editRequest, "applyEdit").mockResolvedValue(Response.json({ saved: true }));
     expect((await PATCH(request({ ...selection, placeId: "map-ward", tint: "teal" }))).status).toBe(200);

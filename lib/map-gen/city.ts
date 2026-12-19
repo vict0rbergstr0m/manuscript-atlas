@@ -784,7 +784,20 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
       toward ??= ctr;
       angle = Math.hypot(toward[0] - p.x, toward[1] - p.y) > 4 ? f1((Math.atan2(toward[1] - p.y, toward[0] - p.x) * 180) / Math.PI) : 90;
     }
-    return buildLandmark({ id: p.id, kind: p.kind, x: p.x, y: p.y, r: p.r, angle, seed: S, ...(p.dock ? { dock: true } : {}) });
+    const built = buildLandmark({ id: p.id, kind: p.kind, x: p.x, y: p.y, r: p.r, angle, seed: S, ...(p.dock ? { dock: true } : {}) });
+    // a temple beside the wall keeps its churchyard clear of it: what would stand on or beyond the wall is pulled back in, and graves and trees there are dropped
+    if (p.kind === "temple" && walled) {
+      const clear = (q: Pt) => wallRegion.has(q[0], q[1]) && polyEdgeDist(wall, q[0], q[1]) > 6;
+      if (!clear([p.x, p.y]) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => !clear([p.x + Math.cos(k * Math.PI / 4) * p.r, p.y + Math.sin(k * Math.PI / 4) * p.r]))) {
+        const pull = (q: Pt): Pt => { if (clear(q)) return q; for (let t = 0.05; t <= 1; t += 0.05) { const r_: Pt = [q[0] + (p.x - q[0]) * t, q[1] + (p.y - q[1]) * t]; if (clear(r_)) return round1(r_); } return [p.x, p.y]; };
+        built.ground = built.ground.map((g) => g.map(pull));
+        if (built.lawn) built.lawn = built.lawn.map((g) => g.map(pull));
+        built.lines = built.lines.map((l) => ({ ...l, points: l.points.map(pull) }));
+        if (built.graves) built.graves = built.graves.filter(clear);
+        built.trees = built.trees.filter((t) => clear([t.x, t.y]));
+      }
+    }
+    return built;
   });
   const bigTown = (world.settlements[c.id]?.population ?? 0) > 8000;
   // the squares before a temple and a castle, and where the main streets stop at each square's edge
@@ -1034,7 +1047,18 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
 
   // the houses of every block; each quarter has its own roofs (the deepest district a block stands in, else the ground's own patches)
   const buildings: House[] = [], courtyards: Pt[][] = [];
-  const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, rings: rings.map((ring) => region(ring)) }));
+  // what each district is like, from itself, else the nearest district round it that says, else the city
+  const kindOf = (id: string) => {
+    let wealth: string | undefined, ruined: boolean | undefined;
+    for (const at of [id, ...lay.tree.ancestors(id)]) { const q = lay.tree.byId.get(at); wealth ??= q?.quarter; ruined ??= q?.ruined; }
+    wealth ??= design.quarter; ruined ??= design.ruined;
+    return { wealth: (wealth === "rich" ? 2 : wealth === "poor" ? 0 : 1) as 0 | 1 | 2, ruined: !!ruined };
+  };
+  const quarters = districtAreas.map(({ id, rings }) => ({ tone: (idNum(id) + S) % ROOF_TONES, ...kindOf(id), rings: rings.map((ring) => region(ring)) }));
+  const characterAt = (p: Pt) => {
+    for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return { wealth: quarters[q].wealth, ruined: quarters[q].ruined };
+    return { wealth: (design.quarter === "rich" ? 2 : design.quarter === "poor" ? 0 : 1) as 0 | 1 | 2, ruined: design.ruined };
+  };
   const roofAt = (p: Pt) => {
     for (let q = quarters.length - 1; q >= 0; q--) if (quarters[q].rings.filter((ring) => ring.has(p[0], p[1])).length % 2 === 1) return quarters[q].tone;
     return Math.min(ROOF_TONES - 1, Math.floor(Math.max(0, Math.min(0.999, (fbm(p[0] / 120, p[1] / 120, S + 31) - 0.25) / 0.5)) * ROOF_TONES));
@@ -1069,7 +1093,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   const zoneBoxes = [...squareZones, ...landBoxes].map(boxOfRegion);
   const openGround = (p: Pt) => !water[nearDry(p[0], p[1])] && !shore?.wet(p, 1) && !nearRiver(p, 1.4);
   const lots = buildLots(net.faces, {
-    seed: S, tone: roofAt, density: built, fade: design.wall === "none" ? 0.3 : 0.12,
+    seed: S, tone: roofAt, character: characterAt, density: built, fade: design.wall === "none" ? 0.3 : 0.12,
     free: (poly) => {
       for (const p of poly) if (!openGround(p) || !wallRegion.has(...p)) return false;
       const cx = poly.reduce((s_, p) => s_ + p[0], 0) / poly.length, cy = poly.reduce((s_, p) => s_ + p[1], 0) / poly.length;

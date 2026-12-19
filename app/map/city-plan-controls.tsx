@@ -1,5 +1,6 @@
 "use client";
 
+import { QuarterControl } from "./quarter-control";
 import { WallShapeControl } from "./wall-shape-control";
 import { cityPlan, planKeys, type CityPlanValues, type SettlementSettings, type WaterSide } from "../../lib/schema/settlement";
 
@@ -31,7 +32,7 @@ export function CityPlanControls({ values, disabled, onSave }: { values: CityPla
   const plan = cityPlan(values), set = planKeys.filter((key) => values[key] !== undefined);
   if (!onSave) {
     const parts = [plan.streets !== "organic" && `${label(streets, plan.streets)} streets`, plan.mainStreets !== undefined && `${plan.mainStreets} main streets`, plan.wall !== "auto" && `${label(walls, plan.wall)} wall`, plan.wallShape > 0 && `${plan.wallShape}% smooth wall`,
-      values.gates !== undefined && `${values.gates} gates`, plan.outskirts !== "auto" && `${label(outskirts, plan.outskirts)} outskirts`,
+      values.gates !== undefined && `${values.gates} gates`, plan.outskirts !== "auto" && `${label(outskirts, plan.outskirts)} outskirts`, plan.quarter !== "common" && `${plan.quarter} quarters`, plan.ruined && "ruined",
       plan.water !== "auto" && (plan.water === "coast" || plan.water === "lake" ? `${label(waters, plan.water)}${plan.waterSide ? ` to the ${sideName[plan.waterSide]}` : ""}` : `${label(waters, plan.water)} water`)].filter(Boolean);
     return parts.length ? <p>{parts.join(" · ")}</p> : null;
   }
@@ -47,6 +48,7 @@ export function CityPlanControls({ values, disabled, onSave }: { values: CityPla
           {walls.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select>
       </label>
+      <QuarterControl title="Districts are" value={values.quarter} ruined={values.ruined} disabled={disabled} onSave={(change) => void onSave(change)} />
       <WallShapeControl value={values.wallShape} disabled={disabled} onSave={(wallShape) => void onSave({ wallShape })} />
       <Stepper name="Gates" hint="At least this many in a wall" value={values.gates} min={1} max={8} start={4} disabled={disabled} onChange={(gates) => void onSave({ gates })} />
       <div role="group" aria-label="Outskirts"><span className="map-plan-label">Outskirts</span>

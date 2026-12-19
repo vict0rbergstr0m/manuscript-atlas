@@ -7,8 +7,8 @@ import { LIGHT } from "./palette";
  * shade. Houses are grouped by kind of roof and slope so that thousands of them are a handful of paths.
  */
 
-/** The kinds of roof, by the index a building's `tone` holds: the palette's names (`homes.clay` and so on). */
-export const ROOFS = ["clay", "slate", "thatch", "weathered"] as const;
+/** The kinds of roof, by the index a building's `tone` holds (`wood` is a hovel's, `ruin` a roofless shell's): the palette's names (`homes.clay` and so on). */
+export const ROOFS = ["clay", "slate", "thatch", "weathered", "wood", "ruin"] as const;
 export type RoofKind = (typeof ROOFS)[number];
 export { ROOF_TONES };
 
