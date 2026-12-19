@@ -12,7 +12,7 @@ import { useGrain } from "../grain";
 import { HOVELS, PROPS, hovelIcon, landmarkIcon, propIcon } from "../../../lib/map-style/houses";
 import "../town-sprites";
 import { circleRing, vignette, type Kind } from "../../../lib/map-gen/vignette";
-import { buildCoast, buildCountry, buildWalledCity } from "./scenes";
+import { buildCoast, buildCountry, buildTypedCities, buildWalledCity } from "./scenes";
 
 /** Width of every scene on screen, so screenshots of two versions line up. */
 const SCENE_WIDTH = 1000;
@@ -127,7 +127,7 @@ function Scene({ title, width, height, children }: { title: string; width: numbe
 
 export function MapLab() {
   const [grey, setGrey] = useState(false), [painted, setPainted] = useState(true);
-  const coast = useMemo(buildCoast, []), country = useMemo(buildCountry, []), city = useMemo(buildWalledCity, []);
+  const coast = useMemo(buildCoast, []), country = useMemo(buildCountry, []), city = useMemo(buildWalledCity, []), typedCities = useMemo(buildTypedCities, []);
   return (
     <main style={{ padding: "1rem 1.5rem", filter: grey ? "grayscale(1)" : undefined }}>
       <MapDefs />
@@ -142,6 +142,7 @@ export function MapLab() {
       <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} painted={painted} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
       <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} painted={painted} pixelScale={SCENE_WIDTH / country.width} /></Scene>
       <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} painted={painted} pixelScale={SCENE_WIDTH / city.width} alive /></Scene>
+      {typedCities.map((typed, n) => <Scene key={n} title={n ? "The same city with its old town in ruins" : "The same city: a rich old town, a poor new town"} width={typed.width} height={typed.height}><GeneratedCity city={typed} painted={painted} pixelScale={SCENE_WIDTH / typed.width} alive /></Scene>)}
     </main>
   );
 }

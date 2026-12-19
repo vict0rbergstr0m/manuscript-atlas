@@ -287,6 +287,13 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     return f1((Math.atan2(normal[1] * sign, normal[0] * sign) * 180) / Math.PI);
   };
   const plan = (id: string, kind: LandmarkType, at: Pt, angle: number, dock?: boolean, size = landmarkRadius(kind, sizes.get(id))) => {
+    // a temple inside the walls stands clear of them, church and churchyard both: it steps toward the middle until its ground is inside
+    if (kind === "temple" && walled && wallRegion.has(at[0], at[1])) {
+      const clear = (q: Pt) => wallRegion.has(q[0], q[1]) && polyEdgeDist(wall, q[0], q[1]) > 6;
+      const fits = (q: Pt) => clear(q) && Array.from({ length: 12 }, (_, k) => k * Math.PI / 6).every((t) => clear([q[0] + Math.cos(t) * size * 1.1, q[1] + Math.sin(t) * size * 1.1]));
+      for (let step = 0; step < 24 && !fits(at); step++) at = [at[0] + (centre[0] - at[0]) * 0.06, at[1] + (centre[1] - at[1]) * 0.06];
+      at = round1(at);
+    }
     const area = landmarkFootprint({ kind, x: at[0], y: at[1], r: size, angle });
     plans.push({ id, kind, x: at[0], y: at[1], r: size, angle, ...(dock ? { dock } : {}), area, zone: region(area) });
   };

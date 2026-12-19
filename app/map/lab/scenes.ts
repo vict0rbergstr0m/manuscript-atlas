@@ -33,6 +33,11 @@ export const cityInput = input(5, [
 cityInput.places.find(({ id }) => id === "old-town")!.walled = true;
 cityInput.places.find(({ id }) => id === "collis-regis")!.population = 12000;
 
+/** The same city with district types: a rich old town and a poor new town, then a ruined old town. */
+const typed = (types: Record<string, Partial<MapPlace>>): MapInput => ({ ...cityInput, places: cityInput.places.map((place) => ({ ...place, ...types[place.id] })) });
+const richPoorInput = typed({ "old-town": { quarter: "rich" }, "new-town": { quarter: "poor" } });
+const ruinedInput = typed({ "old-town": { ruined: true } });
+
 /** The lab's scenes, built when asked for (a world takes a moment). */
 export const buildCoast = (): World => buildWorld(coastInput);
 export const buildCountry = (): World => buildWorld(countryInput);
@@ -41,3 +46,8 @@ export const buildWalledCity = (): CityMap => {
   if (!city) throw new Error("The lab's city did not build.");
   return city;
 };
+export const buildTypedCities = (): CityMap[] => [richPoorInput, ruinedInput].map((input) => {
+  const city = buildCity(input, "collis-regis");
+  if (!city) throw new Error("A typed lab city did not build.");
+  return city;
+});
