@@ -692,8 +692,6 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .st-edge { fill: none; stroke: var(--map-city-kerb); stroke-opacity: .5; stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .st { fill: none; stroke: var(--map-city-street); stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .st-main { stroke: var(--map-city-main); }
-.atlas-sheet .st-edge-2 { stroke-opacity: .38; }
-.atlas-sheet .st-edge-1 { stroke-opacity: .5; }
 .atlas-sheet .st-r2 { stroke: var(--map-city-street); }
 .atlas-sheet .st-r1 { stroke: var(--map-city-street); }
 .atlas-sheet .st-r0 { stroke: var(--map-city-main); }
