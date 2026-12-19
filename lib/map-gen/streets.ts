@@ -271,7 +271,8 @@ export function buildNet(inp: NetIn): NetOut {
 
   // boundaries first: the wall or outline, the grounds of landmarks, inner walls and the market's own shape
   net.commit(ground.map(stub), 3, inp.walled ? inp.wallWidth : 1, true);
-  for (const z of inp.zones) net.commit(z.area, 4, 2, true);
+  // houses face a quay and a park's fence across a lane's width; a castle's or temple's ground is not fronted
+  for (const z of inp.zones) net.commit(z.area, z.kind === "harbour" ? 1 : 4, z.kind === "harbour" ? 1.2 : 2, true);
   for (const z of inp.gateZones) net.commit(z.area, 4, 2, true);
   // an inner wall that stops a few px short of the wall is taken to meet it
   for (const w of inp.inner) {

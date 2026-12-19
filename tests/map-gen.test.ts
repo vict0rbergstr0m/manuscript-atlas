@@ -1185,7 +1185,9 @@ describe("map-gen landmarks", () => {
     const temple = city.landmarks.find(({ kind }) => kind === "temple")!;
     expect(temple.ground).toHaveLength(1);
     expect(temple.buildings.length).toBeGreaterThanOrEqual(2);
-    expect(city.landmarks.find(({ kind }) => kind === "market")!.buildings.every(({ kind }) => kind === "stall")).toBe(true);
+    const bazaar = city.landmarks.find(({ kind }) => kind === "market")!;
+    expect(bazaar.buildings.every(({ kind }) => kind === "stall" || kind === "hall")).toBe(true);
+    expect(bazaar.buildings.filter(({ kind }) => kind === "stall").length).toBeGreaterThanOrEqual(6);
     expect(city.landmarks.find(({ kind }) => kind === "park")!.trees.length).toBeGreaterThan(3);
   });
 

@@ -10,7 +10,7 @@ import { baselineInputs, digest, sample, townInput, unlabelled } from "./city-pl
 vi.setConfig({ testTimeout: 60_000 });
 
 /** Digests of the sample cities and world, without their labels, as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were, and when its roads were classed by traffic and its houses became drawn towns with walls, fields and bridges). The cities with districts changed when districts grew to their size and left open ground between them; every city changed when its blocks grew to leave streets of a lane's width, for the houses cut from them. */
-const BEFORE = { world: "d6ca16b0ffa54e80", vell: "c38e0c701fb763fd", harrowgate: "301cdc2b6554d4ea", saltreach: "04075e270667f039", highwatch: "7b17ff686934791f", collis3: "69565107f9bd634e", collis5: "2af59ba387d8cbeb" };
+const BEFORE = { world: "d6ca16b0ffa54e80", vell: "e40d81b120b66599", harrowgate: "93b86d603333e2da", saltreach: "39e423729a7ce59c", highwatch: "f9d906fa494dde0f", collis3: "a60447e0e5928545", collis5: "5d02fdf255102450" };
 
 /** A city of `town`'s sample map with the plan applied to place `id`. */
 const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput => {

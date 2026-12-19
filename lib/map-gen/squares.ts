@@ -34,7 +34,7 @@ const toward = (from: Pt, a: number, r: number): Pt => [from[0] + Math.cos(a) * 
 
 /** A square where the main streets meet: a funnel, wider toward the trunk (the way the first street comes in) and narrower at the far end, with a mouth where each street enters. 55 to 90 px across, by the size of the city. */
 export function marketShape(seed: number, centre: Pt, radius: number, towards: number[]): Pt[] {
-  const across = clamp(radius * 0.3, 55, 90), L = across / 2, B = L * 0.64, axis = towards.length ? towards[0] : hash2(1, 2, seed) * TAU, n = 18, out: Pt[] = [];
+  const across = clamp(radius * 0.3, 55, 90), L = across / 2, B = L * 0.74, axis = towards.length ? towards[0] : hash2(1, 2, seed) * TAU, n = 18, out: Pt[] = [];
   const c = Math.cos(axis), s = Math.sin(axis);
   for (let k = 0; k < n; k++) {
     const t = (k / n) * TAU, jitter = 0.93 + 0.14 * hash2(k, 5, seed);
@@ -74,13 +74,16 @@ export function fitMarket(poly: Pt[], entries: Pt[], seed: number, big: boolean)
   const centre = r(1, 1) < 0.5 ? { kind: "well" as const, x: c[0], y: c[1], r: 2.6 } : { kind: "cross" as const, x: c[0], y: c[1], r: 2.4 };
   const paths: [Pt, Pt][] = entries.map((e) => [e, c]);
   const clear = (p: Pt, pad: number) => paths.every(([a, b]) => segDist(p[0], p[1], a[0], a[1], b[0], b[1]) > pad);
-  const quadOk = (q: Pt[], margin: number, pad: number) => q.every((p) => inside(poly, p[0], p[1]) && edgeDist(poly, p[0], p[1]) >= margin && clear(p, pad)) && clear([(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2], pad + 1);
+  const quadOk = (q: Pt[], margin: number, pad: number) => q.every((p) => inside(poly, p[0], p[1]) && edgeDist(poly, p[0], p[1]) >= margin && clear(p, pad)) && clear([(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2], pad + 0.6);
   let hall: Pt[] | undefined, pillars: Pt[] | undefined;
   if (big) {
     // a long building on pillars, along one side of the square
-    const order = poly.map((_, i) => i).sort((a, b) => r(2, a) - r(2, b));
-    for (const i of order) {
-      const A = poly[i], Bp = poly[(i + 1) % poly.length], len = dist(A, Bp);
+    // (a side of a round ground is a chord over a few of its corners)
+    const sides: [number, number][] = [];
+    for (const step of [1, 2, 3, 4]) for (let i = 0; i < poly.length; i++) sides.push([i, (i + step) % poly.length]);
+    const order = sides.map((_, i) => i).sort((a, b) => r(2, a) - r(2, b));
+    for (const si of order) {
+      const A = poly[sides[si][0]], Bp = poly[sides[si][1]], len = dist(A, Bp);
       if (len < 24) continue;
       const dir: Pt = [(Bp[0] - A[0]) / len, (Bp[1] - A[1]) / len];
       let nrm: Pt = [-dir[1], dir[0]];
@@ -97,19 +100,24 @@ export function fitMarket(poly: Pt[], entries: Pt[], seed: number, big: boolean)
   // stalls: candidates on rows along the long axis
   let lo = Infinity, hi = -Infinity, e0 = Infinity, e1 = -Infinity;
   for (const p of poly) { const u = (p[0] - c[0]) * long[0] + (p[1] - c[1]) * long[1], v = (p[0] - c[0]) * short[0] + (p[1] - c[1]) * short[1]; lo = Math.min(lo, u); hi = Math.max(hi, u); e0 = Math.min(e0, v); e1 = Math.max(e1, v); }
-  const target = clamp(Math.round(areaOf(poly) / 110), 6, 16), cand: { q: Pt[]; w: number }[] = [];
-  const gap = 9.4, rowGap = 10.5;
-  let row = 0;
-  for (let v = Math.ceil((e0 + 5) / rowGap) * rowGap - rowGap * 0.5; v < e1 - 4 && row < 12; v += rowGap, row++) {
-    for (let u = lo + 5, k = 0; u < hi - 4 && k < 20; u += gap, k++) {
-      const at: Pt = [c[0] + long[0] * u + short[0] * v, c[1] + long[1] * u + short[1] * v];
-      if (r(10 + row, k) < 0.2) continue;
-      const jit: Pt = [at[0] + (r(30 + row, k) - 0.5) * 1.6, at[1] + (r(40 + row, k) - 0.5) * 1.2];
-      const q = quadAt(jit, long, 6.4, 3.8);
-      if (dist(jit, c) < 7.5 || !quadOk(q, 3, 4.5)) continue;
-      if (hall && (hall.some((p) => dist(p, jit) < 3) || inside(hall, jit[0], jit[1]) || edgeDist(hall, jit[0], jit[1]) < 5.5)) continue;
-      cand.push({ q, w: r(50 + row, k) });
+  const target = clamp(Math.round(areaOf(poly) / 110), 6, 16);
+  let cand: { q: Pt[]; w: number }[] = [];
+  // a second, finer pass for a small or crowded square
+  for (const g of [{ w: 6.4, d: 3.8, gap: 8.6, row: 9.6, pad: 3.2, margin: 2.2 }, { w: 5.4, d: 3.2, gap: 7.2, row: 8, pad: 2.4, margin: 1.8 }]) {
+    cand = [];
+    let row = 0;
+    for (let v = Math.ceil((e0 + 4) / g.row) * g.row - g.row * 0.5; v < e1 - 3 && row < 14; v += g.row, row++) {
+      for (let u = lo + 4, k = 0; u < hi - 3 && k < 24; u += g.gap, k++) {
+        const at: Pt = [c[0] + long[0] * u + short[0] * v, c[1] + long[1] * u + short[1] * v];
+        if (r(10 + row, k) < 0.1) continue;
+        const jit: Pt = [at[0] + (r(30 + row, k) - 0.5) * 1.2, at[1] + (r(40 + row, k) - 0.5) * 0.8];
+        const q = quadAt(jit, long, g.w, g.d);
+        if (dist(jit, c) < 7 || !quadOk(q, g.margin, g.pad)) continue;
+        if (hall && (hall.some((p) => dist(p, jit) < 3) || inside(hall, jit[0], jit[1]) || edgeDist(hall, jit[0], jit[1]) < 5)) continue;
+        cand.push({ q, w: r(50 + row, k) });
+      }
     }
+    if (cand.length >= 6) break;
   }
   // an even thinning: every kth candidate, in the order they lie, so that the rows stay loose rather than clumped
   const stalls: Pt[][] = [];

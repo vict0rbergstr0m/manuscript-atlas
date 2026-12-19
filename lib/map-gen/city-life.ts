@@ -328,7 +328,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
     if (lm.kind === "market") {
       squares.push({ at: middle, room: lm.r, poly: ground });
       const crowd = clamp(Math.round(4 + lm.r * 0.18 + r() * 5), 8, 20);
-      for (let k = 0; k < crowd; k++) { const at = spot(2.4); if (at) b.wanderer(town(r), at, 1.1 + r() * 1.5, 0.9 + r() * 1.1, 0.5 + r() * 0.4, r() * 6.28, sizeOf(r)); }
+      for (let k = 0; k < crowd; k++) { const at = spot(4.2); if (at) b.wanderer(town(r), at, 1.1 + r() * 1.5, 0.9 + r() * 1.1, 0.5 + r() * 0.4, r() * 6.28, sizeOf(r)); }
       if (r() < 0.6) { const at = spot(5); if (at) b.wanderer(K.CART, at, 0, 0, 0, 0, 1); }
     } else if (lm.kind === "temple") {
       squares.push({ at: middle, room: lm.r * 0.5, poly: ground });
@@ -405,7 +405,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
     const crowd = clamp(Math.round(6 + (x1 - x0) * 0.1 + r() * 5), 8, 16);
     for (let k = 0, t = 0; k < crowd && t < 80; t++) {
       const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
-      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 2.5 || !free(x, y) || houses.near(x, y, 1) || !openOf(sq, x, y, 2.4)) continue;
+      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 4.2 || !free(x, y) || houses.near(x, y, 1) || !openOf(sq, x, y, 4.2)) continue;
       b.wanderer(town(r), [x, y], 1.1 + r() * 1.5, 0.9 + r() * 1.1, 0.5 + r() * 0.4, r() * 6.28, sizeOf(r));
       k++;
     }
