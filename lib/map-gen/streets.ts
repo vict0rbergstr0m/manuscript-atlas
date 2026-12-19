@@ -2,6 +2,10 @@ import { fbm, hash2 } from "./noise";
 import { Heap } from "./heap";
 import { Net } from "./net";
 import { f1, nearestOnOutline, round1, segX, type Pt, type Region } from "./geometry";
+import { boxOfPoly, edgeDist, marketShape, outsideSquares, smallSquare } from "./squares";
+import type { CityMap } from "./types";
+
+export { marketShape };
 
 /**
  * The streets of a town. They come first and the houses line them: main streets run from each gate to the market square over the lie of the ground,
@@ -10,7 +14,7 @@ import { f1, nearestOnOutline, round1, segX, type Pt, type Region } from "./geom
  */
 
 export type Street = { points: Pt[]; rank: 0 | 1 | 2; width: number };
-export type Square = { kind: "market" | "gate" | "forecourt"; points: Pt[] };
+export type Square = CityMap["squares"][number];
 /** A block of ground between streets: its corners (already pulled back from the street's middle), the kind of street along each side (0-2 street, 3 the wall or outline, 4 other ground that no house fronts) and a key that does not change when something far away does. */
 export type Face = { poly: Pt[]; kinds: number[]; area: number; key: number; outline: boolean };
 export type Zone = { id: string; kind: string; area: Pt[]; zone: Region };
@@ -105,19 +109,6 @@ export type MainOut = {
   /** Each gate's whole street to the square (null where none could be laid), and the part of it that is its own (the rest is a trunk it shares). */
   routes: (Pt[] | null)[]; own: (Pt[] | null)[]; plaza: Pt[] | null;
 };
-
-/** A square where the main streets meet: a rounded shape that opens out toward each street (a funnel). */
-export function marketShape(seed: number, centre: Pt, radius: number, toward: number[]): Pt[] {
-  const R = Math.max(18, Math.min(34, radius * 0.12)), n = 18, out: Pt[] = [];
-  for (let k = 0; k < n; k++) {
-    const t = (k / n) * Math.PI * 2;
-    let flare = 0;
-    for (const a of toward) { const d = Math.abs(Math.atan2(Math.sin(t - a), Math.cos(t - a))); flare = Math.max(flare, 9 * Math.exp(-(d * d) / (2 * 0.3 * 0.3))); }
-    const r = R * (0.88 + 0.24 * hash2(k, 5, seed)) + flare;
-    out.push(round1([centre[0] + Math.cos(t) * r, centre[1] + Math.sin(t) * r]));
-  }
-  return out;
-}
 
 /** The streets from each gate to the market: A* over a coarse grid whose cost is low on dry gentle ground and high near water and on slopes, smoothed, and joined into one trunk where two come close near the square. */
 export function routeMain(inp: MainIn): MainOut {
@@ -252,6 +243,8 @@ export type NetIn = {
   /** The part of each main street that is its own. */
   mains: Pt[][];
   plaza: Pt[] | null; marketZone?: Pt[]; gateSquares: Pt[][];
+  /** The square before each temple and castle, with the landmark it stands before and the middle of its far edge, where a street joins it. */
+  forecourts: { points: Pt[]; of: string; from: Pt }[];
   pattern: "organic" | "grid" | "radial" | "mixed";
   /** The lines of a grid (a pair of ends each, in sheet px) or the rings of a radial plan, laid when the author chose that plan. */
   lines: Pt[][];
@@ -260,14 +253,17 @@ export type NetIn = {
   /** How built-up the town is, 0.3 to 0.98: the denser, the closer its streets. */
   density: number;
 };
-export type NetOut = { streets: Street[]; faces: Face[]; squares: Square[] };
+/** A face too small to build on: a tiny garden with a tree, or a well in a paved nook. */
+export type Pocket = { poly: Pt[]; at: Pt; kind: "tree" | "well" };
+export type NetOut = { streets: Street[]; faces: Face[]; squares: Square[]; pockets: Pocket[] };
 
 const SIDE_CAP = 700;
 
 export function buildNet(inp: NetIn): NetOut {
   const { seed: S, ground } = inp, net = new Net(), streets: Street[] = [];
-  const squares: Pt[][] = [...(inp.plaza ? [inp.plaza] : []), ...inp.gateSquares];
+  const squares: Pt[][] = [...(inp.plaza ? [inp.plaza] : []), ...inp.gateSquares, ...inp.forecourts.map((f) => f.points)];
   const squareRegions = squares.map((s) => ({ s, has: (p: Pt) => inPoly(s, p[0], p[1]) }));
+  const junctions: Square[] = [];
   const spacing = 1.5 - 0.7 * ((inp.density - 0.3) / 0.68);
   const blocked = (p: Pt) => !inp.inGround(p) || inp.wet(p) || inp.zones.some((z) => z.zone.has(p[0], p[1])) || squareRegions.some((q) => q.has(p));
   const record = (pts: Pt[], rank: 0 | 1 | 2) => streets.push({ points: pts.map(round1), rank, width: WIDTH[rank] });
@@ -287,7 +283,9 @@ export function buildNet(inp: NetIn): NetOut {
     net.commit(pts, 4, 4.5, w.closed, 14);
   }
   for (const line of inp.water) net.commit(line, 4, 1.5);
-  if (inp.plaza) net.commit(inp.plaza, 4, 1.4, true);
+  // the squares are fronted by houses like streets: the market's edge as a main street's, the rest as side streets'
+  if (inp.plaza) net.commit(inp.plaza, 0, 1.2, true);
+  for (const q of inp.gateSquares) net.commit(q, 1, 1.2, true);
   // main streets
   inp.mains.forEach((line) => { if (line.length > 1) { net.commit(line, 0, WIDTH[0]); record(line, 0); } });
   // the wall lane: inside the wall, broken where a landmark or water stands
@@ -343,6 +341,46 @@ export function buildNet(inp: NetIn): NetOut {
     firsts.forEach((s, i) => { if (sides.length < SIDE_CAP) sprout(s.pts, 1, 600 + i); });
     const seconds = sides.filter((s) => s.gen === 2).slice();
     seconds.forEach((s, i) => { if (sides.length < SIDE_CAP) sprout(s.pts, 2, 1600 + i); });
+  }
+
+  // the forecourts: each is joined to the nearest street by a short lane, unless a main street ends on it
+  const dryLine = (a: Pt, b: Pt) => {
+    const steps = Math.max(1, Math.ceil(dist(a, b) / 3));
+    for (let t = 1; t < steps; t++) { const q = lerp(a, b, t / steps); if (inp.wet(q) || !inp.inGround(q) || inp.zones.some((z) => z.zone.has(q[0], q[1]))) return false; }
+    return true;
+  };
+  for (const f of inp.forecourts) {
+    net.commit(f.points, 1, 1.2, true);
+    const skip = (e: number) => { const E = net.edges[e]; return E.rank > 2 || (edgeDist(f.points, ...net.nodes[E.a]) < 1.5 && edgeDist(f.points, ...net.nodes[E.b]) < 1.5); };
+    if (net.nearestEdge(f.from, 3, skip) || f.points.some((p) => net.nearestEdge(p, 2.5, skip))) continue;
+    const hit = net.nearestEdge(f.from, 130, skip);
+    if (hit && dryLine(f.from, hit.at)) { net.commit([f.from, hit.at], 1, WIDTH[1]); record([f.from, hit.at], 1); }
+  }
+  // busy junctions are carved out as tiny squares, with a well, a fountain or a tree
+  {
+    const ranks = (v: number) => net.incident[v].filter((e) => !net.edges[e].dead).map((e) => net.edges[e].rank);
+    const radius = ground.reduce((sum, p) => sum + dist(p, inp.ctr), 0) / (ground.length || 1);
+    const taken: Pt[][] = squares.map((q) => q);
+    const cands: { v: number; score: number }[] = [];
+    for (let v = 0; v < net.nodes.length && v < 4000; v++) {
+      const rs = ranks(v), strong = rs.filter((r) => r <= 1).length, p = net.nodes[v], d = dist(p, inp.ctr);
+      if (rs.length < 3 || strong < 2 || (rs.length < 4 && strong < 3 && rs.filter((r) => r === 0).length < 1)) continue;
+      if (d < radius * 0.12 || d > radius * 0.72 || !inp.inGround(p) || inp.wet(p) || inp.zones.some((z) => z.zone.has(p[0], p[1]))) continue;
+      cands.push({ v, score: rs.length * 10 + rs.filter((r) => r === 0).length * 5 + hash2(v, 3, S) * 4 });
+    }
+    cands.sort((a, b) => b.score - a.score || a.v - b.v);
+    const want = inp.density > 0.55 ? 3 : 2, picked: Pt[] = [];
+    for (const { v } of cands) {
+      if (picked.length >= want) break;
+      const p = net.nodes[v];
+      if (picked.some((q) => dist(p, q) < 55) || taken.some((q) => inPoly(q, p[0], p[1]) || edgeDist(q, p[0], p[1]) < 20)) continue;
+      const ring = smallSquare(p, 7 + hash2(v, 4, S) * 4, S + v, hash2(v, 6, S) * 3);
+      if (ring.some((q) => inp.wet(q) || !inp.inGround(q) || inp.zones.some((z) => z.zone.has(q[0], q[1])))) continue;
+      const kind = hash2(v, 5, S) < 0.4 ? "tree" : "well";
+      net.commit(ring, 1, 1.2, true);
+      junctions.push({ kind: "junction", points: ring, centre: { kind, x: f1(p[0]), y: f1(p[1]), r: kind === "well" ? 2.2 : 3 } });
+      picked.push(p); squares.push(ring); squareRegions.push({ s: ring, has: (q: Pt) => inPoly(ring, q[0], q[1]) });
+    }
   }
 
   // A ring that touches nothing (an inner wall that does not reach the wall, a landmark's ground) is joined to the rest by a short lane, so that the blocks round it are whole.
@@ -436,10 +474,30 @@ export function buildNet(inp: NetIn): NetOut {
     }
     if (!added) break;
   }
-  const faces: Face[] = [];
-  for (const raw of net.faces()) { const f = blockOf(raw); if (f && f !== "bad") faces.push(f); }
-  const outSquares: Square[] = [...(inp.plaza ? [{ kind: "market" as const, points: inp.plaza }] : []), ...inp.gateSquares.map((points) => ({ kind: "gate" as const, points }))];
-  return { streets, faces, squares: outSquares };
+  const faces: Face[] = [], pockets: Pocket[] = [];
+  for (const raw of net.faces()) {
+    const f = blockOf(raw);
+    if (f && f !== "bad") { faces.push(f); continue; }
+    // a face too small for a house is a nook: a tiny garden with a tree, or a well
+    if (f !== null || pockets.length >= 60) continue;
+    const a0 = signedArea(raw.pts);
+    if (a0 < 9 || a0 > 420 || new Set(raw.es).size !== raw.es.length) continue;
+    let per = 0;
+    for (let i = 0; i < raw.pts.length; i++) per += dist(raw.pts[i], raw.pts[(i + 1) % raw.pts.length]);
+    if (a0 / (per * per) < 0.03) continue;
+    const c = centroidIn(raw.pts);
+    if (!inp.inGround(c) || inp.wet(c) || squareRegions.some((q) => q.has(c)) || inp.zones.some((z) => z.zone.has(c[0], c[1])) || inp.gateZones.some((z) => z.zone.has(c[0], c[1])) || crossesWall(raw.pts)) continue;
+    const poly = insetPoly(raw.pts, raw.es.map((e) => net.edges[e].width / 2 + 0.5));
+    if (!poly) continue;
+    pockets.push({ poly: poly.map(round1), at: round1(c), kind: hash2(Math.round(c[0]), Math.round(c[1]), S) < 0.35 ? "well" : "tree" });
+  }
+  // no street is drawn across a square: the pieces inside are left out
+  const polys = squares, boxes = polys.map(boxOfPoly);
+  const trimmed: Street[] = [];
+  for (const st of streets) for (const piece of outsideSquares(st.points, polys, boxes)) trimmed.push({ ...st, points: piece });
+  const outSquares: Square[] = [...(inp.plaza ? [{ kind: "market" as const, points: inp.plaza }] : []), ...inp.gateSquares.map((points) => ({ kind: "gate" as const, points })),
+    ...inp.forecourts.map((f) => ({ kind: "forecourt" as const, points: f.points, of: f.of })), ...junctions];
+  return { streets: trimmed, faces, squares: outSquares, pockets };
 }
 
 /** A line lengthened at each end up to `reach` px to the first street it meets, so a grid line that stops a few px short of another still joins it. */

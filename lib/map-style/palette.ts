@@ -57,11 +57,11 @@ export const palette = {
   wall: { base: "#e7d9bb", palisade: "#ebdfc4", stone: "#cdbb95", inner: "#d8c9a6" },
   town: {
     block: "#c9ad84", garden: "#93ab72", field: "#c2ad80", deck: "#d6c39b", street: "#e3d4b1", streetEdge: "#8a6a46", castle: "#e2d5b3",
-    turfEdge: "#5f7a45", stall: "#c4574c", stallShade: "#9a3f38", causeway: "#d9c79f", path: "#e6d8b6", kerb: "#cddcd4",
+    turfEdge: "#5f7a45", stall: "#c4574c", stallShade: "#9a3f38", stallAlt: "#ddd0ae", stallAltShade: "#b5a27a", causeway: "#d9c79f", path: "#e6d8b6", kerb: "#cddcd4",
   },
   /** The city sheet: the paved `street` between the houses, the lighter `main` of a main street and the `plaza` of a square, `yard` the garden behind a ring of houses, and the `wall` of a city, a band of stone lit on its north-west face. */
   city: {
-    street: "#eadfc3", main: "#f3ead2", plaza: "#ece1c4", kerb: "#8a6a46", yard: "#b7c48e", yardEdge: "#7f9363",
+    street: "#eadfc3", main: "#f3ead2", plaza: "#f2e9d0", kerb: "#8a6a46", yard: "#b7c48e", yardEdge: "#7f9363",
     /** The roofs seen from above, muted toward the paper: a dusty terracotta, a grey slate, straw, and weathered wood; the lit slope and the shaded one. */
     roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d7c696", shade: "#ab9b6b" }, weathered: { lit: "#c3b79f", shade: "#908470" } },
     wall: { lit: "#e1d5b8", shade: "#9d8e72", top: "#efe5cc", inner: "#d8cdb0" },

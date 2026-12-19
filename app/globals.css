@@ -692,7 +692,6 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .st-r2 { stroke: var(--map-city-street); }
 .atlas-sheet .st-r1 { stroke: var(--map-city-street); }
 .atlas-sheet .st-r0 { stroke: var(--map-city-main); }
-.atlas-sheet .square-edge { fill: none; stroke: var(--map-city-kerb); stroke-width: 1.2; stroke-opacity: .5; stroke-linejoin: round; }
 .atlas-sheet .square { fill: var(--map-city-plaza); }
 .atlas-sheet .square-stipple { fill: url(#city-stipple); pointer-events: none; }
 .atlas-sheet .st-road { stroke: var(--map-city-main); stroke-opacity: .92; }
@@ -713,6 +712,16 @@ body:has(.map-page) .site-footer { display: none; }
 .atlas-sheet .roof-shade[data-tone="3"] { fill: var(--map-city-roof-weathered-shade); }
 .atlas-sheet .roof-lit.lm-stall { fill: var(--map-town-stall); }
 .atlas-sheet .roof-shade.lm-stall { fill: var(--map-town-stall-shade); }
+.atlas-sheet .roof-lit.lm-stall[data-stall="lit-alt"] { fill: var(--map-town-stall-alt); }
+.atlas-sheet .roof-shade.lm-stall[data-stall="shade-alt"] { fill: var(--map-town-stall-alt-shade); }
+.atlas-sheet .sq-pillar { fill: var(--map-ink); fill-opacity: .7; }
+.atlas-sheet .lm-cross { fill: none; stroke: var(--map-ink); stroke-width: 1.3; stroke-linecap: square; }
+.atlas-sheet .lm-lawn { fill: url(#lm-turf); stroke: none; opacity: .78; }
+.atlas-sheet .lm-hedge { fill: none; stroke: var(--map-town-turf-edge); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 3.2 .8; }
+.atlas-sheet .lm-grave { fill: var(--map-ink); fill-opacity: .62; }
+.atlas-sheet .lm-crate { fill: var(--map-homes-wood-lit); stroke: var(--map-ink); stroke-width: .35; }
+.atlas-sheet .lm-spire.roof-shade { fill: color-mix(in srgb, var(--map-city-roof-slate-shade) 70%, var(--map-ink)); }
+.atlas-sheet .lm-spire.roof-lit { fill: color-mix(in srgb, var(--map-city-roof-slate-lit) 60%, var(--map-ink)); }
 .atlas-sheet .glaze { fill: var(--map-sea-shallow); fill-opacity: .3; stroke: none; }
 .atlas-sheet .wquay-band { fill: none; stroke: var(--map-homes-stone-lit); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 .atlas-sheet .wquay { fill: none; stroke: var(--map-ink); stroke-width: .9; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }

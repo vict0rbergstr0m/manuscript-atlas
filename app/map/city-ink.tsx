@@ -1,5 +1,5 @@
 import { memo, useMemo, type SVGProps } from "react";
-import type { Glyph, Landmark, Pt } from "../../lib/map-gen";
+import type { CityMap, Glyph, Landmark, Pt } from "../../lib/map-gen";
 import { roofOf } from "../../lib/map-gen/buildings";
 import { CITY_RIPPLES, type CityShore } from "../../lib/map-gen/city-shore";
 import { LIGHT, ROOFS, roofPaths, roofSlopes } from "../../lib/map-style";
@@ -10,6 +10,7 @@ import { curve, shapes } from "./sheet";
 
 /** What a city sheet is drawn with, in ink and wash: roofs seen from above and their shadows, the walls and towers, the water, the landmarks. */
 
+type CityMapSquare = CityMap["squares"][number];
 const f = (v: number) => Math.round(v * 10) / 10;
 export const polys = (list: Pt[][]) => list.map((pts) => `M${pts.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}Z`).join("");
 const lineOf = (points: Pt[], closed?: boolean) => `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join("L")}${closed ? "Z" : ""}`;
@@ -112,6 +113,45 @@ const hallRoofs = (points: Pt[]): Pt[][] => points.length === 12
   ? [[points[0], points[5], points[6], points[11]], [points[2], points[3], points[8], points[9]]]
   : [points];
 
+/** Stalls as two-tone awnings, red and cream by turns: the lit and shaded slope of each, and their footprints. */
+const stallLayers = (quads: Pt[][]) => {
+  const lit: Pt[][][] = [[], []], shade: Pt[][][] = [[], []];
+  quads.forEach((points, i) => { const [a, b] = roofSlopes(roofOf(points, 0)); lit[i % 2].push(a); shade[i % 2].push(b); });
+  return { lit, shade };
+};
+
+/** What stands in the squares: the stalls of a market under striped awnings, its hall on pillars, and the cross or well at the middle of a square. Each kind is one path. */
+export const SquareFurniture = memo(function SquareFurniture({ squares }: { squares: CityMapSquare[] }) {
+  const parts = useMemo(() => {
+    const stalls: Pt[][] = [], halls: Pt[][] = [], pillars: Pt[] = [], wells: { x: number; y: number; r: number }[] = [], crosses: Pt[][] = [];
+    for (const q of squares) {
+      stalls.push(...(q.stalls ?? []));
+      if (q.hall) halls.push(q.hall);
+      pillars.push(...(q.pillars ?? []));
+      if (q.centre?.kind === "well") wells.push(q.centre);
+      if (q.centre?.kind === "cross") crosses.push([[q.centre.x - q.centre.r, q.centre.y], [q.centre.x + q.centre.r, q.centre.y]], [[q.centre.x, q.centre.y - q.centre.r], [q.centre.x, q.centre.y + q.centre.r * 1.25]]);
+    }
+    const layers = stallLayers(stalls), roofs = halls.map((quad) => roofSlopes(roofOf(quad, 0)));
+    return { layers, stalls, halls, roofs, pillars, wells, crosses };
+  }, [squares]);
+  const { layers, stalls, halls, roofs, pillars, wells, crosses } = parts;
+  return (
+    <>
+      <Merged className="sq-pillar" d={pillars.map(([x, y]) => shapes.disc({ x: 0, y: 0 }, x, y, 0.7)).join("")} />
+      <Merged className="lm-kerb" d={wells.map(({ x, y, r }) => shapes.disc({ x: 0, y: 0 }, x, y, r + 1.4)).join("")} />
+      <Merged className="lm-well" d={wells.map(({ x, y, r }) => shapes.disc({ x: 0, y: 0 }, x, y, r)).join("")} />
+      <Merged className="lm-cross" d={crosses.map((points) => lineOf(points)).join("")} />
+      <Merged className="roof-shadow" d={polys([...stalls, ...halls])} transform={shadowAt} />
+      <Merged className="roof roof-shade lm-stall" data-stall="shade" d={polys(layers.shade[0])} />
+      <Merged className="roof roof-lit lm-stall" data-stall="lit" d={polys(layers.lit[0])} />
+      <Merged className="roof roof-shade lm-stall" data-stall="shade-alt" d={polys(layers.shade[1])} />
+      <Merged className="roof roof-lit lm-stall" data-stall="lit-alt" d={polys(layers.lit[1])} />
+      <Merged className="roof roof-shade lm-roof" data-tone={0} d={polys(roofs.map(([, b]) => b))} />
+      <Merged className="roof roof-lit lm-roof" data-tone={0} d={polys(roofs.map(([a]) => a))} />
+    </>
+  );
+});
+
 /** Which roofs a kind of landmark has: an index of `ROOFS`. */
 const ROOF_OF: Partial<Record<Landmark["kind"], number>> = { castle: 1, temple: 1, harbour: 3, market: 0 };
 
@@ -121,12 +161,12 @@ const ROOF_OF: Partial<Record<Landmark["kind"], number>> = { castle: 1, temple: 
  */
 export const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { landmark: Landmark }) {
   const parts = useMemo(() => {
-    const tone = ROOF_OF[l.kind] ?? 0, lit: Pt[][] = [], shade: Pt[][] = [], stallLit: Pt[][] = [], stallShade: Pt[][] = [], foot: Pt[][] = [];
+    const tone = ROOF_OF[l.kind] ?? 0, lit: Pt[][] = [], shade: Pt[][] = [], foot: Pt[][] = [], stalls: Pt[][] = [];
     const steeple: { lit: Pt[][]; shade: Pt[][] } = { lit: [], shade: [] };
     const stone: Pt[][] = [], top: Pt[][] = [], gatehouse: Pt[][] = [], passage: Pt[][] = [], piers: Pt[][] = [];
     for (const { kind, points } of l.buildings) {
       if (kind === "hall") for (const quad of hallRoofs(points)) { const [a, b] = roofSlopes(roofOf(quad, tone)); lit.push(a); shade.push(b); foot.push(quad); }
-      else if (kind === "stall") { const [a, b] = roofSlopes(roofOf(points, 0)); stallLit.push(a); stallShade.push(b); foot.push(points); }
+      else if (kind === "stall") { stalls.push(points); foot.push(points); }
       else if (kind === "keep") {
         foot.push(points);
         if (l.kind === "temple") { const [a, b] = pyramid(points); steeple.lit.push(...a); steeple.shade.push(...b); }
@@ -135,13 +175,16 @@ export const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { land
       else if (kind === "passage") passage.push(points);
       else if (kind === "pier") { piers.push(points); foot.push(points); }
     }
-    return { lit, shade, stallLit, stallShade, foot, steeple, stone, top, gatehouse, passage, piers };
+    return { lit, shade, stall: stallLayers(stalls), foot, steeple, stone, top, gatehouse, passage, piers };
   }, [l]);
   const wallPath = polys(l.walls);
   return (
     <g className={`lm lm-${l.kind}`} data-landmark={l.id}>
       <Merged className="lm-ground" d={polys(l.ground)} />
+      <Merged className="lm-lawn" d={polys(l.lawn ?? [])} />
       {group(l.lines, ({ kind }) => kind).map(([kind, lines]) => <Merged key={kind} className={`lm-${kind}`} d={lines.map(({ points, closed }) => lineOf(points, closed)).join("")} />)}
+      <Merged className="lm-grave" d={(l.graves ?? []).map(([x, y]) => `M${f(x - 0.7)},${f(y - 1)}h1.4v2h-1.4z`).join("")} />
+      <Merged className="lm-crate" d={(l.crates ?? []).map(([x, y], i) => (i % 2 ? shapes.disc({ x: 0, y: 0 }, x, y, 1.1) : `M${f(x - 1)},${f(y - 1)}h2v2h-2z`)).join("")} />
       {wallPath && <WallBand d={wallPath} width={5} />}
       <Merged className="lm-pier" d={polys(parts.piers)} />
       <Merged className="roof-shadow" d={polys(parts.foot)} transform={shadowAt} />
@@ -151,10 +194,12 @@ export const LandmarkShape = memo(function LandmarkShape({ landmark: l }: { land
       <Merged className="lm-passage" d={polys(parts.passage)} />
       <Merged className="roof roof-shade lm-roof" data-tone={ROOF_OF[l.kind] ?? 0} d={polys(parts.shade)} />
       <Merged className="roof roof-lit lm-roof" data-tone={ROOF_OF[l.kind] ?? 0} d={polys(parts.lit)} />
-      <Merged className="roof roof-shade lm-stall" data-stall="shade" d={polys(parts.stallShade)} />
-      <Merged className="roof roof-lit lm-stall" data-stall="lit" d={polys(parts.stallLit)} />
-      <Merged className="roof roof-shade" data-tone={1} d={polys(parts.steeple.shade)} />
-      <Merged className="roof roof-lit" data-tone={1} d={polys(parts.steeple.lit)} />
+      <Merged className="roof roof-shade lm-stall" data-stall="shade" d={polys(parts.stall.shade[0])} />
+      <Merged className="roof roof-lit lm-stall" data-stall="lit" d={polys(parts.stall.lit[0])} />
+      <Merged className="roof roof-shade lm-stall" data-stall="shade-alt" d={polys(parts.stall.shade[1])} />
+      <Merged className="roof roof-lit lm-stall" data-stall="lit-alt" d={polys(parts.stall.lit[1])} />
+      <Merged className="roof roof-shade lm-spire" data-tone={1} d={polys(parts.steeple.shade)} />
+      <Merged className="roof roof-lit lm-spire" data-tone={1} d={polys(parts.steeple.lit)} />
       {group(l.dots, ({ kind }) => kind).map(([kind, dots]) => <Merged key={kind} className={`lm-${kind}`} d={dots.map(({ x, y, r }) => shapes.disc({ x: 0, y: 0 }, x, y, r)).join("")} />)}
       <Towers towers={l.towers} />
     </g>

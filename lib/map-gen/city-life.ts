@@ -366,6 +366,18 @@ export function cityLife(city: CityMap, seed = 0): Life {
     }
   });
 
+  // ---------------------------------------------------------------- figures standing on the parvis of a temple and the forecourt of a castle
+  city.squares.forEach((sq, si) => {
+    if (sq.kind !== "forecourt" || sq.points.length < 3) return;
+    const r = stream(960 + si), [x0, y0, x1, y1] = boxOf(sq.points), want = 2 + Math.floor(r() * 3);
+    for (let k = 0, t = 0; k < want && t < 60; t++) {
+      const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
+      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 3 || !free(x, y) || houses.near(x, y, 1)) continue;
+      b.wanderer(town(r), [x, y], 0.8 + r(), 0.6 + r() * 0.6, 0.18 + r() * 0.15, r() * 6.28, sizeOf(r));
+      k++;
+    }
+  });
+
   // ---------------------------------------------------------------- pigeons: a flock in each square settles, rises together and settles again
   {
     const spots = squares.slice(0, 3);
@@ -383,7 +395,9 @@ export function cityLife(city: CityMap, seed = 0): Life {
     });
   }
 
-  // The town's own market square, where no market was laid by hand, has its crowd too.
+  // The town's own market square, where no market was laid by hand, has its crowd too: among the stalls, never in them or the hall.
+  const openOf = (sq: CityMap["squares"][number], x: number, y: number, keep: number) =>
+    !(sq.stalls ?? []).some((q) => inside(q, x, y) || edgeDist(q, x, y) < keep) && !(sq.hall && (inside(sq.hall, x, y) || edgeDist(sq.hall, x, y) < keep)) && !(sq.centre && Math.hypot(sq.centre.x - x, sq.centre.y - y) < sq.centre.r + keep);
   city.squares.forEach((sq, si) => {
     if (sq.kind !== "market" || sq.points.length < 3 || squares.some(({ at }) => inside(sq.points, at[0], at[1]))) return;
     const r = stream(950 + si), middle = centreOf(sq.points), [x0, y0, x1, y1] = boxOf(sq.points);
@@ -391,7 +405,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
     const crowd = clamp(Math.round(6 + (x1 - x0) * 0.1 + r() * 5), 8, 16);
     for (let k = 0, t = 0; k < crowd && t < 80; t++) {
       const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
-      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 2.5 || !free(x, y) || houses.near(x, y, 1)) continue;
+      if (!inside(sq.points, x, y) || edgeDist(sq.points, x, y) < 2.5 || !free(x, y) || houses.near(x, y, 1) || !openOf(sq, x, y, 2.4)) continue;
       b.wanderer(town(r), [x, y], 1.1 + r() * 1.5, 0.9 + r() * 1.1, 0.5 + r() * 0.4, r() * 6.28, sizeOf(r));
       k++;
     }

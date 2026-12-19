@@ -1,6 +1,7 @@
 import type { LandmarkType } from "../schema/place-types";
 import { f1, round1, type Pt } from "./geometry";
 import { hash2 } from "./noise";
+import { edgeDist, inside } from "./squares";
 import type { Glyph, Landmark } from "./types";
 
 /** What the size slider counts, in city px a unit; a landmark's radius is its size times this. */
@@ -57,14 +58,28 @@ export function buildLandmark(spec: Spec): Landmark {
     out.buildings.push({ kind: "keep", points: box(at, -0.38 * r, -0.19 * r, 0.06 * r, 0.19 * r) });
     for (const [u, v] of [[-0.38, -0.19], [-0.38, 0.19], [0.06, -0.19], [0.06, 0.19]]) tower(at(u * r, v * r), 0.045 * r);
   } else if (kind === "temple") {
-    // A long nave and a transept, a bell tower at the front and a small square before it.
+    // A cruciform church: a long nave, a transept and a bell tower at the west end, which faces the parvis. Behind it a churchyard with graves and trees; before it an apron of cobbles.
     const w = 0.17 * r, u0 = -0.8 * r, u1 = 0.34 * r, t0 = -0.4 * r, t1 = -0.1 * r, tv = 0.48 * r;
     const cross: [number, number][] = [[u1, -w], [t1, -w], [t1, -tv], [t0, -tv], [t0, -w], [u0, -w], [u0, w], [t0, w], [t0, tv], [t1, tv], [t1, w], [u1, w]];
-    out.buildings.push({ kind: "hall", points: cross.map(([u, v]) => at(u, v)) });
+    const church = cross.map(([u, v]) => at(u, v));
+    out.buildings.push({ kind: "hall", points: church });
     out.buildings.push({ kind: "keep", points: box(at, u1 - 0.02 * r, -0.15 * r, u1 + 0.24 * r, 0.15 * r) });
-    out.ground.push(ring(...at(0.67 * r, 0), 0.33 * r, 16));
-    const well = at(0.67 * r, 0);
-    out.dots.push({ kind: "well", x: well[0], y: well[1], r: Math.max(2.2, 0.04 * r) });
+    const arc = (rr: number, from: number, to: number, n: number): Pt[] => Array.from({ length: n + 1 }, (_, k): Pt => { const a = from + ((to - from) * k) / n; return at(rr * Math.cos(a), rr * Math.sin(a)); });
+    const cut = 0.6 * r, aApron = Math.acos(cut / (0.97 * r)), aYard = Math.acos(cut / (0.94 * r));
+    out.ground.push(arc(0.97 * r, -aApron, aApron, 8));
+    const yard = arc(0.94 * r, aYard, TAU - aYard, 18);
+    out.lawn = [yard];
+    out.lines.push({ kind: "hedge", points: yard });
+    const graves: Pt[] = [], seats: Pt[] = [];
+    for (let gy = -0.86 * r, row = 0; gy <= 0.86 * r && graves.length < 70; gy += 6.2, row++) for (let gx = -0.88 * r, k = 0; gx <= 0.5 * r; gx += 6.2, k++) {
+      const p = at(gx + (h(600 + row * 31 + k) - 0.5) * 2.4, gy + (h(700 + row * 31 + k) - 0.5) * 2.4);
+      if (Math.hypot(p[0] - x, p[1] - y) > 0.84 * r || h(800 + row * 31 + k) > 0.55) continue;
+      if (inside(church, p[0], p[1]) || edgeDist(church, p[0], p[1]) < 3.4) continue;
+      graves.push(p);
+    }
+    out.graves = graves;
+    for (let k = 0; k < 3; k++) { const a = Math.PI + (h(900 + k) - 0.5) * 1.5 + (k - 1) * 0.55, p = at(Math.cos(a) * 0.74 * r, Math.sin(a) * 0.74 * r); if (!inside(church, p[0], p[1]) && edgeDist(church, p[0], p[1]) > 4) seats.push(p); }
+    out.trees = seats.map((p, k) => ({ x: f1(p[0]), y: f1(p[1]), icon: treeIcons[Math.floor(h(950 + k) * treeIcons.length)], scale: f1(0.9 + h(960 + k) * 0.4) })).sort((a, b) => a.y - b.y);
   } else if (kind === "market") {
     // Paved ground with a fountain in a kerb ring, and stalls round it.
     out.ground.push(Array.from({ length: 16 }, (_, k): Pt => { const a = (k / 16) * TAU, rr = r * (0.9 + 0.07 * h(10 + k)); return [x + Math.cos(a) * rr, y + Math.sin(a) * rr]; }));
@@ -79,10 +94,12 @@ export function buildLandmark(spec: Spec): Landmark {
     // A lawn with a winding path, a pond and trees between.
     const phase = h(3) * TAU;
     out.ground.push(Array.from({ length: 24 }, (_, k): Pt => { const a = (k / 24) * TAU, rr = r * (0.84 + 0.1 * Math.sin(3 * a + phase) + 0.05 * h(30 + k)); return [x + Math.cos(a) * rr, y + Math.sin(a) * rr]; }));
-    const path = Array.from({ length: 9 }, (_, k): Pt => at(-0.9 * r + (k / 8) * 1.8 * r, Math.sin((k / 8) * Math.PI * 2 + phase) * 0.22 * r));
-    out.lines.push({ kind: "path", points: path });
-    const pond = r >= 40 ? at(0.2 * r, -0.4 * r + 0.16 * r * Math.sin(phase)) : undefined;
-    if (pond) out.dots.push({ kind: "pond", x: pond[0], y: pond[1], r: 0.14 * r });
+    const ph = h(4) * TAU, loop = Array.from({ length: 16 }, (_, k): Pt => { const a = (k / 16) * TAU, rr = 0.52 * r * (1 + 0.12 * Math.sin(3 * a + ph)); return at(Math.cos(a) * rr, Math.sin(a) * rr * 0.9); });
+    out.lines.push({ kind: "path", points: loop, closed: true });
+    out.lines.push({ kind: "hedge", points: out.ground[0].map((p): Pt => [x + (p[0] - x) * 0.97, y + (p[1] - y) * 0.97]), closed: true });
+    const path = [...loop, loop[0]];
+    const pond = r >= 40 ? at(0.06 * r, 0.04 * r * Math.sin(phase)) : undefined;
+    if (pond) out.dots.push({ kind: "pond", x: pond[0], y: pond[1], r: 0.15 * r });
     const trees: Glyph[] = [];
     for (let gy = -r; gy <= r; gy += 14) for (let gx = -r; gx <= r; gx += 14) {
       const k = Math.round((gx + r) / 14) * 31 + Math.round((gy + r) / 14), px = x + gx + (h(100 + k) - 0.5) * 9, py = y + gy + (h(200 + k) - 0.5) * 9;
@@ -101,6 +118,14 @@ export function buildLandmark(spec: Spec): Landmark {
       const v = piers === 1 ? 0 : -0.7 * r + (k / (piers - 1)) * 1.4 * r, len = (0.5 + 0.35 * h(40 + k)) * r;
       out.buildings.push({ kind: "pier", points: box(at, quay - 0.03 * r, v - width / 2, quay + len, v + width / 2) });
     }
+    // crates and barrels along the quay edge, between the piers
+    const stacks: Pt[] = [];
+    for (let k = 0, v = -span * r + 6; v < span * r - 4 && k < 40; v += 5 + 4 * h(70 + k), k++) {
+      if (h(90 + k) < 0.45) continue;
+      if (Array.from({ length: piers }, (_, i) => piers === 1 ? 0 : -0.7 * r + (i / (piers - 1)) * 1.4 * r).some((pv) => Math.abs(pv - v) < width / 2 + 3)) continue;
+      stacks.push(at(quay - 2.6 - h(110 + k) * 3, v));
+    }
+    out.crates = stacks;
     const sheds = dock ? 1 : 3;
     for (let k = 0; k < sheds; k++) {
       const v = sheds === 1 ? 0 : (k - 1) * 0.6 * r, depth = (0.28 + 0.08 * h(50 + k)) * r;
@@ -120,6 +145,9 @@ export function buildLandmark(spec: Spec): Landmark {
   out.towers = out.towers.map(({ x: tx, y: ty, r: tr }) => ({ x: f1(tx), y: f1(ty), r: f1(tr) }));
   out.lines = out.lines.map(({ points, ...rest }) => ({ ...rest, points: rp(points) }));
   out.dots = out.dots.map(({ x: dx, y: dy, r: dr, kind: k }) => ({ kind: k, x: f1(dx), y: f1(dy), r: f1(dr) }));
+  if (out.lawn) out.lawn = out.lawn.map(rp);
+  if (out.graves) out.graves = out.graves.map(round1);
+  if (out.crates) out.crates = out.crates.map(round1);
   return out;
 }
 

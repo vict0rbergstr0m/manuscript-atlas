@@ -18,7 +18,8 @@ import { colourDistricts, groundRings, inset, outlineRing } from "./district-are
 import { blendRadii, bendRadii, fromPolar, holdRadii, isPinned, polarOf, polarWhere, radiusAt, roundedHull, wallOwnerId, type Circle } from "./wall-shape";
 import { icons, solveWorld } from "./world";
 import { ROOF_TONES, type House } from "./buildings";
-import { buildNet, marketShape, routeMain, type Square } from "./streets";
+import { buildNet, routeMain, type Square } from "./streets";
+import { clipAtSquares, edgeDist as polyEdgeDist, fitMarket, forecourtOf, marketShape, inside as polyInside } from "./squares";
 import { buildLots } from "./lots";
 import { cityShore } from "./city-shore";
 
@@ -774,12 +775,33 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     ...rivers.flatMap((r) => [1, -1].flatMap((side) => runsWhere(beside(r.points, side * (r.width / 2 + 1.5)), inGround))),
     ...coasts.flatMap((line) => runsWhere(line.closed ? [...line.points, line.points[0]] : line.points, inGround)),
   ];
+  // landmarks, drawn from where they stand and the way they face
+  const landmarks: Landmark[] = plans.map((p) => {
+    let angle = p.angle;
+    if (p.kind === "castle" || p.kind === "temple") {
+      let toward = entries.get(p.id), best = 3 * p.r;
+      if (!toward) for (const g of gates) for (const q of g.street ?? []) { const d = Math.hypot(q[0] - p.x, q[1] - p.y); if (d < best) { best = d; toward = q; } }
+      toward ??= ctr;
+      angle = Math.hypot(toward[0] - p.x, toward[1] - p.y) > 4 ? f1((Math.atan2(toward[1] - p.y, toward[0] - p.x) * 180) / Math.PI) : 90;
+    }
+    return buildLandmark({ id: p.id, kind: p.kind, x: p.x, y: p.y, r: p.r, angle, seed: S, ...(p.dock ? { dock: true } : {}) });
+  });
+  const bigTown = (world.settlements[c.id]?.population ?? 0) > 8000;
+  // the squares before a temple and a castle, and where the main streets stop at each square's edge
+  const forecourts = landmarks.flatMap((l) => {
+    if (l.kind !== "temple" && l.kind !== "castle") return [];
+    const points = l.kind === "temple" ? forecourtOf(l, 0.9, 1.5, 0.45, 0.62) : forecourtOf(l, 0.98, 1.3, 0.3, 0.42);
+    return [{ points, of: l.id, from: round1([(points[1][0] + points[2][0]) / 2, (points[1][1] + points[2][1]) / 2]) as Pt }];
+  });
+  const plazaPoly = routed.plaza ?? (custom && !marketGround ? marketShape(S + idNum(c.id), ctr, wallMean, gates.map((g) => Math.atan2(g.y - ctr[1], g.x - ctr[0]))) : null);
+  const stops = [...(plazaPoly ? [plazaPoly] : []), ...forecourts.map((f) => f.points)];
+  const mains = mainOwn.map((line) => (line.length > 1 ? clipAtSquares(line, stops) : line));
   const net = buildNet({
     seed: S + idNum(c.id), ctr, ground: wall, walled, wallWidth: design.wall === "palisade" ? 4 : 8,
     inGround: (p) => wallRegion.has(...p) && (!footprint || footprint.has(...toWd(...p))), wet: (p) => !streetDry(p),
     inner: innerWalls.map((w) => ({ points: w.points, closed: w.closed })), water: waterLines,
     zones: plans.flatMap((q, k) => q.kind === "gate" ? [] : [zoneOf(q, k)]), gateZones: plans.flatMap((q, k) => q.kind === "gate" ? [zoneOf(q, k)] : []),
-    mains: mainOwn, plaza: routed.plaza ?? (custom && !marketGround ? marketShape(S + idNum(c.id), ctr, wallMean, gates.map((g) => Math.atan2(g.y - ctr[1], g.x - ctr[0]))) : null), ...(marketGround ? { marketZone: marketGround } : {}), gateSquares,
+    mains, plaza: plazaPoly, forecourts, ...(marketGround ? { marketZone: marketGround } : {}), gateSquares,
     pattern: design.streets, lines: design.streets === "radial" ? ringLines : gridLines, core: (p) => core(p, del.find(p[0], p[1])),
     density: built,
   });
@@ -896,17 +918,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   gl.sort((a, b) => a.y - b.y);
   for (const g of gl) { g.x = f1(g.x); g.y = f1(g.y); g.scale = Math.round(g.scale * 100) / 100; }
 
-  // landmarks, drawn from where they stand and the way they face
-  const landmarks: Landmark[] = plans.map((p) => {
-    let angle = p.angle;
-    if (p.kind === "castle" || p.kind === "temple") {
-      let toward = entries.get(p.id), best = 3 * p.r;
-      if (!toward) for (const g of gates) for (const q of g.street ?? []) { const d = Math.hypot(q[0] - p.x, q[1] - p.y); if (d < best) { best = d; toward = q; } }
-      toward ??= ctr;
-      angle = Math.hypot(toward[0] - p.x, toward[1] - p.y) > 4 ? f1((Math.atan2(toward[1] - p.y, toward[0] - p.x) * 180) / Math.PI) : 90;
-    }
-    return buildLandmark({ id: p.id, kind: p.kind, x: p.x, y: p.y, r: p.r, angle, seed: S, ...(p.dock ? { dock: true } : {}) });
-  });
   const stands = new Map(landmarks.map((l) => [l.id, l]));
   const markers: Marker[] = [stands.has(c.id) ? { id: c.id, x: ctr[0], y: ctr[1], icon: "", scale: 1, box: stands.get(c.id)!.r } : { id: c.id, x: ctr[0], y: ctr[1], icon: icons[c.type], scale: 2 }];
   const labels: Label[] = [];
@@ -1029,11 +1040,29 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     return Math.min(ROOF_TONES - 1, Math.floor(Math.max(0, Math.min(0.999, (fbm(p[0] / 120, p[1] / 120, S + 31) - 0.25) / 0.5)) * ROOF_TONES));
   };
   // the plots along every street, and what is left of each block is its yard
-  const forecourts: Square[] = landmarks.filter((l) => l.kind === "temple").map((l) => {
-    const t = (l.angle * Math.PI) / 180, dx = Math.cos(t), dy = Math.sin(t), px = -dy, py = dx, at = (u: number, v: number): Pt => round1([l.x + dx * u * l.r + px * v * l.r, l.y + dy * u * l.r + py * v * l.r]);
-    return { kind: "forecourt" as const, points: [at(0.9, -0.5), at(1.55, -0.68), at(1.55, 0.68), at(0.9, 0.5)] };
+  // the market square (a funnel of the town's own, or the market landmark) is furnished: a cross or well, stalls in loose rows, a hall in a big town
+  const gardens_extra: Pt[][] = [];
+  const entriesAt = (ring: Pt[]) => mains.flatMap((line) => [line[0], line[line.length - 1]]).filter((p) => polyEdgeDist(ring, p[0], p[1]) < 4);
+  const squares: Square[] = net.squares.map((q) => {
+    if (q.kind !== "market") return q;
+    const fit = fitMarket(q.points, entriesAt(q.points), S + idNum(c.id) + 7, bigTown);
+    return { ...q, stalls: fit.stalls, ...(fit.hall ? { hall: fit.hall, pillars: fit.pillars } : {}), centre: fit.centre };
   });
-  const squares: Square[] = [...net.squares, ...forecourts];
+  for (const l of landmarks) {
+    if (l.kind !== "market" || !l.ground[0]) continue;
+    const fit = fitMarket(l.ground[0], entriesAt(l.ground[0]), S + idNum(l.id) + 7, bigTown);
+    l.buildings = [...l.buildings.filter(({ kind }) => kind !== "stall"), ...fit.stalls.map((points) => ({ kind: "stall" as const, points })), ...(fit.hall ? [{ kind: "hall" as const, points: fit.hall }] : [])];
+    l.lines = l.lines.filter(({ kind }) => kind !== "kerb");
+    l.dots = l.dots.filter(({ kind }) => kind !== "well");
+    if (fit.centre.kind === "well") l.dots.push({ kind: "well", x: fit.centre.x, y: fit.centre.y, r: fit.centre.r });
+    else { const { x, y } = fit.centre; l.lines.push({ kind: "cross", points: [[x - 2.4, y], [x + 2.4, y]] }, { kind: "cross", points: [[x, y - 2.4], [x, y + 3]] }); }
+  }
+  // the nooks: a face too small to build on is a tiny garden with a tree, or a well in a paved corner
+  for (const pocket of net.pockets) {
+    if (pocket.kind === "well") squares.push({ kind: "junction", points: pocket.poly, centre: { kind: "well", x: pocket.at[0], y: pocket.at[1], r: 1.8 } });
+    else { gardens_extra.push(pocket.poly); gl.push({ x: pocket.at[0], y: pocket.at[1], icon: "g-tree2", scale: 0.9 }); }
+  }
+  for (const q of squares) if (q.kind === "junction" && q.centre?.kind === "tree") gl.push({ x: q.centre.x, y: q.centre.y, icon: "g-tree2", scale: 1.1 });
   const squareZones = squares.map((q) => region(q.points));
   const landBoxes = landArea.map((area) => region(area));
   const boxOfRegion = (r: ReturnType<typeof region>) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of r.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { r, x0, y0, x1, y1 }; };
@@ -1057,7 +1086,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   });
   buildings.push(...lots.buildings);
   courtyards.push(...lots.courtyards);
-  const gardens = lots.gardens;
+  const gardens = [...lots.gardens, ...gardens_extra];
   gl.push(...lots.glyphs);
   gl.sort((a, b) => a.y - b.y);
 

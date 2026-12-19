@@ -107,7 +107,12 @@ export type Landmark = {
   walls: Pt[][];
   buildings: { kind: "keep" | "hall" | "stall" | "gatehouse" | "pier" | "passage"; points: Pt[] }[];
   towers: { x: number; y: number; r: number }[];
-  lines: { kind: "causeway" | "quay" | "path" | "kerb"; points: Pt[]; closed?: boolean }[];
+  lines: { kind: "causeway" | "quay" | "path" | "kerb" | "hedge" | "cross"; points: Pt[]; closed?: boolean }[];
+  /** Green ground: a churchyard's lawn. */
+  lawn?: Pt[][];
+  /** Tiny grave marks of a churchyard, and the crates and barrels of a quay: each kind is drawn as one path. */
+  graves?: Pt[];
+  crates?: Pt[];
   dots: { kind: "well" | "pond"; x: number; y: number; r: number }[];
   trees: Glyph[];
 };
@@ -144,7 +149,10 @@ export type CityMap = {
   /** Every street: a line, its `rank` (0 a main street from a gate to the market, 1 a side street, 2 a lane) and its width in sheet px. */
   streets: { points: Pt[]; rank: 0 | 1 | 2; width: number }[];
   /** The squares: the market where the main streets meet, a small one inside each gate, and one before each temple. */
-  squares: { kind: "market" | "gate" | "forecourt"; points: Pt[] }[];
+  squares: { kind: "market" | "gate" | "forecourt" | "junction"; points: Pt[];
+    /** The id of the landmark a forecourt stands before. */ of?: string;
+    /** A market's stalls (quads) and hall, the pillars of the hall, and the cross, well or tree at the middle of a square. */
+    stalls?: Pt[][]; hall?: Pt[]; pillars?: Pt[]; centre?: { kind: "cross" | "well" | "tree"; x: number; y: number; r: number } }[];
   /** The houses cut from the blocks: a row along each street's front, shoulder to shoulder, or a few whole ones in a small block. `ridge` is a chord of the outline along its long axis, which splits the roof into its two slopes; `tone` is the kind of roof (an index of the quarter's roofs, see lib/map-style/roofs.ts). */
   buildings: { points: Pt[]; ridge: [Pt, Pt]; tone: number }[];
   /** The yards the rings of houses stand round. */
