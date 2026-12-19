@@ -9,8 +9,11 @@ import { baselineInputs, digest, sample, townInput, unlabelled } from "./city-pl
 // Each test builds several whole cities.
 vi.setConfig({ testTimeout: 60_000 });
 
-/** Digests of the sample cities and world, without their labels, as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were, and when its roads were classed by traffic and its houses became drawn towns with walls, fields and bridges). The cities with districts changed when districts grew to their size and left open ground between them; every city changed when its blocks grew to leave streets of a lane's width, for the houses cut from them. */
-const BEFORE = { world: "d6ca16b0ffa54e80", vell: "e40d81b120b66599", harrowgate: "93b86d603333e2da", saltreach: "39e423729a7ce59c", highwatch: "f9d906fa494dde0f", collis3: "a60447e0e5928545", collis5: "5d02fdf255102450" };
+/** Digests of the sample cities and world, without their labels (the cities also without their outskirts, which have their own tests; the cities' digests were made again when the land outside the walls became houses along the roads and strips of field, which took the stray house glyphs out and cleared the forest where it stands, and put bridges where a road crosses a river), as they are drawn with no plan chosen (the world changed when its waves and marsh marks were redrawn, and again when its peaks and hills were, and when its roads were classed by traffic and its houses became drawn towns with walls, fields and bridges). The cities with districts changed when districts grew to their size and left open ground between them; every city changed when its blocks grew to leave streets of a lane's width, for the houses cut from them. */
+const BEFORE = { world: "d6ca16b0ffa54e80", vell: "a1b31d0b2a984c0b", harrowgate: "3f3c7c96ec9cf0c8", saltreach: "d57b72d5cc1e64d7", highwatch: "1b77d256ab919046", collis3: "66709092eac269ac", collis5: "5060cfa4ad695126" };
+
+/** A city without the land outside its walls (its fields, suburbs, mill and orchards are laid along its roads and have their own tests). */
+const plan = ({ fields: _fields, outskirts: _outskirts, ...rest }: CityMap) => rest;
 
 /** A city of `town`'s sample map with the plan applied to place `id`. */
 const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput => {
@@ -21,7 +24,9 @@ const planned = (input: MapInput, id: string, plan: CityPlanValues): MapInput =>
 const city = (plan: CityPlanValues, seed = 3) => buildCity(planned(townInput(seed), "city", plan), "city")!;
 /** The sample town with a sea lying south of it. */
 const seaTown = (extra: MapInput["places"] = []): MapInput => { const t = townInput(3); t.places.push({ id: "w", name: "Grey Sea", type: "sea", x: 50, y: 62, reach: 10 }, ...extra); return t; };
-const houses = (c: CityMap) => c.glyphs.filter(({ icon }) => icon === "g-house").length;
+/** The middles of the houses outside the walls. */
+const suburb = (c: CityMap) => c.outskirts.houses.map(({ points }) => ({ x: points.reduce((s, p) => s + p[0], 0) / points.length, y: points.reduce((s, p) => s + p[1], 0) / points.length }));
+const houses = (c: CityMap) => c.outskirts.houses.length;
 /** Segment angles folded to [0, 90) relative to an axis, and how far each is from the nearest axis direction (degrees). */
 const offAxis = (a: [number, number], b: [number, number], axis: number) => {
   const angle = ((((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI - axis) % 90) + 90) % 90;
@@ -31,7 +36,7 @@ const offAxis = (a: [number, number], b: [number, number], axis: number) => {
 describe("a city with no plan", () => {
   it("is drawn exactly as before the plan existed", () => {
     expect(digest(unlabelled(buildWorld(sample())))).toBe(BEFORE.world);
-    for (const [name, input, id] of baselineInputs) expect(digest(unlabelled(buildCity(input, id)!)), name).toBe(BEFORE[name as keyof typeof BEFORE]);
+    for (const [name, input, id] of baselineInputs) expect(digest(unlabelled(plan(buildCity(input, id)!))), name).toBe(BEFORE[name as keyof typeof BEFORE]);
   });
 
   it("is the same when every field is set to its default, and adds nothing to the map", () => {
@@ -221,13 +226,15 @@ describe("outskirts", () => {
     expect(sizes.many.houses).toBeGreaterThan(sizes.some.houses);
     expect(sizes.many.fields).toBeGreaterThan(sizes.some.fields);
     // the automatic setting is what a plain city has
-    expect(sizes.auto).toEqual({ fields: buildCity(townInput(3), "city")!.fields.length, houses: 0 });
+    const plain = buildCity(townInput(3), "city")!;
+    expect(sizes.auto).toEqual({ fields: plain.fields.length, houses: plain.outskirts.houses.length });
+    expect(plain.outskirts.houses.length).toBeGreaterThan(0);
   });
 
   it("keeps houses and fields off the water, off the wall and in the sheet", () => {
     for (const outskirts of ["some", "many"] as const) {
       const c = city({ outskirts, wall: "double" }), inner = c.plan!.outer!.points;
-      for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) {
+      for (const g of suburb(c)) {
         expect(polygonContains(c.wall, [g.x, g.y])).toBe(false);
         expect(g.x).toBeGreaterThan(0); expect(g.x).toBeLessThan(c.width); expect(g.y).toBeGreaterThan(0); expect(g.y).toBeLessThan(c.height);
         expect(nearestOnOutline(inner, g.x, g.y).d).toBeGreaterThan(3);
@@ -236,10 +243,12 @@ describe("outskirts", () => {
     }
   });
 
-  it("strips fields along the roads, hatched to match", () => {
-    const strips = city({ outskirts: "some" }).fields;
-    expect(strips.every(({ points }) => points.length === 4)).toBe(true);
-    expect(new Set(strips.map(({ pattern }) => pattern)).size).toBeGreaterThan(1);
+  it("lays strips of field out from the roads, in several tones, and larger fields beyond them", () => {
+    const fields = city({ outskirts: "some" }).fields;
+    expect(fields.every(({ points }) => points.length === 4)).toBe(true);
+    expect(new Set(fields.map(({ tone }) => tone)).size).toBeGreaterThan(1);
+    expect(fields.some(({ far }) => far)).toBe(true);
+    expect(fields.some(({ far }) => !far)).toBe(true);
   });
 });
 
@@ -302,7 +311,7 @@ describe("a river through the city", () => {
       for (const poly of [...c.blocks, ...c.gardens]) for (const p of poly) expect(away(p, river.points), streets).toBeGreaterThan(river.width / 2);
       for (const house of c.buildings) for (const p of house.points) expect(away(p, river.points), streets).toBeGreaterThan(river.width / 2);
       for (const street of c.streets) for (const p of street.points) if (street.rank !== 0) expect(away(p, river.points), streets).toBeGreaterThan(river.width / 2 - 1);
-      for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
+      for (const g of suburb(c)) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
     }
   });
 
@@ -313,7 +322,7 @@ describe("a river through the city", () => {
       expect(c.innerWalls.length).toBeGreaterThan(0);
       expect(c.labels.filter(({ kind }) => kind === "district")).toHaveLength(2);
       const river = c.rivers.at(-1)!;
-      for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
+      for (const g of suburb(c)) expect(away([g.x, g.y], river.points)).toBeGreaterThan(river.width / 2);
       for (const field of c.fields) for (const p of field.points) expect(polygonContains(c.wall, p)).toBe(false);
     }
     const radial = city({ water: "river", streets: "radial", mainStreets: 5 }), river = radial.rivers.at(-1)!;
@@ -346,7 +355,7 @@ describe("a coast or a lake", () => {
           ring.forEach((p, k) => line.slice(1).forEach((q, j) => expect(segX(p, ring[(k + 1) % ring.length], line[j], q), `${water} ${side}`).toBeNull()));
         }
         for (const poly of [...c.blocks, ...c.gardens]) for (const p of poly) expect(polygonContains(fill, p)).toBe(false);
-        for (const g of c.glyphs.filter(({ icon }) => icon === "g-house")) expect(polygonContains(fill, [g.x, g.y])).toBe(false);
+        for (const g of suburb(c)) expect(polygonContains(fill, [g.x, g.y])).toBe(false);
         // the city keeps its ground: the shore cuts the footprint, not all of it
         expect(c.blocks.length).toBeGreaterThan(20);
         expect(c.water!.quays.length).toBeGreaterThan(0);

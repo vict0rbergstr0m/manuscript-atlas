@@ -33,6 +33,23 @@ export type Glyph = { x: number; y: number; icon: string; scale: number; angle?:
 export type Spot = { x: number; y: number; angle: number; scale?: number; icon?: string };
 /** A patch of farmland: four corners, a tone of the field palette (0-3) and the turn of its furrows in degrees. */
 export type Field = { points: [Pt, Pt, Pt, Pt]; tone: number; angle: number };
+/** A field of a city's open land: a quad, a tone of the field palette (0 stubble, 1 crop, 2 plough, 3 young green) and the turn of its furrows in degrees. A strip of an open field is long and narrow, running out from a road; `far` marks the larger, more ragged patches further out, where beasts graze. */
+export type CityField = { points: Pt[]; tone: number; angle: number; far?: true };
+/**
+ * What lies outside a city's walls beside the roads out of its gates: the houses strung along them (roofs like the city's, `tone` an index of `ROOFS`),
+ * the kitchen gardens behind them, the hedgerows round groups of strips, plots and gardens (open lines, thin), orchards (a hedged plot and the discs of its trees),
+ * one mill, the stretches of road the houses stand along, and where farmers work.
+ */
+export type Outskirts = {
+  houses: { points: Pt[]; ridge: [Pt, Pt]; tone: number }[];
+  gardens: Pt[][];
+  hedges: Pt[][];
+  orchards: { plot: Pt[]; trees: Pt[] }[];
+  /** A windmill on a rise (`angle` turns its sails) or a watermill on a river bank (its `body` roof and the `wheel` on the water side). */
+  mill?: { kind: "wind" | "water"; x: number; y: number; angle: number; body?: { points: Pt[]; ridge: [Pt, Pt]; tone: number }; wheel?: Pt[] };
+  roads: Pt[][];
+  farms: { x: number; y: number; rx: number; ry: number }[];
+};
 export type SettlementInfo = {
   population: number; density: number; targetAreaKm2: number; areaKm2: number;
   outline: Pt[]; holes: Pt[][];
@@ -124,7 +141,8 @@ export type CityMap = {
   /** The world sheet's height over the city sheet's, which turns a world y distance into a city one. */ ky: number;
   /** `lake`: a lake the author asked for, drawn in its own colour. */
   areas: { hill: string[]; water: string; lake?: string };
-  fields: { points: Pt[]; pattern: number }[];
+  fields: CityField[];
+  outskirts: Outskirts;
   coast: Coast[];
   rivers: Line[];
   /** The water as it is inked: coast, ripples, glaze and river ribbons (see city-shore.ts). */

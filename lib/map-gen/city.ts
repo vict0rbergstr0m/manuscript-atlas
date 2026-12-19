@@ -22,6 +22,7 @@ import { buildNet, routeMain, type Square } from "./streets";
 import { clipAtSquares, edgeDist as polyEdgeDist, fitMarket, forecourtOf, marketShape, inside as polyInside } from "./squares";
 import { buildLots } from "./lots";
 import { cityShore } from "./city-shore";
+import { buildOutskirts, type OutskirtsIn } from "./outskirts";
 
 export const ZOOM = 4;
 const OPENABLE = ["city", "town", "port", "castle"];
@@ -744,13 +745,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   // open land outside the walls is farmed
   const fields: CityMap["fields"] = [];
   const doubled = walled && design.wall === "double", outerWall = doubled ? offsetOutline(wall, 12).map((p) => shore?.dry(p, 2) ?? p) : [];
-  for (let i = 0; i < n && design.outskirts === "auto"; i++) {
-    if (inside[i] || water[i] || onRiver[i] || taken[i] || fw[i] > 0.28 || e[i] > 0.55) continue;
-    const d = Math.hypot(pts[i][0] - ctr[0], pts[i][1] - ctr[1]);
-    if (d > 330 || hash2(i, 7, S) < 0.08) continue;
-    if (doubled && nearestOnOutline(wall, pts[i][0], pts[i][1]).d < 17) continue;
-    fields.push({ points: shrink(m.poly[i], 2.5).pts.map(round1), pattern: Math.floor(hash2(i, 9, S) * 3) });
-  }
 
   // piers along water near the walls
   const piers: Spot[] = [];
@@ -889,77 +883,30 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     }
   }
 
-  // suburbs along roads outside the walls, trees and peaks beyond
-  const gl: Glyph[] = [];
-  const roadBox = roads.map((r) => ({ r: r.points, x0: Math.min(...r.points.map((p) => p[0])) - 16, x1: Math.max(...r.points.map((p) => p[0])) + 16, y0: Math.min(...r.points.map((p) => p[1])) - 16, y1: Math.max(...r.points.map((p) => p[1])) + 16 }));
+  // Houses along the roads out of the gates, the fields and orchards beyond them, a mill, and the bridges where a road crosses a river (see outskirts.ts).
+  const wayOut = roads.filter((r) => r.fromId === c.id || r.toId === c.id).flatMap((r, index) => {
+    const line = r.fromId === c.id ? r.points : [...r.points].reverse();
+    let at: Pt | null = null, from = 1;
+    for (let k = 1; k < line.length && !at; k++) for (let j = 0; j < wall.length && !at; j++) { at = segX(line[k - 1], line[k], wall[j], wall[(j + 1) % wall.length]); from = k; }
+    const points = at ? [at, ...line.slice(from)] : nearestOnOutline(wall, line[0][0], line[0][1]).d < 3 ? line : [];
+    return points.length > 1 ? [{ key: `${r.fromId}>${r.toId}#${index}`, points }] : [];
+  });
+  const sub = buildOutskirts({
+    seed: S + idNum(c.id), kind: c.type as OutskirtsIn["kind"], population: world.settlements[c.id]?.population ?? 0, level: design.outskirts, size: [W, H],
+    roads: wayOut, wall, inWall: (p) => wallRegion.has(...p), glacis: doubled ? 26 : 13,
+    free: (p) => { const k = nearDry(p[0], p[1]); return e[k] <= 0.55 && !water[k] && !onRiver[k] && !taken[k] && !wetAt(p) && !plans.some((q) => q.zone.has(...p)); },
+    rise: (p) => e[nearDry(p[0], p[1])], rivers, bridged: bridges.map((b): Pt => [b.x, b.y]),
+  });
+  const gl: Glyph[] = [...sub.trees];
+  fields.push(...sub.fields);
+  const outBridges = sub.bridges;
+  // trees and peaks outside the walls; where a house, a garden or a field stands the forest is cleared
   for (let i = 0; i < n; i++) {
     if (inside[i] || water[i] || onRiver[i] || taken[i]) continue;
-    const [x, y] = pts[i], h = hash2(i, 3, S);
+    const [x, y] = pts[i];
     if (e[i] > 0.68) { gl.push({ x, y, icon: "g-peak", scale: 1.7 }); continue; }
     if (fw[i] > 0.28) {
-      for (let t = 0; t < 3; t++) { const a = hash2(i, 10 + t, S), b = hash2(i, 20 + t, S); gl.push({ x: x + (a - 0.5) * 16, y: y + (b - 0.5) * 14, icon: a < 0.55 ? "g-tree" : "g-tree2", scale: 1.2 + b * 0.4 }); }
-      continue;
-    }
-    const d = Math.hypot(x - ctr[0], y - ctr[1]);
-    if (d >= 300 || h >= 0.55) continue;
-    const nearRoad = design.outskirts === "auto" && !footprint && roadBox.some((rb) => x >= rb.x0 && x <= rb.x1 && y >= rb.y0 && y <= rb.y1 && rb.r.some((p, k) => k && segDist(x, y, ...rb.r[k - 1], ...p) < 16));
-    if (nearRoad) for (let t = 0; t < 3; t++) {
-      const a = hash2(i, 40 + t, S), b = hash2(i, 50 + t, S), hx = x + (a - 0.5) * 14, hy = y + (b - 0.5) * 14;
-      gl.push({ x: hx, y: hy, icon: "g-house", scale: 1.7, angle: Math.round(hash2(Math.round(hx), Math.round(hy), S) * 40 - 20) });
-    }
-  }
-  // The author asked for more or fewer outskirts: strips of field that lie along the roads, and houses strung out along them.
-  const spill = design.outskirts === "some" || design.outskirts === "many", many = design.outskirts === "many";
-  if (spill) {
-    const mine = roads.filter((r) => r.fromId === c.id || r.toId === c.id).map((r) => r.points);
-    const wallGap = (x: number, y: number) => nearestOnOutline(wall, x, y).d, gap = doubled ? 17 : 6;
-    const roadNear = (x: number, y: number) => { let best = Infinity, dir = NaN; for (const l of mine) for (let k = 1; k < l.length; k++) { const d = segDist(x, y, ...l[k - 1], ...l[k]); if (d < best) { best = d; dir = axisOf(l[k - 1], l[k]); } } return { d: best, dir }; };
-    const free = (i: number) => !(inside[i] || water[i] || onRiver[i] || taken[i]);
-    const sheet = (p: Pt) => p[0] > 8 && p[0] < W - 8 && p[1] > 8 && p[1] < H - 8;
-    const ok = (p: Pt) => sheet(p) && !wallRegion.has(...p) && dry(p) && !plans.some((q) => q.zone.has(...p));
-    // fields keep clear of the houses nearest the wall
-    const rim = many ? 78 : 54, farthest = many ? 400 : 320, kept: { x: number; y: number; cs: number; sn: number }[] = [];
-    for (let i = 0; i < n; i++) {
-      if (!free(i) || fw[i] > 0.28 || e[i] > 0.55) continue;
-      const [x, y] = pts[i], d = Math.hypot(x - ctr[0], y - ctr[1]);
-      if (d > farthest || wallGap(x, y) < rim || hash2(i, 7, S) < (many ? 0.1 : 0.45)) continue;
-      const road = roadNear(x, y), tangent = nearestOnOutline(wall, x, y).at, wallDir = ((Math.atan2(x - tangent[0], -(y - tangent[1])) * 180) / Math.PI + 180) % 180;
-      const dir = ((road.d < 120 ? road.dir : wallDir) + (hash2(i, 8, S) - 0.5) * 12 + 180) % 180, t = (dir * Math.PI) / 180, cs = Math.cos(t), sn = Math.sin(t), L = 15, Wd = 7;
-      const cx_ = x + (hash2(i, 12, S) - 0.5) * 8, cy_ = y + (hash2(i, 14, S) - 0.5) * 8;
-      const strip = ([[-L, -Wd], [L, -Wd], [L, Wd], [-L, Wd]] as Pt[]).map(([a, b]): Pt => [cx_ + a * cs - b * sn, cy_ + a * sn + b * cs]);
-      const crowded = kept.some((q) => { const dx = q.x - cx_, dy = q.y - cy_; return (Math.abs(dx * cs + dy * sn) < L * 1.8 && Math.abs(-dx * sn + dy * cs) < Wd * 1.9) || (Math.abs(dx * q.cs + dy * q.sn) < L * 1.8 && Math.abs(-dx * q.sn + dy * q.cs) < Wd * 1.9); });
-      if (!strip.every(ok) || crowded) continue;
-      kept.push({ x: cx_, y: cy_, cs, sn });
-      fields.push({ points: strip.map(round1), pattern: [20, 130, 80].reduce((best, turn_, k, all) => Math.min(Math.abs(dir - turn_), 180 - Math.abs(dir - turn_)) < Math.min(Math.abs(dir - all[best]), 180 - Math.abs(dir - all[best])) ? k : best, 0) });
-    }
-    const houseAt = (x: number, y: number, k: number) => gl.push({ x, y, icon: "g-house", scale: 1.7, angle: Math.round(hash2(Math.round(x), Math.round(y), S + k) * 40 - 20) });
-    // ribbons of houses along every road out of a gate
-    const reachOut = many ? 215 : 95, step = many ? 13 : 21;
-    mine.forEach((l, index) => {
-      let carried = 0, flip = index;
-      for (let k = 1; k < l.length; k++) {
-        const a = l[k - 1], b = l[k], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
-        for (let at = step - carried; at <= len; at += step) {
-          const x = a[0] + ((b[0] - a[0]) * at) / len, y = a[1] + ((b[1] - a[1]) * at) / len, away = wallGap(x, y);
-          flip++;
-          if (wallRegion.has(x, y) || away < gap || away > reachOut) continue;
-          const side = flip % 2 ? 1 : -1, off = 11 + hash2(index * 97 + k, Math.round(at), S) * 4, p: Pt = [x + nx * off * side, y + ny * off * side];
-          if (ok(p) && wallGap(...p) >= gap) houseAt(p[0], p[1], 1);
-          if (many && hash2(Math.round(x), Math.round(y), S + 5) < 0.55) { const q: Pt = [x - nx * off * side * 1.9, y - ny * off * side * 1.9]; if (ok(q) && wallGap(...q) >= gap) houseAt(q[0], q[1], 2); }
-        }
-        carried = (carried + len) % step;
-      }
-    });
-    // and scattered round the wall, thicker where a road comes in
-    for (let i = 0; i < n; i++) {
-      if (!free(i) || fw[i] > 0.28 || e[i] > 0.68) continue;
-      const [x, y] = pts[i], away = wallGap(x, y), near = roadNear(x, y).d;
-      if (away < gap + 4 || away > (many ? 95 : 62)) continue;
-      if (hash2(i, 3, S) >= (near < 40 ? (many ? 0.7 : 0.4) : many ? 0.4 : 0)) continue;
-      for (let t = 0; t < (many ? 3 : 2); t++) {
-        const p: Pt = [x + (hash2(i, 40 + t, S) - 0.5) * 14, y + (hash2(i, 50 + t, S) - 0.5) * 14];
-        if (ok(p) && wallGap(...p) >= gap) houseAt(p[0], p[1], 3 + t);
-      }
+      for (let t = 0; t < 3; t++) { const a = hash2(i, 10 + t, S), b = hash2(i, 20 + t, S), tx = x + (a - 0.5) * 16, ty = y + (b - 0.5) * 14; if (!sub.occupies(tx, ty, 2.5)) gl.push({ x: tx, y: ty, icon: a < 0.55 ? "g-tree" : "g-tree2", scale: 1.2 + b * 0.4 }); }
     }
   }
   gl.sort((a, b) => a.y - b.y);
@@ -1017,7 +964,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   else if (design.wall === "double") rule(`${c.name} has two walls: the city wall, and a lower outer wall 12 px beyond it with gates in line.`);
   else if (design.wall === "stone") rule(`${c.name} is ringed by a stone wall with towers.`);
   if (design.outskirts === "none") rule(`${c.name} has no outskirts: no fields and no houses outside the wall.`);
-  else if (spill) rule(`${c.name} spills out beyond its wall: ${many ? "ribbons of houses reach far along the roads, with fields in strips between them" : "a few houses string out along the roads, with fields in strips beyond"}.`);
+  else if (sub.outskirts.houses.length) rule(`${c.name} spills out beyond its wall: ${design.outskirts === "many" ? "long straggles of houses reach far along the roads" : design.outskirts === "some" ? "houses string out along the roads" : "a few houses stand along the roads out of the gates"}, with gardens behind them${sub.outskirts.orchards.length ? " and orchards beyond" : ""}.`);
+  if (sub.outskirts.mill) rule(`${sub.outskirts.mill.kind === "water" ? "A watermill stands on the river bank" : "A windmill stands on a rise"} outside the walls.`);
   const nd = dseeds.length - 1;
   let covered = 0;
   for (let i = 0; i < n; i++) if (inside[i] && region_[i] > 0) covered += cellA(i);
@@ -1037,7 +985,8 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
   if (mode === "none") rule(`${c.name} is drawn without water: seas, lakes and rivers of the world are left out of its view.`);
   if (bridges.length) rule(`A river runs through ${c.name}, and the main streets cross it on ${bridges.length} bridge${bridges.length > 1 ? "s" : ""}.`);
   if (piers.length) rule(`${c.name} meets the water, so piers line the waterfront.`);
-  if (fields.length) rule("Open land outside the settlement is farmed.");
+  if (fields.length) rule("Open land outside the settlement is farmed in long strips running out from the roads, with larger fields further out.");
+  if (outBridges.length) rule(`${outBridges.length > 1 ? `${outBridges.length} roads cross` : "A road crosses"} a river outside the walls on a bridge.`);
   const named = (id: string) => lay.tree.byId.get(id)?.name ?? id;
   for (const l of landmarks) {
     const name = named(l.id), plan = plans.find((p) => p.id === l.id);
@@ -1160,7 +1109,7 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     width: W, height: H,
     center: { x: c.x / 10, y: (c.y * 100) / lay.H }, zoom: Z, ky: lay.H / H,
     areas: { hill: [0.45, 0.62].map((t) => idx((i) => !water[i] && e[i] > t)), water: idx((i) => !!shownWater[i]) + (shore?.kind === "coast" ? fillPath(shore.fill) : ""), ...(shore?.kind === "lake" ? { lake: fillPath(shore.fill) } : {}) },
-    fields,
+    fields, outskirts: sub.outskirts,
     coast: coasts,
     rivers: rivers.map((r) => ({ points: r.points.map(round1), width: f1(r.width) })),
     shore: inkedWater,
@@ -1171,6 +1120,6 @@ function makeCity(input: MapInput, cityId: string, viewZoom?: number): CityMap |
     towers: walled && design.wall !== "palisade" ? [...wall.filter((p, k) => k % Math.max(1, Math.floor(wall.length / 14)) === 0 && !cityPins.some((kid) => Math.hypot(spotOf(kid.id)[0] - p[0], spotOf(kid.id)[1] - p[1]) < 14)).map(round1),
       ...cityPins.filter((kid) => !plans.some((q) => q.id === kid.id) && nearestOnOutline(wall, ...spotOf(kid.id)).d < 8).map((kid) => round1(spotOf(kid.id)))] : [],
     ...(Object.keys(drawn).length ? { plan: drawn } : {}),
-    gardens, blocks, streets: net.streets, squares, buildings, courtyards, gates, landmarks, bridges, innerWalls, districts: districtAreas, ...(design.quarter !== "common" || design.ruined ? { character: { quarter: design.quarter, ruined: design.ruined } } : {}), ...(rubble.stones.length || rubble.weeds.length ? { rubble } : {}), ...(lots.hedges.length ? { hedges: lots.hedges } : {}), glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
+    gardens, blocks, streets: net.streets, squares, buildings, courtyards, gates, landmarks, bridges: [...bridges, ...outBridges], innerWalls, districts: districtAreas, ...(design.quarter !== "common" || design.ruined ? { character: { quarter: design.quarter, ruined: design.ruined } } : {}), ...(rubble.stones.length || rubble.weeds.length ? { rubble } : {}), ...(lots.hedges.length ? { hedges: lots.hedges } : {}), glyphs: gl, markers, labels: keepOnSheet(labels), autoPlaced: cityAuto, ranks: { ...ranksOf(input.places, "city"), [c.id]: 0 }, log,
   };
 }

@@ -46,7 +46,8 @@ describe("the drawn map", () => {
 
   it("draws the glyphs on one canvas layer (of tiles) between the ground and the top, not as shapes of their own", () => {
     const city = buildCity(crowded(), "city")!, html = renderToStaticMarkup(createElement(GeneratedCity, { city }));
-    expect(city.glyphs.length).toBeGreaterThan(100);
+    // the outskirts' houses are roofs now, not glyphs: the glyphs left outside the walls are trees and peaks
+    expect(city.glyphs.length).toBeGreaterThan(20);
     expect(count(html, /<div [^>]*data-layer="glyphs"/g)).toBe(1);
     // the ground's sheet, the canvas, then the top: the landmarks' own trees are the only glyphs left as <use>
     const canvas = html.indexOf('data-layer="glyphs"'), top = html.lastIndexOf("<svg ");

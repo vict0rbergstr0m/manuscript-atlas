@@ -13,7 +13,7 @@ import { CLOSED, FogLayer, useFog, type ReaderView } from "./fog";
 import type { Life } from "../../lib/map-gen/life";
 import { cityLifeOf } from "../../lib/map-gen/city-life";
 import { curve, Labels, Markers, shapes, Sheet } from "./sheet";
-import { Fields } from "./town-ink";
+import { Mill, OutskirtsGround } from "./city-outskirts";
 import "./relief-sprites";
 import "./tree-sprites";
 import "./town-sprites";
@@ -45,10 +45,8 @@ const sprite = (g: Glyph): Glyph => {
 
 /** The ground, water, streets and houses: under the glyphs. */
 const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; borders: boolean }) {
-  const fields = useMemo(() => city.fields.map(({ points, pattern }) => {
-    const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length;
-    return { points, tone: Math.floor(hash2(Math.round(cx / 6), Math.round(cy / 6), pattern + 3) * 4), angle: [20, -50, 80][pattern % 3] };
-  }), [city.fields]);
+  const roofs = useMemo(() => [...city.buildings, ...city.outskirts.houses, ...(city.outskirts.mill?.body ? [city.outskirts.mill.body] : [])], [city.buildings, city.outskirts]);
+  const gardens = useMemo(() => polys([...city.gardens, ...city.outskirts.gardens]), [city.gardens, city.outskirts]);
   const decks = city.bridges.filter(({ scale }) => scale !== undefined) as (Spot & { scale: number })[];
   const roadD = useMemo(() => city.roads.map(({ points, junctionIndex }) => curve.road(points, junctionIndex)), [city.roads]);
   const lanes = useMemo(() => ([2, 1, 0] as const).map((rank) => {
@@ -66,7 +64,7 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
   return (
     <>
       {[0.06, 0.07].map((opacity, index) => <path key={index} className="ht" opacity={opacity} d={city.areas.hill[index]} />)}
-      <Fields fields={fields} spacing={5} className="fields city-fields" />
+      <OutskirtsGround fields={city.fields} outskirts={city.outskirts} />
       <path className="water" d={city.areas.water} />
       {city.areas.lake && <path className="water lake" d={city.areas.lake} />}
       <CityWater shore={city.shore} />
@@ -86,8 +84,9 @@ const CityBase = memo(function CityBase({ city, borders }: { city: CityMap; bord
       <Merged className="square" d={squares} />
       <Merged className="square-stipple" d={squares} />
       <SquareFurniture squares={city.squares} />
-      <path className="garden" d={polys(city.gardens)} />
-      <Roofs buildings={city.buildings} courtyards={city.courtyards} />
+      <path className="garden" d={gardens} />
+      <Roofs buildings={roofs} courtyards={city.courtyards} />
+      {city.outskirts.mill && <Mill mill={city.outskirts.mill} />}
       <Merged className="city-hedge" d={specks.hedges} />
       <Merged className="rubble-stone" d={specks.stones} />
       <Merged className="rubble-weed" d={specks.weeds} />

@@ -172,7 +172,7 @@ export function cityLife(city: CityMap, seed = 0): Life {
   const nb = city.buildings.length;
   // How lively: 0.5 for a hamlet's few houses, 1 for about seven hundred, up to 1.4 for the biggest.
   const size = clamp(Math.sqrt(nb / 700), 0.5, 1.4);
-  const houses = new Houses(city.buildings.map((h) => h.points));
+  const houses = new Houses([...city.buildings, ...city.outskirts.houses].map((h) => h.points));
   let wetAt: ((x: number, y: number) => boolean) | undefined;
   const wet = (x: number, y: number) => (wetAt ??= waterTest(city))(x, y);
   /** Open water round (x, y), not only at it: no boat sits on the shore. */
@@ -241,6 +241,17 @@ export function cityLife(city: CityMap, seed = 0): Life {
     for (let n = 0; n < people && walkers < WALKERS; n++, walkers++) { const speed = 2.3 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.3, size: sizeOf(r) }); }
     for (let n = whole(per * 0.5, r); n > 0 && carts < CARTS; n--, carts++) { const speed = 3.3 * (0.85 + r() * 0.3); b.walker(K.CART, path, speed, cycles(length, speed, r), { side: 1.7, size: sizeOf(r) }); }
     for (let n = whole(per * (rich ? 0.55 : 0.2), r); n > 0 && riders < RIDERS + (rich ? 2 : 0); n--, riders++) { const speed = 5.2 * (0.85 + r() * 0.3); b.walker(K.RIDER, path, speed, cycles(length, speed, r), { side: 1.8, size: sizeOf(r) }); }
+  });
+  // The suburbs: a few more walkers, and a cart now and then, along the stretch of each road that the straggle of houses stands on.
+  if (!base.ruined) city.outskirts.roads.forEach((stretch, k) => {
+    for (const run of clipRuns(stretch, E, E, W - E, H - E)) {
+      const length = lengthOf(run), r = stream(700 + k, Math.round(run[0][0]));
+      if (length < 24) continue;
+      const path = b.path(run);
+      if (path < 0) continue;
+      for (let n = 1 + (r() < 0.5 ? 1 : 0); n > 0; n--) { const speed = 2.2 * (0.85 + r() * 0.3); b.walker(town(r), path, speed, cycles(length, speed, r), { side: 1.3, size: sizeOf(r) }); }
+      if (r() < 0.6) { const speed = 3.2 * (0.85 + r() * 0.3); b.walker(K.CART, path, speed, cycles(length, speed, r), { side: 1.7, size: sizeOf(r) }); }
+    }
   });
   // The side streets are walked by a few each, in both directions.
   const sideRuns: Pt[][] = [], laneRuns: Pt[][] = [];
@@ -565,8 +576,9 @@ export function cityLife(city: CityMap, seed = 0): Life {
 
   // ---------------------------------------------------------------- the fields outside the walls
   {
+    // Beasts graze the big far fields and the fallow strips, never the houses (the strips and fields are laid clear of them); farmers work in the strips.
     let grazing = 0;
-    const fields = city.fields.map((f, i) => ({ f, i, c: centroidOf(f.points), area: areaOf(f.points) })).filter(({ c, area }) => area > 90 && free(c[0], c[1]))
+    const fields = city.fields.map((f, i) => ({ f, i, c: centroidOf(f.points), area: areaOf(f.points) })).filter(({ f, c, area }) => (f.far || f.tone === 2) && area > 90 && free(c[0], c[1]))
       .sort((a, c) => hash2(a.i, 9, seed + 13) - hash2(c.i, 9, seed + 13));
     for (const { f, i, c, area } of fields) {
       if (grazing >= Math.round(16 * size)) break;
@@ -578,6 +590,10 @@ export function cityLife(city: CityMap, seed = 0): Life {
         grazing++;
       }
     }
+    if (!base.ruined) city.outskirts.farms.forEach((farm, i) => {
+      const r = stream(2100 + i);
+      for (let k = 0, n = 1 + (r() < 0.4 ? 1 : 0); k < n; k++) if (free(farm.x, farm.y)) b.wanderer(town(r), [farm.x + (r() - 0.5) * 4, farm.y + (r() - 0.5) * 4], farm.rx, farm.ry, 0.06 + r() * 0.05, r() * 6.28, sizeOf(r));
+    });
   }
   return b.build({ unit: CITY_UNIT, reveal: CITY_REVEAL, shrink: CITY_SHRINK });
 }
