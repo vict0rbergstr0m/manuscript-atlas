@@ -2,7 +2,7 @@ import { memo, useMemo, type SVGProps } from "react";
 import type { CityMap, Glyph, Landmark, Pt } from "../../lib/map-gen";
 import { roofOf } from "../../lib/map-gen/buildings";
 import { CITY_RIPPLES, type CityShore } from "../../lib/map-gen/city-shore";
-import { LIGHT, ROOFS, roofPaths, roofSlopes } from "../../lib/map-style";
+import { LIGHT, ROOFS, SHADOW, roofPaths, roofSlopes } from "../../lib/map-style";
 import { crownIcon, firIcon, shrubIcon } from "../../lib/map-style/trees";
 import { landmarkIcon } from "../../lib/map-style/houses";
 import { hash2 } from "../../lib/map-gen/noise";
@@ -22,9 +22,10 @@ export const group = <T,>(list: T[], key: (item: T) => string) => {
   return [...groups];
 };
 
-/** The shadow of a building falls away from the light, a little: down and to the right. */
-const SHADOW: [number, number] = [-LIGHT[0] * 1.5, -LIGHT[1] * 1.5];
-const shadowAt = `translate(${SHADOW[0].toFixed(2)} ${SHADOW[1].toFixed(2)})`;
+/** A shadow `k` units long, as the transform that moves a shape to where its shadow falls: away from the light, down and to the right. Every shadow on the sheet is made with it. */
+export const castBy = (k: number) => `translate(${(SHADOW[0] * k).toFixed(2)} ${(SHADOW[1] * k).toFixed(2)})`;
+/** The shadow of a building. */
+const shadowAt = castBy(1.5);
 
 /** The houses of the blocks: the yards behind them, their shadows, then each kind of roof as a lit and a shaded slope, each one path. */
 export const Roofs = memo(function Roofs({ buildings, courtyards }: { buildings: { points: Pt[]; ridge: [Pt, Pt]; tone: number }[]; courtyards: Pt[][] }) {
@@ -35,6 +36,10 @@ export const Roofs = memo(function Roofs({ buildings, courtyards }: { buildings:
       <Merged className="roof-shadow" d={paths.foot} transform={shadowAt} />
       {ROOFS.map((_, k) => <Merged key={`s${k}`} className="roof roof-shade" data-tone={k} d={paths.shade[k]} />)}
       {ROOFS.map((_, k) => <Merged key={`l${k}`} className="roof roof-lit" data-tone={k} d={paths.lit[k]} />)}
+      {/* a poor roof is weathered in patches; a shell has its bare floor and the shards of its fallen stones */}
+      <Merged className="roof-worn" d={paths.worn} />
+      <Merged className="ruin-floor" d={paths.floor} />
+      <Merged className="ruin-debris" d={paths.debris} />
     </>
   );
 });
@@ -66,33 +71,55 @@ export const CityRivers = memo(function CityRivers({ shore }: { shore: CityShore
   return <><Merged className="rv-fill" d={river} /><Merged className="rv-bank" d={banks} /></>;
 });
 
-/** A wall as a band of stone: its cast shadow, an ink edge, the shaded stone, the lit stone a little to the north-west of it so that the shade is left on the south-east side, then the line of the parapet. */
+/** A wall as a band of stone: its cast shadow, an ink edge, the shaded stone, the lit stone a little toward the light of it so that the shade is left on the far side, a bright line along the top of the lit side, then the line of the parapet. */
 export function WallBand({ d, width, light = false }: { d: string; width: number; light?: boolean }) {
   const lean = Math.max(0.5, width * 0.09);
   return (
     <g className={light ? "wall-band light" : "wall-band"}>
-      <path className="wb-shadow" d={d} strokeWidth={width + 0.8} transform={`translate(${(width * 0.17).toFixed(2)} ${(width * 0.2).toFixed(2)})`} />
+      <path className="wb-shadow" d={d} strokeWidth={width + 0.8} transform={castBy(width * 0.26)} />
       <path className="wb-edge" d={d} strokeWidth={width} />
       <path className="wb-shade" d={d} strokeWidth={width * 0.78} />
-      <path className="wb-lit" d={d} strokeWidth={width * 0.5} transform={`translate(${-lean.toFixed(2)} ${-lean.toFixed(2)})`} />
+      <path className="wb-lit" d={d} strokeWidth={width * 0.5} transform={`translate(${(LIGHT[0] * lean * 1.4).toFixed(2)} ${(LIGHT[1] * lean * 1.4).toFixed(2)})`} />
+      <path className="wb-hi" d={d} strokeWidth={Math.max(0.5, width * 0.1)} transform={`translate(${(LIGHT[0] * lean * 2.2).toFixed(2)} ${(LIGHT[1] * lean * 2.2).toFixed(2)})`} />
       <path className="wb-top" d={d} strokeWidth={Math.max(0.7, width * 0.18)} strokeDasharray={`${(width * 0.26).toFixed(2)} ${(width * 0.17).toFixed(2)}`} />
     </g>
   );
 }
 
-/** Round towers seen from above: the shaded stone with its ink outline, the lit half toward the light, a roof on top. Each layer is one path. */
+/** Round towers seen from above: the cast shadow, the shaded stone with its ink outline, the lit half toward the light, a conical roof of a lit and a shaded side. Each layer is one path. */
 export const Towers = memo(function Towers({ towers }: { towers: { x: number; y: number; r: number }[] }) {
   const layers = useMemo(() => {
     const disc = (x: number, y: number, r: number) => shapes.disc({ x: 0, y: 0 }, x, y, r);
     return {
-      shadow: towers.map(({ x, y, r }) => disc(x + r * 0.22, y + r * 0.26, r)).join(""),
+      shadow: towers.map(({ x, y, r }) => disc(x + SHADOW[0] * r * 0.32, y + SHADOW[1] * r * 0.32, r)).join(""),
       base: towers.map(({ x, y, r }) => disc(x, y, r)).join(""),
       lit: towers.map(({ x, y, r }) => disc(x + LIGHT[0] * r * 0.16, y + LIGHT[1] * r * 0.16, r * 0.8)).join(""),
-      roof: towers.map(({ x, y, r }) => disc(x + LIGHT[0] * r * 0.08, y + LIGHT[1] * r * 0.08, r * 0.5)).join(""),
+      cone: towers.map(({ x, y, r }) => disc(x, y, r * 0.54)).join(""),
+      coneLit: towers.map(({ x, y, r }) => disc(x + LIGHT[0] * r * 0.12, y + LIGHT[1] * r * 0.12, r * 0.4)).join(""),
+      glint: towers.map(({ x, y, r }) => disc(x + LIGHT[0] * r * 0.2, y + LIGHT[1] * r * 0.2, r * 0.14)).join(""),
     };
   }, [towers]);
   if (!towers.length) return null;
-  return <><path className="tw-shadow" d={layers.shadow} /><path className="tw-base" d={layers.base} /><path className="tw-lit" d={layers.lit} /><path className="tw-roof" d={layers.roof} /></>;
+  return <><path className="tw-shadow" d={layers.shadow} /><path className="tw-base" d={layers.base} /><path className="tw-lit" d={layers.lit} /><path className="tw-roof" d={layers.cone} /><path className="tw-roof-lit" d={layers.coneLit} /><path className="tw-glint" d={layers.glint} /></>;
+});
+
+/** The gatehouses where a wall's gates are: two towers of stone either side of the passage, a lit roof and a shaded wall to each, the cast shadow, all inked. `box` is the gatehouse's rectangle in the gate's frame (the passage runs along x). */
+export const Gatehouses = memo(function Gatehouses({ gates, box: [x, y, w, h] }: { gates: { x: number; y: number; angle: number }[]; box: [number, number, number, number] }) {
+  const layers = useMemo(() => {
+    const boxes = (dx: number, dy: number, dw: number, dh: number) => gates.map((gate) => shapes.box(gate, x + dx, y + dy, w + dw, h + dh)).join("");
+    const pass = gates.map((gate) => shapes.box(gate, x - 0.4, -h * 0.13, w + 0.8, h * 0.26)).join("");
+    return { shell: boxes(0, 0, 0, 0), lit: boxes(w * 0.08, h * 0.06, -w * 0.16, -h * 0.12), top: boxes(w * 0.2, h * 0.13, -w * 0.4, -h * 0.26), pass };
+  }, [gates, x, y, w, h]);
+  const lean = `translate(${(LIGHT[0] * 0.5).toFixed(2)} ${(LIGHT[1] * 0.5).toFixed(2)})`;
+  return (
+    <>
+      <Merged className="gate-shadow" d={layers.shell} transform={castBy(1.8)} />
+      <Merged className="gate" d={layers.shell} />
+      <Merged className="gate-lit" d={layers.lit} transform={lean} />
+      <Merged className="gate-top" d={layers.top} transform={lean} />
+      <Merged className="gate-pass" d={layers.pass} />
+    </>
+  );
 });
 
 const pyramid = (points: Pt[]): [Pt[][], Pt[][]] => {

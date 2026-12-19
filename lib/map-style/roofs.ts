@@ -1,5 +1,6 @@
 import { ROOF_TONES } from "../map-gen/buildings";
 import type { Pt } from "../map-gen/geometry";
+import { hash2 } from "../map-gen/noise";
 import { LIGHT } from "./palette";
 
 /**
@@ -34,13 +35,40 @@ const n1 = (v: number) => Math.round(v * 10) / 10;
 /** Path data for polygons. */
 export const polygonPath = (list: Pt[][]) => list.map((p) => p.length < 3 ? "" : `M${p.map(([x, y]) => `${n1(x)} ${n1(y)}`).join("L")}Z`).join("");
 
-export type RoofPaths = { lit: string[]; shade: string[]; /** Every building's outline, one path, for its shadow. */ foot: string };
-/** One path for the lit slopes and one for the shaded slopes of each kind of roof. */
+/** The tone of a roofless shell. */
+const SHELL = ROOFS.indexOf("ruin");
+/** The kinds of roof that get the weathered patches: thatch, weathered wood and wood, the roofs of the poor. */
+const WORN = new Set([2, 3, 4]);
+
+export type RoofPaths = {
+  lit: string[]; shade: string[];
+  /** Every building's outline, one path, for its shadow. */
+  foot: string;
+  /** The footprints of some of the poor roofs, to be laid over them as a darker wash, so that a poor quarter's roofs are not all one tone. */
+  worn: string;
+  /** What lies inside a roofless shell: the bare floor, and the shards of its fallen stones. */
+  floor: string; debris: string;
+};
+/** One path for the lit slopes and one for the shaded slopes of each kind of roof, and the marks that make a roof poor or ruined. */
 export function roofPaths(buildings: readonly House[]): RoofPaths {
-  const lit: Pt[][][] = ROOFS.map(() => []), shade: Pt[][][] = ROOFS.map(() => []);
+  const lit: Pt[][][] = ROOFS.map(() => []), shade: Pt[][][] = ROOFS.map(() => []), worn: Pt[][] = [], floor: Pt[][] = [];
+  let debris = "";
   for (const house of buildings) {
     const [a, b] = roofSlopes(house), k = ((house.tone % ROOFS.length) + ROOFS.length) % ROOFS.length;
     lit[k].push(a); shade[k].push(b);
+    if (k !== SHELL && !WORN.has(k)) continue;
+    const n = house.points.length;
+    let cx = 0, cy = 0;
+    for (const [x, y] of house.points) { cx += x / n; cy += y / n; }
+    const qx = Math.round(cx * 4), qy = Math.round(cy * 4), h = hash2(qx, qy, 91);
+    if (k !== SHELL) { if (h < 0.36) worn.push(house.points); continue; }
+    // the walls stand round a floor of rubble; a few shards lie in it
+    floor.push(house.points.map(([x, y]): Pt => [cx + (x - cx) * 0.6, cy + (y - cy) * 0.6]));
+    for (let j = 0; j < 3; j++) {
+      const p = house.points[(j + Math.floor(h * 4)) % n], t = 0.2 + 0.45 * hash2(qx, qy, 95 + j);
+      const x = cx + (p[0] - cx) * t, y = cy + (p[1] - cy) * t, s = 0.6 + 0.5 * hash2(qx, qy, 99 + j);
+      debris += `M${n1(x)} ${n1(y)}l${n1(s * 1.3)} ${n1(s * 0.2)}l${n1(-s * 0.5)} ${n1(s * 0.9)}Z`;
+    }
   }
-  return { lit: lit.map(polygonPath), shade: shade.map(polygonPath), foot: polygonPath(buildings.map(({ points }) => points)) };
+  return { lit: lit.map(polygonPath), shade: shade.map(polygonPath), foot: polygonPath(buildings.map(({ points }) => points)), worn: polygonPath(worn), floor: polygonPath(floor), debris };
 }

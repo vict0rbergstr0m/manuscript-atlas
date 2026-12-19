@@ -35,8 +35,8 @@ export const palette = {
   stain: { base: "#b79763", vignette: "#6b4a28" },
   /** The ploughed fields round a city, three patterns. */
   field: { a: { fill: "#e4d6b2", line: "#bfa877" }, b: { fill: "#dfd3a8", line: "#b49f6c" }, c: { fill: "#e6dcbc", line: "#c3b083" } },
-  /** The farmland round a settlement: four tones of field, the furrows in them and the hedge between. */
-  farm: { stubble: "#dccf93", crop: "#c3c78a", plough: "#d5ba88", young: "#acbb77", furrow: "#8b7b4b", hedge: "#6e8a4d", ground: "#f6edd2" },
+  /** The farmland round a settlement: four tones of field, the furrows in them and the hedge between; `rough` is the grass of the bare ground between them, `tuft` the marks on it. */
+  farm: { stubble: "#dccf93", crop: "#c3c78a", plough: "#d5ba88", young: "#acbb77", furrow: "#8b7b4b", hedge: "#6e8a4d", ground: "#f6edd2", rough: "#bccb88", tuft: "#76935a" },
   /** The buildings of the settlements: plaster walls with their shaded side, three kinds of roof (each with a lit and a shaded slope), stone, wood and the mound of a castle. */
   homes: {
     wall: { lit: "#e6d9b9", shade: "#c4ae86" }, door: "#5a4532",
@@ -63,7 +63,11 @@ export const palette = {
   city: {
     street: "#eadfc3", main: "#f3ead2", plaza: "#f2e9d0", kerb: "#8a6a46", yard: "#b7c48e", yardEdge: "#7f9363",
     /** The roofs seen from above, muted toward the paper: a dusty terracotta, a grey slate, straw, and weathered wood; the lit slope and the shaded one. */
-    roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d7c696", shade: "#ab9b6b" }, weathered: { lit: "#c3b79f", shade: "#908470" }, wood: { lit: "#b3a07f", shade: "#7d6a4e" }, ruin: { lit: "#d3cbb8", shade: "#b9b09b" } },
+    roof: { clay: { lit: "#cfa88f", shade: "#a47e6a" }, slate: { lit: "#aab0b3", shade: "#7b858c" }, thatch: { lit: "#d2bf8c", shade: "#a39262" }, weathered: { lit: "#bcb097", shade: "#8a7e69" }, wood: { lit: "#ab9774", shade: "#75633f" }, ruin: { lit: "#cfc5b0", shade: "#a99d85" } },
+    /** Ruined ground: the grey-brown `ground` tint under a ruined district, the `floor` inside a shell of a house, the `debris` of its fallen stones. */
+    ruin: { ground: "#7c6e5a", floor: "#8d806b", debris: "#4a3f33" },
+    /** Rich gardens: the deep green of a hedged lawn, its hedge and the lit edge of the hedge. */
+    lawn: { fill: "#6f9a52", hedge: "#3c5e2c", lit: "#9cc06a" },
     wall: { lit: "#e1d5b8", shade: "#9d8e72", top: "#efe5cc", inner: "#d8cdb0" },
   },
   border: { base: "#5b3f2a" },
@@ -82,6 +86,8 @@ type Tree<T> = T extends string ? string : { -readonly [K in keyof T]: Tree<T[K]
  * the shade side of a tree, hatching on a peak, a drop shadow) must agree with it, or the map reads as lit from two places at once.
  */
 export const LIGHT: readonly [number, number] = [-Math.SQRT1_2, -Math.SQRT1_2];
+/** The way a shadow falls: the other way from `LIGHT`, as a unit vector. A drop shadow of length `k` is the shape moved by `k * SHADOW`. */
+export const SHADOW: readonly [number, number] = [-LIGHT[0], -LIGHT[1]];
 
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 /** The palette as CSS custom properties: `--map-` and the path of the colour, kebab-cased, with `base` left out. */

@@ -1029,7 +1029,7 @@ export function MapWorkspace({ model, places, bookTitle, seed = defaultSeed, wid
   // On the world map, the city the selection lies in (or is) has a button in the top bar; it opens with the selection kept.
   const cityOfSelection = !city && selectedPlace ? cityOf(byId, selectedPlace.id, (place) => Boolean(place.type && openable.includes(place.type) && position(place))) : undefined;
   const openHref = cityOfSelection && selectedPlace ? cityHref(cityOfSelection.id, selectedPlace.id) : undefined;
-  const canvas = <MapCanvas world={world} city={city ?? undefined} widthKm={widthKm} title={bookTitle} caption={frame ? `Chapter ${frame.number} · ${frame.title}` : undefined} chapterNumber={frame?.number}
+  const canvas = <MapCanvas world={world} city={city ?? undefined} cityName={city && cityPlace ? cityPlace.name : undefined} widthKm={widthKm} title={bookTitle} caption={frame ? `Chapter ${frame.number} · ${frame.title}` : undefined} chapterNumber={frame?.number}
     reader={reader} readerOn={readerOn} onReader={storyPlaced ? chooseReader : undefined} journey={journey} spots={spots} standing={standing} selectedCharacter={selectedCharacter?.id} openCluster={openCluster} onOpenCluster={setOpenCluster}
     onReset={() => setCityFit(undefined)}
     selected={selectedSpot && { ...selectedSpot, reach: selectedPlace?.reach ?? selectedFeature?.reach }} selectedRoad={roadId}

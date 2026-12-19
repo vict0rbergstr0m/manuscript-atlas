@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Glyph } from "../../../lib/map-gen";
 import { palette, paletteVars } from "../../../lib/map-style";
 import { GeneratedCity } from "../generated-city";
+import { cityCartouche } from "../city-title";
 import { GeneratedMap } from "../generated-map";
 import { drawGlyphs } from "../glyph-canvas";
 import { HILL_VARIANTS, hillIcon, PEAK_VARIANTS, peakIcon, SNOW_FROM } from "../../../lib/map-style/peaks";
@@ -141,8 +142,8 @@ export function MapLab() {
       <Section title="Settlements zoomed: hamlet, two villages, town, city"><Settlements /></Section>
       <Scene title="Coast, range, forest and rivers" width={coast.width} height={coast.height}><GeneratedMap world={coast} painted={painted} pixelScale={SCENE_WIDTH / coast.width} /></Scene>
       <Scene title="Dense country: towns, villages, lake, marsh, hills" width={country.width} height={country.height}><GeneratedMap world={country} painted={painted} pixelScale={SCENE_WIDTH / country.width} /></Scene>
-      <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} painted={painted} pixelScale={SCENE_WIDTH / city.width} alive /></Scene>
-      {typedCities.map((typed, n) => <Scene key={n} title={n ? "The same city with its old town in ruins" : "The same city: a rich old town, a poor new town"} width={typed.width} height={typed.height}><GeneratedCity city={typed} painted={painted} pixelScale={SCENE_WIDTH / typed.width} alive /></Scene>)}
+      <Scene title="Walled city with districts and landmarks" width={city.width} height={city.height}><GeneratedCity city={city} title="Collis Regis" cartouche={cityCartouche(city, 1)} painted={painted} pixelScale={SCENE_WIDTH / city.width} alive /></Scene>
+      {typedCities.map((typed, n) => <Scene key={n} title={n ? "The same city with its old town in ruins" : "The same city: a rich old town, a poor new town"} width={typed.width} height={typed.height}><GeneratedCity city={typed} title="Collis Regis" cartouche={cityCartouche(typed, 1)} painted={painted} pixelScale={SCENE_WIDTH / typed.width} alive /></Scene>)}
     </main>
   );
 }

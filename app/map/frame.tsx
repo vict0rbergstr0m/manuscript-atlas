@@ -87,7 +87,7 @@ const clip = (text: string, most: number) => text.length > most ? `${text.slice(
  * upper left) and a shadow cast on the sea under it. The title is set in small capitals, the line below in italic. `box` is where it stands on the
  * sheet (its size comes from `cartoucheSize`).
  */
-export const Cartouche = memo(function Cartouche({ box, title, subtitle }: { box: Box; title: string; subtitle?: string }) {
+export const Cartouche = memo(function Cartouche({ box, title, subtitle, scale = 1 }: { box: Box; title: string; subtitle?: string; /** How much smaller than the world map's it is drawn; `box` is the size it comes to. */ scale?: number }) {
   const lines = titleLines(title), { w, h } = cartoucheSize(lines.length);
   const px0 = 31, px1 = w - 31, py0 = 2, py1 = h - 15, mid = w / 2;
   const size = fit(Math.max(...lines.map((line) => line.length)), px1 - px0 - 22, lines.length > 1 ? 21 : 25);
@@ -103,7 +103,7 @@ export const Cartouche = memo(function Cartouche({ box, title, subtitle }: { box
     return `M${edge} ${py1}L${inner} ${py1}L${inner} ${h - 1}Z`;
   };
   return (
-    <g className="map-cartouche" transform={`translate(${n1(box.x0)} ${n1(box.y0)})`} aria-label={title} role="img">
+    <g className="map-cartouche" transform={`translate(${n1(box.x0)} ${n1(box.y0)})${scale === 1 ? "" : ` scale(${scale})`}`} aria-label={title} role="img">
       {/* the shadow on the sea, to the south-east */}
       <path d={`M${px0} ${py0}H${px1}V${py1}H${px0}Z ${tail(-1)} ${tail(1)}`} transform="translate(2.4 3.2)" fill={INK} opacity={0.18} />
       <path d={tail(-1)} fill={palette.paper.ground} stroke={INK} strokeWidth={1.1} strokeLinejoin="round" />

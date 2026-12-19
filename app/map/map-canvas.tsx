@@ -11,6 +11,7 @@ import { CLICK_REACH, labelClick, placeOfLabel, type Click } from "./label-click
 import { LIFT, layoutClusters, OPEN_ZOOM, type Cluster, type Dot, type Member } from "./character-clusters";
 import { useTracked, type Entry } from "./marker-motion";
 import { GeneratedCity } from "./generated-city";
+import { cityCartouche } from "./city-title";
 import { GeneratedMap } from "./generated-map";
 import { visibleView } from "./glyph-canvas";
 import { useGrain } from "./grain";
@@ -171,10 +172,12 @@ const CharacterMarkers = memo(function CharacterMarkers({ layout, selectedCharac
   </>;
 });
 
-export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber, reader, readerOn, onReader, journey, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
+export function MapCanvas({ world, city, cityName, widthKm, title, caption, chapterNumber, reader, readerOn, onReader, journey, spots, standing, selectedCharacter, openCluster, selected, selectedRoad, reachDraft, blobs = noBlobs, zone, onCarry, editable, roadMode, roadFrom, focus, selectedIds, selectionMode, onToggleSelection, onSelectionBox, onSelectCharacter, onOpenCluster, onSelectPlace, onSelectRoad, onPickRoadEnd, onMoveBlob, onOpenPlace, onReset, onDropPlace, api, placing, onPlaceAt }: {
   world: World;
   /** When given, this city is drawn instead of the world. */
   city?: CityMap;
+  /** The city's name, for the cartouche on its sheet. */
+  cityName?: string;
   widthKm: number;
   /** The title for the cartouche on the world map (the book's), and the line under it. */
   title?: string;
@@ -276,8 +279,8 @@ export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber,
 
   const sheet = city ?? world, ratio = sheet.width / sheet.height;
   // The title panel stands in the corner with least under it; names keep out of it (see `settle`).
-  const lineCount = title ? titleLines(title).length : 0;
-  const place = useMemo(() => title && !city ? cartouchePlace(world, lineCount).box : undefined, [world, city, title, lineCount]);
+  const lineCount = (city ? cityName : title) ? titleLines((city ? cityName : title)!).length : 0;
+  const place = useMemo(() => city ? cityName ? cityCartouche(city, lineCount) : undefined : title ? cartouchePlace(world, lineCount).box : undefined, [world, city, title, cityName, lineCount]);
   // The same box while an edit rebuilds the world but leaves it where it was, so what hangs on it is not worked out again.
   const cartouche = useMemo(() => place, [place?.x0, place?.y0, place?.x1, place?.y1]); // eslint-disable-line react-hooks/exhaustive-deps -- by its values
   const baseWidth = Math.max(0, Math.min(size.width - 56, (size.height - 64) * ratio));
@@ -778,7 +781,7 @@ export function MapCanvas({ world, city, widthKm, title, caption, chapterNumber,
               </g>
             </>;
             return city
-              ? <GeneratedCity city={city} borders={borders} view={glyphView} pixelScale={scale} alive={alive} zoom={camera.zoom} reader={reader} traveller={traveller} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
+              ? <GeneratedCity city={city} title={cityName} cartouche={cartouche} borders={borders} view={glyphView} pixelScale={scale} alive={alive} zoom={camera.zoom} reader={reader} traveller={traveller} role="img" aria-label="Generated city map">{overlay}</GeneratedCity>
               : <GeneratedMap world={world} borders={borders} view={glyphView} pixelScale={scale} cartouche={cartouche} title={title} caption={caption} kmPerPx={widthKm / world.width} life={seaLife} alive={alive} zoom={camera.zoom} reader={reader} traveller={traveller} role="img" aria-label="Generated map">{overlay}</GeneratedMap>;
           })()}
           {width > 0 && people && <CharacterMarkers key={city ? "city" : "world"} layout={layout} selectedCharacter={selectedCharacter} onSelect={selectCharacter} onToggle={toggleCluster} />}
